@@ -12,7 +12,7 @@ Ce fichier ne porte que ce qui change le code qu'on écrit. Le « pourquoi » vi
 ## Commandes
 
 - Build : `cargo build --workspace`
-- Tests : `cargo test --workspace`
+- Tests : `cargo test --workspace` (gate finale) ; une crate : `cargo test -p <crate>` ; un test : `cargo test -p <crate> <mot du nom>`
 - Lint : `cargo clippy --workspace --all-targets -- -D warnings` et `cargo fmt --all --check`
 - Lancer en local : `cargo run -p okapi-app` (interface), `cargo run -p okapi -- <args>` (CLI)
 - Notices des crates embarquées : `scripts/notices.sh` (son en-tête dit quand et comment)

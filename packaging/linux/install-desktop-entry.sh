@@ -21,12 +21,12 @@ if [[ $EUID -eq 0 ]]; then
     exit 1
 fi
 
-# The binary `cargo run -p okapi-app` runs, built here: GNOME drops an entry
-# whose Exec names no program it can find, and okapi-app is on no PATH.
+# The release binary, built here: GNOME drops an entry whose Exec names no
+# program it can find, and okapi-app is on no PATH.
 readonly target="$workspace/target"
-cargo build --locked --package okapi-app \
+cargo build --release --locked --package okapi-app \
     --manifest-path "$workspace/Cargo.toml" --target-dir "$target"
-readonly binary="$target/debug/okapi-app"
+readonly binary="$target/release/okapi-app"
 if [[ ! -x $binary ]]; then
     echo "$binary was not built (is a build target configured?)." >&2
     exit 1

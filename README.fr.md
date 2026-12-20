@@ -111,7 +111,7 @@ packaging/linux/install-helper.sh
 
 ### En option : lanceur et icône
 
-Ajoute Okapi au menu des applications, pour votre compte seulement. Le lanceur pointe sur la version de développement, dans `target/debug`.
+Ajoute Okapi au menu des applications, pour votre compte seulement. Le lanceur pointe sur la version optimisée, dans `target/release`.
 
 ```bash
 packaging/linux/install-desktop-entry.sh

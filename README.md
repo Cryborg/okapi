@@ -112,7 +112,7 @@ packaging/linux/install-helper.sh
 
 ### Optional: launcher and icon
 
-This adds Okapi to your applications menu, for your user only. The launcher points at the development build in `target/debug`.
+This adds Okapi to your applications menu, for your user only. The launcher points at the optimized build in `target/release`.
 
 ```bash
 packaging/linux/install-desktop-entry.sh

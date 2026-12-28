@@ -29,6 +29,9 @@ APT_LOGS = "Journaux d'APT"
 APT_CACHE = "Cache des paquets APT"
 CORE_DUMPS = "Vidages mémoire"
 JOURNAL_LOGS = "Journaux de systemd"
+SAFE = "Pourquoi c'est sans risque"
+WHAT_GOES = "Ce qui part"
+COPY = "Copier"
 FOLD = "Replier"
 UNFOLD = "Déplier"
 CATEGORIES = ["Système", "Navigateurs", "Applications", "Jeux", "Caches GPU", "Mes dossiers"]
@@ -151,6 +154,16 @@ def rows(bench: Bench) -> dict[str, dict]:
         if idle == LIST_IDLE_PAGES:
             return seen
     raise ScenarioFailure(f"the results never ended after {LIST_PAGES} pages")
+
+
+def press_for(bench: Bench, label: str, group: str) -> None:
+    """Clicks the button `label` of `group`, which its description names:
+    `SAFE` and `WHAT_GOES` (every group has both), `COPY` (a maintenance done by hand)."""
+    for index, node in enumerate(bench.ui.find(label, role=BUTTON)):
+        if node.get("description") == group:
+            bench.ui.click(label, role=BUTTON, index=index)
+            return
+    raise ScenarioFailure(f"no « {label} » for {group}")
 
 
 def check_groups(bench: Bench, *groups: str) -> None:

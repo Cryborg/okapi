@@ -1032,6 +1032,8 @@ impl DashboardScreen {
                         state.processor = Some(reading);
                         changed = true;
                     }
+                    // The monitor's alone: the dashboard never follows them.
+                    Ok(Sample::Processes(_) | Sample::Disks(_)) => {}
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => {
                         tracing::error!("dashboard readings cut off: every widget unavailable");
@@ -1124,6 +1126,7 @@ fn forget_newly_watched(state: &mut State, watched: &BTreeSet<Source>) {
                 state.uses.clear();
             }
             Source::System => state.system = None,
+            Source::Processes | Source::Disks => {}
         }
     }
 }

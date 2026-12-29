@@ -1,14 +1,21 @@
 use std::io;
 
-/// A process and the memory it holds.
+/// A process, the memory it holds and the processor time it took.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProcessMemory {
+pub struct Process {
     pub pid: u32,
     /// Its name as the kernel keeps it (`comm`, cut at 15 bytes).
     pub name: String,
     /// Its resident memory, in bytes: shared pages are counted in every
     /// process that maps them.
     pub resident_bytes: u64,
+    /// When it started, in clock ticks since the system did: with `pid`, it
+    /// tells a process from a later one given the same number.
+    pub started: u64,
+    /// The processor time it took, in clock ticks, as
+    /// [`CpuTimes`](super::CpuTimes) counts them. That of its ended children
+    /// is not in it.
+    pub busy: u64,
     /// The path of its cgroup (`0::` line), if told.
     pub cgroup: Option<String>,
 }
@@ -16,7 +23,7 @@ pub struct ProcessMemory {
 /// The processes that hold memory, and how many could not be read.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProcessList {
-    pub processes: Vec<ProcessMemory>,
+    pub processes: Vec<Process>,
     pub unreadable: usize,
 }
 
@@ -82,15 +89,38 @@ pub(crate) fn lineage_whole(cgroups: &[String]) -> bool {
             .all(|cgroup| cgroup != "/" && cgroup.split('/').all(|part| part != ".."))
 }
 
-/// The parent's pid a `stat` line says (its fourth field, after the name in
-/// parentheses, which may hold anything).
+/// The fields of a `stat` line after the name in parentheses, which may hold
+/// anything, even a character cut in half: the first one is the state, the
+/// third field of the line.
+fn fields_after_name(stat: &[u8]) -> Option<std::str::SplitWhitespace<'_>> {
+    let name_end = stat.iter().rposition(|&byte| byte == b')')?;
+    let fields = std::str::from_utf8(&stat[name_end + 1..]).ok()?;
+    Some(fields.split_whitespace())
+}
+
+/// The parent's pid a `stat` line says.
 pub(crate) fn parent_pid(stat: &str) -> Option<u32> {
-    stat.rsplit_once(')')?
-        .1
-        .split_whitespace()
-        .nth(1)?
-        .parse()
-        .ok()
+    fields_after_name(stat.as_bytes())?.nth(1)?.parse().ok()
+}
+
+/// What a `stat` line says of a process's time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ProcessTime {
+    pub started: u64,
+    pub busy: u64,
+}
+
+/// The time of a process, from its `stat` line: `utime` and `stime` (fields
+/// 14 and 15), `starttime` (field 22).
+pub(crate) fn process_time(stat: &[u8]) -> Option<ProcessTime> {
+    let mut fields = fields_after_name(stat)?;
+    let user: u64 = fields.nth(11)?.parse().ok()?;
+    let system: u64 = fields.next()?.parse().ok()?;
+    let started = fields.nth(6)?.parse().ok()?;
+    Some(ProcessTime {
+        started,
+        busy: user.saturating_add(system),
+    })
 }
 
 /// The resident pages of a `statm` line (its second field).
@@ -110,7 +140,8 @@ mod linux {
 
     use super::super::capped::{read_capped, read_capped_bytes};
     use super::{
-        ProcessList, ProcessMemory, io, lineage_whole, parent_pid, resident_pages, unified_cgroup,
+        Process, ProcessList, ProcessTime, io, lineage_whole, parent_pid, process_time,
+        resident_pages, unified_cgroup,
     };
 
     const PROC: &str = "/proc";
@@ -191,7 +222,7 @@ mod linux {
     }
 
     /// The process at `directory`; `None` when it holds no memory.
-    fn process(directory: &Path, pid: u32, page: u64) -> io::Result<Option<ProcessMemory>> {
+    fn process(directory: &Path, pid: u32, page: u64) -> io::Result<Option<Process>> {
         let statm = read_capped(&directory.join("statm"), STATM_LIMIT)?;
         let pages = resident_pages(&statm)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "statm"))?;
@@ -203,11 +234,16 @@ mod linux {
             String::from_utf8_lossy(&read_capped_bytes(&directory.join("comm"), COMM_LIMIT)?)
                 .trim_end()
                 .to_owned();
+        let ProcessTime { started, busy } =
+            process_time(&read_capped_bytes(&directory.join("stat"), STAT_LIMIT)?)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "stat"))?;
         let cgroup = read_capped(&directory.join("cgroup"), CGROUP_LIMIT)?;
-        Ok(Some(ProcessMemory {
+        Ok(Some(Process {
             pid,
             name,
             resident_bytes: pages.saturating_mul(page),
+            started,
+            busy,
             cgroup: unified_cgroup(&cgroup).map(str::to_owned),
         }))
     }
@@ -216,11 +252,13 @@ mod linux {
     mod tests {
         use super::*;
 
+        const STAT: &str = "7 (app) S 1 7 7 0 -1 0 0 0 0 0 40 2 900 900 20 0 1 0 1234 0 5\n";
+
         #[test]
         fn a_process_holding_no_memory_is_left_out_before_anything_else_is_read() {
             let directory = tempfile::tempdir().unwrap();
             fs::write(directory.path().join("statm"), "0 0 0 0 0 0 0\n").unwrap();
-            // No `comm` nor `cgroup`: reading them would fail.
+            // No `comm`, `stat` nor `cgroup`: reading them would fail.
             assert_eq!(process(directory.path(), 7, 4_096).unwrap(), None);
         }
 
@@ -229,6 +267,7 @@ mod linux {
             let directory = tempfile::tempdir().unwrap();
             fs::write(directory.path().join("statm"), "9 5 3 1 0 2 0\n").unwrap();
             fs::write(directory.path().join("comm"), "gnome-terminal-\n").unwrap();
+            fs::write(directory.path().join("stat"), STAT).unwrap();
             fs::write(
                 directory.path().join("cgroup"),
                 "0::/app.slice/app-x-1.scope\n",
@@ -236,10 +275,12 @@ mod linux {
             .unwrap();
             assert_eq!(
                 process(directory.path(), 7, 4_096).unwrap(),
-                Some(ProcessMemory {
+                Some(Process {
                     pid: 7,
                     name: "gnome-terminal-".to_owned(),
                     resident_bytes: 20_480,
+                    started: 1_234,
+                    busy: 42,
                     cgroup: Some("/app.slice/app-x-1.scope".to_owned()),
                 })
             );
@@ -254,6 +295,7 @@ mod linux {
                 if let Some(statm) = statm {
                     fs::write(directory.join("statm"), statm).unwrap();
                     fs::write(directory.join("comm"), "app\n").unwrap();
+                    fs::write(directory.join("stat"), STAT).unwrap();
                     fs::write(directory.join("cgroup"), "0::/\n").unwrap();
                 }
             };
@@ -261,6 +303,8 @@ mod linux {
             process("2", None);
             process("3", Some("x\n"));
             process("4", Some("9 0 0 0 0 0 0\n"));
+            process("5", Some("9 5 3 1 0 2 0\n"));
+            fs::write(root.path().join("5/stat"), "5 (app) S 1\n").unwrap();
             process("self", Some("9 5 3 1 0 2 0\n"));
             fs::write(root.path().join("cpuinfo"), "").unwrap();
             let list = processes_in(root.path(), 1).unwrap();
@@ -272,7 +316,7 @@ mod linux {
                 [1],
                 "gone (2), holding nothing (4) and not processes left out"
             );
-            assert_eq!(list.unreadable, 1, "3 could not be read");
+            assert_eq!(list.unreadable, 2, "3 and 5 could not be read");
             assert!(processes_in(&root.path().join("none"), 1).is_err());
         }
 
@@ -281,9 +325,12 @@ mod linux {
             let directory = tempfile::tempdir().unwrap();
             fs::write(directory.path().join("statm"), "9 5 3 1 0 2 0\n").unwrap();
             fs::write(directory.path().join("comm"), b"caf\xC3\n").unwrap();
+            let stat = [b"7 (caf\xC3".as_slice(), &STAT.as_bytes()[6..]].concat();
+            fs::write(directory.path().join("stat"), stat).unwrap();
             fs::write(directory.path().join("cgroup"), "0::/\n").unwrap();
             let process = process(directory.path(), 7, 1).unwrap().unwrap();
             assert_eq!(process.name, "caf\u{FFFD}");
+            assert_eq!(process.busy, 42);
         }
 
         #[test]
@@ -358,6 +405,23 @@ mod tests {
         assert_eq!(parent_pid("garbage"), None);
     }
 
+    #[test]
+    fn a_process_s_time_is_read_past_a_name_that_holds_anything() {
+        let time = "S 1 7 7 0 -1 0 0 0 0 0 40 2 900 900 20 0 1 0 1234 0 5";
+        for name in ["app", "a) S 9 (b c", "Web Content"] {
+            assert_eq!(
+                process_time(format!("7 ({name}) {time}").as_bytes()),
+                Some(ProcessTime {
+                    started: 1_234,
+                    busy: 42
+                }),
+                "{name}: its ended children's time (900) left out"
+            );
+        }
+        assert_eq!(process_time(b"7 (app) S 1 7 7 0 -1 0 0 0 0 0 40 2"), None);
+        assert_eq!(process_time(b"garbage"), None);
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn this_process_is_among_those_holding_memory() {
@@ -369,5 +433,6 @@ mod tests {
             .unwrap();
         assert!(this.resident_bytes > 0);
         assert_ne!(this.name, "");
+        assert!(this.started > 0);
     }
 }

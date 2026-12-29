@@ -1,4 +1,6 @@
+use std::cell::Cell;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use okapi_rules::Language;
@@ -6,13 +8,23 @@ use okapi_tools::disk_health::{DiskId, Facts};
 use slint::platform::Key;
 
 use super::*;
-use crate::cleaner::tests::{labels_read, press, shows, watch_until};
+use crate::cleaner::tests::{button, labels_read, press, shows, watch_until};
 
 const NOW: SystemTime = SystemTime::UNIX_EPOCH;
 
 /// Seams of a machine without any disk.
 pub fn none() -> DiskHealthSeams {
     seams(|| Ok(Vec::new()))
+}
+
+/// Seams of a machine whose one disk may fail.
+pub fn one_failing() -> DiskHealthSeams {
+    seams(|| {
+        Ok(vec![disk(
+            "Crucial P3",
+            Health::Failing(FailingReason::Announced),
+        )])
+    })
 }
 
 fn seams(
@@ -55,7 +67,7 @@ fn opened(seams: DiskHealthSeams, language: Language) -> (ui::AppWindow, DiskHea
     (window, screen)
 }
 
-fn settle(window: &ui::AppWindow, screen: &DiskHealthScreen) {
+pub fn settle(window: &ui::AppWindow, screen: &DiskHealthScreen) {
     watch_until(window, |_| screen.0.borrow().reading.is_none());
 }
 
@@ -308,4 +320,133 @@ fn a_list_too_long_scrolls_with_the_keyboard() {
         }
     }
     panic!("the list never scrolled");
+}
+
+/// The Home page, its alerts read from `seams`.
+fn home(seams: DiskHealthSeams, language: Language) -> (ui::AppWindow, DiskHealthScreen) {
+    let (window, screen) = opened(seams, language);
+    settle(&window, &screen);
+    go_home(&window, &screen);
+    (window, screen)
+}
+
+fn go_home(window: &ui::AppWindow, screen: &DiskHealthScreen) {
+    window.set_page(ui::Page::Home);
+    screen.page_shown(ui::Page::Home);
+    slint::platform::update_timers_and_animations();
+    settle(window, screen);
+}
+
+/// What a screen reader reads of each alert.
+fn alerts(window: &ui::AppWindow) -> Vec<String> {
+    ElementHandle::find_by_element_type_name(window, "Banner")
+        .filter_map(|banner| banner.accessible_label().map(String::from))
+        .collect()
+}
+
+const ALERT: &str = "Le disque Crucial P3 risque de tomber en panne. Sauvegardez vos données.";
+
+#[test]
+fn the_home_page_alerts_only_about_the_disks_that_may_fail() {
+    i_slint_backend_testing::init_no_event_loop();
+    let disks = || {
+        Ok(vec![
+            disk("Crucial P3", Health::Failing(FailingReason::EndOfLife)),
+            disk("Kingston", Health::Failing(FailingReason::ReadOnly)),
+            disk("WDC", Health::Watch(WatchReason::UnreadableData)),
+            disk("Seagate", Health::Unknown(UnknownReason::NotGiven)),
+            disk("Samsung", Health::Fine),
+        ])
+    };
+    let (window, _screen) = home(seams(disks), Language::French);
+    assert_eq!(
+        alerts(&window),
+        [ALERT, &ALERT.replace("Crucial P3", "Kingston")]
+    );
+    let (window, _screen) = home(seams(disks), Language::English);
+    assert_eq!(
+        alerts(&window)[0],
+        "The disk Crucial P3 may fail soon. Back up your data."
+    );
+}
+
+#[test]
+fn a_reading_that_fails_says_nothing_on_the_home_page() {
+    i_slint_backend_testing::init_no_event_loop();
+    let (window, _screen) = home(seams(|| Err(DiskHealthError::Absent)), Language::French);
+    assert_eq!(alerts(&window), [""; 0]);
+}
+
+#[test]
+fn an_alert_hidden_stays_so_for_its_disk_and_its_reason_alone() {
+    i_slint_backend_testing::init_no_event_loop();
+    let (seams, answer) = answered();
+    let failing = |model, reason| disk(model, Health::Failing(reason));
+    answer
+        .send(vec![
+            failing("Crucial P3", FailingReason::EndOfLife),
+            failing("Kingston", FailingReason::EndOfLife),
+        ])
+        .unwrap();
+    let (window, screen) = home(seams, Language::French);
+    let kept = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&kept);
+    screen.when_hidden(Rc::new(move || counted.set(counted.get() + 1)));
+
+    // The first "Masquer" is the first alert's.
+    button(&window, "Masquer").invoke_accessible_default_action();
+    assert_eq!(alerts(&window), [ALERT.replace("Crucial P3", "Kingston")]);
+    assert_eq!(kept.get(), 1);
+
+    let again = |disks| {
+        answer.send(disks).unwrap();
+        screen.read();
+        settle(&window, &screen);
+        alerts(&window)
+    };
+    assert_eq!(
+        again(vec![failing("Crucial P3", FailingReason::EndOfLife)]),
+        [""; 0]
+    );
+    assert_eq!(
+        again(vec![failing("Crucial P3", FailingReason::ReadOnly)]),
+        [ALERT]
+    );
+}
+
+#[test]
+fn an_alert_leads_to_the_disks() {
+    i_slint_backend_testing::init_no_event_loop();
+    let (window, _screen) = home(
+        seams(|| {
+            Ok(vec![disk(
+                "Crucial P3",
+                Health::Failing(FailingReason::Announced),
+            )])
+        }),
+        Language::French,
+    );
+    button(&window, "Voir").invoke_accessible_default_action();
+    assert_eq!(window.get_page(), ui::Page::DiskHealth);
+}
+
+#[test]
+fn the_home_page_reads_the_disks_again_only_when_udisks2_has() {
+    i_slint_backend_testing::init_no_event_loop();
+    static MINUTES: AtomicU64 = AtomicU64::new(0);
+    static READINGS: AtomicU64 = AtomicU64::new(0);
+    let counting = DiskHealthSeams {
+        read: Arc::new(|| {
+            READINGS.fetch_add(1, Ordering::Relaxed);
+            Ok(Vec::new())
+        }),
+        now: || NOW + Duration::from_mins(MINUTES.load(Ordering::Relaxed)),
+    };
+    let (window, screen) = home(counting, Language::French);
+    assert_eq!(READINGS.load(Ordering::Relaxed), 1);
+    for (minutes, readings) in [(9, 1), (10, 2), (15, 2), (3, 3)] {
+        MINUTES.store(minutes, Ordering::Relaxed);
+        go_home(&window, &screen);
+        assert_eq!(READINGS.load(Ordering::Relaxed), readings, "{minutes}");
+    }
 }

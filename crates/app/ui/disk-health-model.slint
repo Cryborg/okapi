@@ -33,4 +33,8 @@ export struct DiskHealthLine {
 export global DiskHealth {
     in property <DiskHealthReading> reading;
     in property <[DiskHealthLine]> disks;
+    // The models of the disks the Home page alerts about.
+    in property <[string]> alerts;
+    // Hides the alert at `index`, for this disk and its reason.
+    callback hide(index: int);
 }

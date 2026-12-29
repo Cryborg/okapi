@@ -3,6 +3,7 @@
 import { Theme, Screen } from "theme.slint";
 import { Title, Detail, Icon, ScrolledList, ActionButton, ButtonKind, Banner, FocusRing, ModalFrame } from "widgets.slint";
 import { AddableWidget, CellPlace, Dashboard, FocusPart, MoveCancel, ReadingState, ReclaimableState, WidgetKind, WidgetSize } from "dashboard-model.slint";
+import { DiskHealth } from "disk-health-model.slint";
 import { DashboardWords, DisksWidget, MemoryWidget, ProcessorWidget, ReclaimableWidget, SystemWidget } from "dashboard-widgets.slint";
 import { UpdatesWidget } from "updates-widget.slint";
 
@@ -259,6 +260,7 @@ export component DashboardPage inherits Rectangle {
     callback open-cleaner();
     // "Voir les mises à jour": the updates screen.
     callback open-updates();
+    callback open-disk-health();
 
     property <length> grid-width: view.visible-width - 2 * Screen.page-margin;
     property <int> columns: max(1, min(Dashboard.rows.length,
@@ -389,6 +391,35 @@ export component DashboardPage inherits Rectangle {
                     }
                 }
 
+                if DiskHealth.alerts.length > 0: VerticalLayout {
+                    spacing: Theme.spacing-s;
+                    for model[index] in DiskHealth.alerts: Banner {
+                        danger: true;
+                        text: @tr("Le disque {} risque de tomber en panne. Sauvegardez vos données.", model);
+                        ActionButton {
+                            text: @tr("Voir");
+                            compact: true;
+                            cross-axis-self-alignment: center;
+                            clicked => {
+                                root.open-disk-health();
+                            }
+                        }
+                        ActionButton {
+                            text: @tr("Masquer");
+                            kind: ButtonKind.ghost;
+                            compact: true;
+                            cross-axis-self-alignment: center;
+                            clicked => {
+                                // The button of the last one goes with it, and
+                                // the focus with the button.
+                                if index == DiskHealth.alerts.length - 1 {
+                                    customize.focus();
+                                }
+                                DiskHealth.hide(index);
+                            }
+                        }
+                    }
+                }
 
                 if Dashboard.unreadable-layout != "": Banner {
                     warning: true;

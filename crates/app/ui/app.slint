@@ -144,6 +144,9 @@ export component AppWindow inherits Window {
                 open-updates => {
                     root.page = Page.updates;
                 }
+                open-disk-health => {
+                    root.page = Page.disk-health;
+                }
             }
             if root.page == Page.cleaner: CleanerPage {
                 vertical-stretch: 1;

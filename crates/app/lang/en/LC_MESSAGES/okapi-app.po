@@ -1407,6 +1407,18 @@ msgid "Place {} sur {}"
 msgstr "Position {} of {}"
 
 msgctxt "DashboardPage"
+msgid "Le disque {} risque de tomber en panne. Sauvegardez vos données."
+msgstr "The disk {} may fail soon. Back up your data."
+
+msgctxt "DashboardPage"
+msgid "Voir"
+msgstr "See"
+
+msgctxt "DashboardPage"
+msgid "Masquer"
+msgstr "Hide"
+
+msgctxt "DashboardPage"
 msgid "Votre disposition n'a pas pu être enregistrée."
 msgstr "Your layout could not be saved."
 

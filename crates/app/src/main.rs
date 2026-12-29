@@ -23,6 +23,7 @@ mod duplicates;
 mod elevation;
 mod file_manager;
 mod history;
+mod kept_interface;
 mod kept_selections;
 mod large_files;
 #[cfg(target_os = "linux")]
@@ -32,7 +33,6 @@ mod results;
 mod saving;
 mod settings;
 mod shown;
-mod sidebar;
 mod sorting;
 mod startup;
 mod updates;
@@ -109,6 +109,7 @@ struct Screens {
     apps: AppsScreen,
     duplicates: DuplicatesScreen,
     large_files: LargeFilesScreen,
+    disk_health: DiskHealthScreen,
     startup: StartupScreen,
 }
 
@@ -219,7 +220,7 @@ fn window(
         disk,
         duplicates: duplicates.clone(),
         large_files: large_files.clone(),
-        disk_health,
+        disk_health: disk_health.clone(),
         updates,
         apps: apps.clone(),
         startup: startup.clone(),
@@ -234,6 +235,7 @@ fn window(
         apps,
         duplicates,
         large_files,
+        disk_health,
         startup,
     })
 }
@@ -416,6 +418,7 @@ fn main() -> ExitCode {
         apps,
         duplicates,
         large_files,
+        disk_health,
         startup,
     } = match window(Seams::system(), home_seams(language), language) {
         Ok(window) => window,
@@ -426,7 +429,12 @@ fn main() -> ExitCode {
         }
     };
     tracing::info!("window created");
-    let kept_sidebar = sidebar::KeptSidebar::attach(&window, okapi_platform::state_directory());
+    let kept_interface = kept_interface::KeptInterface::attach(
+        &window,
+        &disk_health,
+        okapi_platform::state_directory(),
+    );
+    disk_health.read_if_due();
     screen.keep_selections(kept_selections::KeptSelections::start(
         okapi_platform::state_directory(),
     ));
@@ -437,7 +445,7 @@ fn main() -> ExitCode {
     apps.shut_down();
     startup.shut_down();
     home.shut_down();
-    kept_sidebar.shut_down();
+    kept_interface.shut_down();
     settings.shut_down();
     match ran {
         Ok(()) => {

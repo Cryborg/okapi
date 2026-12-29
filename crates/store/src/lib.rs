@@ -33,7 +33,7 @@ pub use history::{
     HistoryUnavailable, LastCleaning, Opened, OperationEnd, OperationReason, OperationRecord,
     PackageSource, UninstallEntry, UninstallPart, UpdateEntry, UpdatedPackage, seconds,
 };
-pub use interface_state::{InterfaceState, SidebarGroup};
+pub use interface_state::{HiddenDiskAlert, InterfaceState, SidebarGroup};
 pub use last_analysis::LastAnalysis;
 pub use seen_apps::{SeenApp, SeenApps};
 pub use selections::Selections;

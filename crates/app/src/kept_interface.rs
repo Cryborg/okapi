@@ -1,6 +1,7 @@
-//! The sidebar as the user last left it, its fold and its groups closed:
-//! read at launch, kept at each choice in the interface state
-//! (`okapi_store::InterfaceState`), off the interface's thread.
+//! The interface as the user last left it, the sidebar's fold and closed
+//! groups and the disk alerts hidden: read at launch, kept at each choice in
+//! the interface state (`okapi_store::InterfaceState`), off the interface's
+//! thread.
 
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -9,6 +10,7 @@ use std::rc::Rc;
 use okapi_store::{InterfaceState, SidebarGroup};
 use slint::ComponentHandle as _;
 
+use crate::disk_health::{DiskHealthScreen, HiddenAlerts};
 use crate::saving::Saver;
 use crate::ui::{self, AppWindow};
 
@@ -50,80 +52,94 @@ fn set_open(window: &AppWindow, group: SidebarGroup, open: bool) {
     }
 }
 
-/// The sidebar of `window` as the user leaves it now: each choice keeps the
-/// other ones.
-fn state_of(window: &AppWindow) -> InterfaceState {
+/// `window` and its `hidden` alerts as the user leaves them now: each choice
+/// keeps the other ones.
+fn state_of(window: &AppWindow, hidden: &HiddenAlerts) -> InterfaceState {
     InterfaceState {
         sidebar_folded: window.get_sidebar_chosen_folded(),
         closed_groups: SidebarGroup::ALL
             .into_iter()
             .filter(|group| !is_open(window, *group))
             .collect(),
+        hidden_disk_alerts: hidden.borrow().clone(),
     }
 }
 
-/// Folds `window`'s sidebar and closes its groups as kept in `directory`;
-/// unfolded, every group open, when the state there cannot be read.
-fn restore(window: &AppWindow, directory: &Path) {
+/// Folds `window`'s sidebar, closes its groups and hides alerts as kept in
+/// `directory`; unfolded, every group open, none hidden, when the state there
+/// cannot be read.
+fn restore(window: &AppWindow, hidden: &HiddenAlerts, directory: &Path) {
     match InterfaceState::load(directory) {
         Ok(state) => {
             window.set_sidebar_chosen_folded(state.sidebar_folded);
             for group in SidebarGroup::ALL {
                 set_open(window, group, !state.closed_groups.contains(&group));
             }
+            *hidden.borrow_mut() = state.hidden_disk_alerts;
         }
         Err(error) => {
-            tracing::warn!(%error, "interface state unreadable: the sidebar opens unfolded, every group open");
+            tracing::warn!(%error, "interface state unreadable: the sidebar opens unfolded, every group open, no disk alert hidden");
         }
     }
 }
 
-/// Hands `saver` the state of `window`'s sidebar each time it is called.
-fn keeper(window: &AppWindow, saver: Rc<RefCell<Saver<InterfaceState>>>) -> Rc<dyn Fn()> {
+/// Hands `saver` the state of `window` and of its `hidden` alerts each time it
+/// is called.
+fn keeper(
+    window: &AppWindow,
+    hidden: HiddenAlerts,
+    saver: Rc<RefCell<Saver<InterfaceState>>>,
+) -> Rc<dyn Fn()> {
     let window = window.as_weak();
     Rc::new(move || {
         let Some(window) = window.upgrade() else {
-            tracing::warn!("window gone: the sidebar's fold and groups not kept");
+            tracing::warn!("window gone: the interface state not kept");
             return;
         };
-        let state = state_of(&window);
+        let state = state_of(&window, &hidden);
         if !saver.borrow().save(state.clone()) {
             tracing::warn!(
                 ?state,
-                "interface state writer gone: the sidebar's fold and groups not kept"
+                "interface state writer gone: the last choice not kept"
             );
         }
     })
 }
 
-/// Keeps the user's choices of fold and of groups, until shut down; none
-/// when they cannot be kept.
+/// Keeps the user's choices of fold, of groups and of alerts hidden, until
+/// shut down; none when they cannot be kept.
 #[derive(Default)]
-pub struct KeptSidebar(Option<Rc<RefCell<Saver<InterfaceState>>>>);
+pub struct KeptInterface(Option<Rc<RefCell<Saver<InterfaceState>>>>);
 
-impl std::fmt::Debug for KeptSidebar {
+impl std::fmt::Debug for KeptInterface {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
-            .debug_struct("KeptSidebar")
+            .debug_struct("KeptInterface")
             .field("writing", &self.0.is_some())
             .finish()
     }
 }
 
-impl KeptSidebar {
-    /// Folds `window`'s sidebar and closes its groups as the user last left
-    /// them, kept in `directory`, and keeps each new choice there. A state
-    /// that cannot be read leaves the sidebar unfolded, every group open,
-    /// traced, and is not replaced (D-10, `InterfaceState::save`). Each
-    /// group opened or closed is traced, kept or not.
-    pub fn attach(window: &AppWindow, directory: Option<PathBuf>) -> Self {
+impl KeptInterface {
+    /// Folds `window`'s sidebar, closes its groups and hides the alerts of
+    /// `disk_health` as the user last left them, kept in `directory`, and
+    /// keeps each new choice there. A state that cannot be read leaves the
+    /// sidebar unfolded, every group open and no alert hidden, traced, and is
+    /// not replaced (D-10, `InterfaceState::save`). Each group opened or
+    /// closed is traced, kept or not.
+    pub fn attach(
+        window: &AppWindow,
+        disk_health: &DiskHealthScreen,
+        directory: Option<PathBuf>,
+    ) -> Self {
         // Traced only, until a writer replaces it.
         window.on_sidebar_group_chosen(trace_group_chosen);
         let Some(directory) = directory else {
-            tracing::warn!("no state directory: the sidebar's fold and groups are not kept");
+            tracing::warn!("no state directory: the interface state is not kept");
             return Self::default();
         };
-        restore(window, &directory);
+        let hidden = disk_health.hidden_alerts();
+        restore(window, &hidden, &directory);
         let saver = match Saver::start(
             SAVER_NAME,
             // Whether it is kept: the store traces why not.
@@ -131,11 +147,12 @@ impl KeptSidebar {
         ) {
             Ok(saver) => Rc::new(RefCell::new(saver)),
             Err(error) => {
-                tracing::error!(%error, "interface state writer not started: the sidebar's fold and groups not kept");
+                tracing::error!(%error, "interface state writer not started: the interface state is not kept");
                 return Self::default();
             }
         };
-        let keep = keeper(window, Rc::clone(&saver));
+        let keep = keeper(window, hidden, Rc::clone(&saver));
+        disk_health.when_hidden(Rc::clone(&keep));
         let folding = Rc::clone(&keep);
         window.on_sidebar_fold_chosen(move |_| folding());
         window.on_sidebar_group_chosen(move |group, open| {
@@ -160,6 +177,7 @@ mod tests {
     use std::path::Path;
 
     use okapi_rules::Language;
+    use slint::Model as _;
 
     use super::*;
     use crate::cleaner::tests::{button, resize, seams_never_scanning};
@@ -167,16 +185,23 @@ mod tests {
     /// A window as the app opens it, its sidebar kept in `directory` before
     /// its first width, then wide. The testing platform is set up once per
     /// test.
-    fn launched(directory: &Path) -> (AppWindow, KeptSidebar) {
-        let crate::Screens { window, .. } = crate::window(
-            seams_never_scanning(),
-            crate::dashboard::tests::inert(),
-            Language::French,
-        )
-        .unwrap();
-        let kept = KeptSidebar::attach(&window, Some(directory.to_owned()));
-        resize(&window, 1280);
+    fn launched(directory: &Path) -> (AppWindow, KeptInterface) {
+        let (window, _, kept) = launched_with(seams_never_scanning(), directory);
         (window, kept)
+    }
+
+    fn launched_with(
+        seams: crate::cleaner::Seams,
+        directory: &Path,
+    ) -> (AppWindow, DiskHealthScreen, KeptInterface) {
+        let crate::Screens {
+            window,
+            disk_health,
+            ..
+        } = crate::window(seams, crate::dashboard::tests::inert(), Language::French).unwrap();
+        let kept = KeptInterface::attach(&window, &disk_health, Some(directory.to_owned()));
+        resize(&window, 1280);
+        (window, disk_health, kept)
     }
 
     fn folded(window: &AppWindow) -> bool {
@@ -187,6 +212,7 @@ mod tests {
         InterfaceState {
             sidebar_folded: folded,
             closed_groups: closed.iter().copied().collect(),
+            ..InterfaceState::default()
         }
     }
 
@@ -296,6 +322,42 @@ mod tests {
         assert!(!fifth.get_sidebar_storage_open());
     }
 
+    #[test]
+    fn an_alert_hidden_is_kept_with_the_sidebar_and_the_next_launch_hides_it() {
+        i_slint_backend_testing::init_no_event_loop();
+        let directory = tempfile::tempdir().unwrap();
+        let failing = || {
+            let mut seams = seams_never_scanning();
+            seams.disk_health = crate::disk_health::tests::one_failing();
+            launched_with(seams, directory.path())
+        };
+        let read = |window: &AppWindow, screen: &DiskHealthScreen| {
+            screen.read_if_due();
+            crate::disk_health::tests::settle(window, screen);
+            window.global::<ui::DiskHealth>().get_alerts().row_count()
+        };
+        let (first, screen, kept) = failing();
+        assert_eq!(read(&first, &screen), 1);
+        toggle(&first, "Stockage");
+        button(&first, "Masquer").invoke_accessible_default_action();
+        kept.shut_down();
+        let state = InterfaceState::load(directory.path()).unwrap();
+        assert_eq!(state.hidden_disk_alerts.len(), 1);
+        assert_eq!(state.closed_groups, [SidebarGroup::Storage].into());
+
+        let (second, screen, kept) = failing();
+        assert_eq!(read(&second, &screen), 0, "still hidden");
+        toggle(&second, "Stockage");
+        kept.shut_down();
+        assert_eq!(
+            InterfaceState::load(directory.path())
+                .unwrap()
+                .hidden_disk_alerts,
+            state.hidden_disk_alerts,
+            "a choice of the sidebar keeps the alerts hidden"
+        );
+    }
+
     /// What a damage leaves: never replaced.
     const UNREADABLE: [&str; 4] = [
         "{",
@@ -359,19 +421,26 @@ mod tests {
         assert!(!InterfaceState::path(directory.path()).exists());
         let (again, _kept) = launched(directory.path());
         assert!(!folded(&again));
-        assert_eq!(state_of(&again).closed_groups, BTreeSet::new());
+        assert_eq!(
+            state_of(&again, &HiddenAlerts::default()).closed_groups,
+            BTreeSet::new()
+        );
     }
 
     #[test]
     fn without_a_state_directory_the_sidebar_still_folds_and_closes() {
         i_slint_backend_testing::init_no_event_loop();
-        let crate::Screens { window, .. } = crate::window(
+        let crate::Screens {
+            window,
+            disk_health,
+            ..
+        } = crate::window(
             seams_never_scanning(),
             crate::dashboard::tests::inert(),
             Language::French,
         )
         .unwrap();
-        let kept = KeptSidebar::attach(&window, None);
+        let kept = KeptInterface::attach(&window, &disk_health, None);
         resize(&window, 1280);
         toggle(&window, "Nettoyage");
         assert!(!window.get_sidebar_cleaning_open());

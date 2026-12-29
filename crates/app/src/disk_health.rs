@@ -3,16 +3,18 @@
 //! What was read before stays shown until the new reading is there.
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
+use okapi_store::HiddenDiskAlert;
 use okapi_tools::disk_health::{
     self, Disk, DiskHealthError, FailingReason, Health, UnknownReason, WatchReason,
 };
-use slint::{ComponentHandle as _, ModelRc, VecModel};
+use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
 use crate::shown::{show, shown, size};
 use crate::ui;
@@ -21,8 +23,10 @@ const READER_NAME: &str = "okapi-disk-health-read";
 /// How often the window looks for what the thread read, while it reads.
 const ANSWER_EVERY: Duration = Duration::from_millis(50);
 
-/// udisks2 reads the disks every ten minutes: a state older than this
-/// missed several readings, as that of a disk asleep.
+/// How often udisks2 reads the disks: the Home page asks no more often.
+const READ_EVERY: Duration = Duration::from_mins(10);
+/// Past several of these readings missed, as for a disk asleep, a state is
+/// dated.
 const OLD_AFTER: Duration = Duration::from_hours(1);
 const SECONDS_PER_HOUR: u64 = 3600;
 const HOURS_PER_DAY: u64 = 24;
@@ -30,6 +34,9 @@ const HOURS_PER_MONTH: u64 = 730;
 const HOURS_PER_YEAR: u64 = 8760;
 
 type Read = Arc<dyn Fn() -> Result<Vec<Disk>, DiskHealthError> + Send + Sync>;
+
+/// The alerts the user hid, shared with what keeps them.
+pub type HiddenAlerts = Rc<RefCell<BTreeSet<HiddenDiskAlert>>>;
 
 /// How the screen reads the disks, and its clock: the machine's, or a
 /// test's.
@@ -60,11 +67,60 @@ struct State {
     window: slint::Weak<ui::AppWindow>,
     seams: DiskHealthSeams,
     reading: Option<Receiver<Result<Vec<Disk>, DiskHealthError>>>,
+    /// When the last reading was asked for.
+    read_at: Option<SystemTime>,
     lines: Rc<VecModel<ui::DiskHealthLine>>,
+    /// The disks about to fail, as last read, hidden or not.
+    failing: Vec<Failing>,
+    /// The models the Home page alerts about, those of [`State::shown`].
+    alerts: Rc<VecModel<SharedString>>,
+    hidden: HiddenAlerts,
+    /// Keeps the hidden alerts from one launch to the next.
+    keep_hidden: Option<Rc<dyn Fn()>>,
     timer: slint::Timer,
 }
 
-/// The disk health screen.
+struct Failing {
+    model: SharedString,
+    alert: HiddenDiskAlert,
+}
+
+impl Failing {
+    fn of(disk: &Disk) -> Option<Self> {
+        let Health::Failing(reason) = disk.health else {
+            return None;
+        };
+        Some(Self {
+            model: disk.model.as_str().into(),
+            alert: HiddenDiskAlert {
+                disk: disk.id.as_str().to_owned(),
+                reason: reason.key().to_owned(),
+            },
+        })
+    }
+}
+
+impl State {
+    /// The alerts of the Home page, in its order.
+    fn shown(&self) -> Vec<&Failing> {
+        let hidden = self.hidden.borrow();
+        self.failing
+            .iter()
+            .filter(|failing| !hidden.contains(&failing.alert))
+            .collect()
+    }
+
+    fn show_alerts(&self) {
+        let models = self
+            .shown()
+            .iter()
+            .map(|failing| failing.model.clone())
+            .collect();
+        show(&self.alerts, models);
+    }
+}
+
+/// The disk health screen, and its alerts on the Home page.
 #[derive(Clone)]
 pub struct DiskHealthScreen(Rc<RefCell<State>>);
 
@@ -82,17 +138,81 @@ impl DiskHealthScreen {
         window
             .global::<ui::DiskHealth>()
             .set_disks(ModelRc::from(Rc::clone(&lines)));
-        Self(Rc::new(RefCell::new(State {
+        let alerts = Rc::new(VecModel::default());
+        window
+            .global::<ui::DiskHealth>()
+            .set_alerts(ModelRc::from(Rc::clone(&alerts)));
+        let screen = Self(Rc::new(RefCell::new(State {
             window: window.as_weak(),
             seams,
             reading: None,
+            read_at: None,
             lines,
+            failing: Vec::new(),
+            alerts,
+            hidden: HiddenAlerts::default(),
+            keep_hidden: None,
             timer: slint::Timer::default(),
-        })))
+        })));
+        let weak = Rc::downgrade(&screen.0);
+        window.global::<ui::DiskHealth>().on_hide(move |index| {
+            if let Some(state) = weak.upgrade() {
+                Self(state).hide(index);
+            }
+        });
+        screen
+    }
+
+    pub fn hidden_alerts(&self) -> HiddenAlerts {
+        Rc::clone(&self.0.borrow().hidden)
+    }
+
+    /// Calls `keep` each time the user hides an alert.
+    pub fn when_hidden(&self, keep: Rc<dyn Fn()>) {
+        self.0.borrow_mut().keep_hidden = Some(keep);
+    }
+
+    fn hide(&self, index: i32) {
+        let keep = {
+            let state = self.0.borrow();
+            let shown = state.shown();
+            let Some(failing) = usize::try_from(index)
+                .ok()
+                .and_then(|index| shown.get(index))
+            else {
+                tracing::warn!(index, "no disk alert there to hide");
+                return;
+            };
+            let alert = failing.alert.clone();
+            tracing::info!(reason = alert.reason, "disk alert hidden");
+            state.hidden.borrow_mut().insert(alert);
+            state.show_alerts();
+            state.keep_hidden.clone()
+        };
+        if let Some(keep) = keep {
+            keep();
+        }
     }
 
     pub fn page_shown(&self, page: ui::Page) {
-        if page == ui::Page::DiskHealth {
+        match page {
+            ui::Page::DiskHealth => self.read(),
+            ui::Page::Home => self.read_if_due(),
+            _ => {}
+        }
+    }
+
+    /// Reads the disks unless they were read less than [`READ_EVERY`] ago.
+    pub fn read_if_due(&self) {
+        let due = {
+            let state = self.0.borrow();
+            state
+                .read_at
+                // In the future for a clock set back: due.
+                .and_then(|at| (state.seams.now)().duration_since(at).ok())
+                .is_none_or(|age| age >= READ_EVERY)
+        };
+        if due {
             self.read();
         }
     }
@@ -130,6 +250,7 @@ impl DiskHealthScreen {
             return;
         }
         let mut state = self.0.borrow_mut();
+        state.read_at = Some((state.seams.now)());
         state.reading = Some(receiver);
         let weak = Rc::downgrade(&self.0);
         state
@@ -173,6 +294,8 @@ impl DiskHealthScreen {
                 &state.lines,
                 disks.iter().map(|disk| line(disk, now)).collect(),
             );
+            state.failing = disks.iter().filter_map(Failing::of).collect();
+            state.show_alerts();
         }
         self.say(outcome);
     }

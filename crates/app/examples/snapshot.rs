@@ -607,6 +607,9 @@ fn startup_services() -> Vec<ui::StartupService> {
     ]
 }
 
+const LONG_MODEL: &str =
+    "Western Digital WD_BLACK SN850X NVMe Internal Gaming Solid State Drive with Heatsink";
+
 /// The disk health screen as `scene` says it: a disk with nothing to report,
 /// the four states (one of a very long model when small), or what stands for
 /// the disks.
@@ -651,11 +654,7 @@ fn disk_health(window: &ui::AppWindow, scene: &str) {
             wear: 104,
             read_errors: 2,
             ..line(
-                if small {
-                    "Western Digital WD_BLACK SN850X NVMe Internal Gaming Solid State Drive with Heatsink"
-                } else {
-                    "Crucial P3"
-                },
+                if small { LONG_MODEL } else { "Crucial P3" },
                 500,
                 ui::SizeUnit::Gigabyte,
                 ui::DiskState::Failing,
@@ -688,6 +687,21 @@ fn disk_health(window: &ui::AppWindow, scene: &str) {
         "disk-health-none" => Vec::new(),
         _ => vec![fine],
     })));
+}
+
+/// The Home page alerting about a disk, about two, or in a small window about
+/// one of a very long model.
+fn home_alerts(window: &ui::AppWindow, scene: &str, language: Language) {
+    home(window, language);
+    let models: &[&str] = match scene {
+        "home-alert-two" => &["Crucial P3", "Kingston A400"],
+        "home-alert-small" => &[LONG_MODEL],
+        _ => &["Crucial P3"],
+    };
+    let models: Vec<slint::SharedString> = models.iter().map(|model| (*model).into()).collect();
+    window
+        .global::<ui::DiskHealth>()
+        .set_alerts(ModelRc::new(VecModel::from(models)));
 }
 
 /// The operations the History screen shows, newest first.
@@ -2640,7 +2654,7 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
             app.global::<ui::OldVersions>().set_finding(true);
         }
         other => panic!(
-            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, disk-health, disk-health-states, disk-health-reading, disk-health-unreadable, disk-health-absent, disk-health-none, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick (each also -small)"
+            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, disk-health, disk-health-states, disk-health-reading, disk-health-unreadable, disk-health-absent, disk-health-none, home-alert, home-alert-two, home-alert-small, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick (each also -small)"
         ),
     }
 }
@@ -2704,6 +2718,7 @@ fn main() {
         "ended" => ended(&app),
         "about" | "about-low" => app.set_page(ui::Page::About),
         "home" | "home-small" | "home-social" => home(&app, language),
+        scene if scene.starts_with("home-alert") => home_alerts(&app, scene, language),
         "home-folded" => {
             home(&app, language);
             app.set_sidebar_chosen_folded(true);

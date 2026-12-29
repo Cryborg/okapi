@@ -168,6 +168,7 @@ component EntryField inherits Rectangle {
     callback accepted(string);
     callback edited;
 
+    min-width: Theme.entry-width-at-least;
     height: Theme.control-height;
     border-radius: Theme.radius-medium;
     border-width: input.has-focus || refused ? Theme.focus-width : Theme.border-width;
@@ -203,7 +204,9 @@ component EntryField inherits Rectangle {
                 color: Theme.text-3;
                 font-size: Theme.font-label;
                 vertical-alignment: center;
+                overflow: elide;
                 x: 0;
+                width: parent.width;
             }
         }
     }
@@ -727,8 +730,11 @@ export component SettingsPage inherits VerticalLayout {
                 vertical-stretch: 1;
                 spacing: Theme.spacing-l;
                 alignment: stretch;
+                // Without a preferred width, each column would take the room
+                // its longest text asks unwrapped, the other left with none.
                 VerticalLayout {
                     horizontal-stretch: 1;
+                    preferred-width: Theme.settings-lists-width;
                     alignment: start;
                     spacing: Theme.spacing-l;
                     Exclusions {
@@ -740,6 +746,7 @@ export component SettingsPage inherits VerticalLayout {
                 }
                 VerticalLayout {
                     horizontal-stretch: 1;
+                    preferred-width: Theme.settings-general-width;
                     alignment: start;
                     General {
                         enabled: root.enabled;

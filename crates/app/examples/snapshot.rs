@@ -2469,7 +2469,14 @@ fn main() {
         old if old.starts_with("apps-old-versions") && !old.ends_with("-reading") => {
             apps_old_versions(&app, old, language);
         }
-        "settings" | "settings-trash" | "settings-browser" => settings_scene(&app, screen),
+        "settings"
+        | "settings-small"
+        | "settings-trash"
+        | "settings-trash-small"
+        | "settings-browser"
+        | "settings-browser-small" => {
+            settings_scene(&app, screen.trim_end_matches("-small"));
+        }
         "history" | "history-small" => history(&app, false, language),
         "history-update" => history_update(&app, language),
         "history-empty" => history(&app, true, language),

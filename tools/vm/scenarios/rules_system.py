@@ -1,7 +1,7 @@
 """Rules: the system's targets of the account, from the temporary folders to the caches of sandboxed applications.
 
 An old file under each rule of « Système » the account cleans: `TMPDIR`,
-`/tmp` and `/var/tmp` at 30 days, the thumbnails, both Tracker caches,
+`/tmp` and `/var/tmp` at 30 days, the thumbnails, the old Tracker cache,
 GStreamer's and `.xsession-errors.old`; 31 days later each group is offered,
 checked, and emptied (RGL-001), a file of 29 days left out (RGL-002). The
 font caches are offered unchecked, left to choose (RGL-005); a snap's and a
@@ -36,7 +36,6 @@ PLANTED = {
     "Fichiers temporaires du système": ["/tmp/okapi-vm.txt"],
     "Fichiers temporaires persistants": ["/var/tmp/okapi-vm.txt"],
     "Cache des miniatures": ["~/.cache/thumbnails/normal/okapi-vm.png"],
-    "Cache de GNOME Tracker": ["~/.cache/tracker3/okapi-vm.db"],
     "Cache de GNOME Tracker (ancien)": ["~/.cache/tracker/okapi-vm.db"],
     "Cache de GStreamer": ["~/.cache/gstreamer-1.0/okapi-vm.bin"],
     "Erreurs de la session X": ["~/.xsession-errors.old"],

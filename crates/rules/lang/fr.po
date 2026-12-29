@@ -152,10 +152,6 @@ msgid "GIMP"
 msgstr "GIMP"
 
 msgctxt "label"
-msgid "GNOME Tracker Cache"
-msgstr "Cache de GNOME Tracker"
-
-msgctxt "label"
 msgid "GNOME Tracker Cache (Legacy)"
 msgstr "Cache de GNOME Tracker (ancien)"
 
@@ -658,10 +654,6 @@ msgstr "Pages de manuel mises en forme et index de man-db. Les pages sont remise
 msgctxt "description"
 msgid "APT package manager history and terminal log files (Debian/Ubuntu)"
 msgstr "Historique et journaux de terminal du gestionnaire de paquets APT (Debian, Ubuntu)."
-
-msgctxt "description"
-msgid "GNOME Tracker file indexer and search database cache; rebuilt automatically"
-msgstr "Cache de l'indexeur de fichiers et de la recherche de GNOME Tracker : recréé tout seul."
 
 msgctxt "description"
 msgid "Legacy GNOME Tracker file indexer cache (pre-Tracker 3); rebuilt automatically"

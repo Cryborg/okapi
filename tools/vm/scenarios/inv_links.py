@@ -46,15 +46,15 @@ def by_the_cli(bench: Bench, documents: common.Files) -> None:
     user = bench.accounts.admin.name
     base = home(bench)
     thumbnail = common.Files(user, ["~/.cache/thumbnails/normal/okapi-vm.png"], SIZE)
-    tracker = common.Files(user, ["~/.cache/tracker3/okapi-vm.db"], SIZE)
+    artwork = common.Files(user, ["~/.cache/vlc/okapi-vm.db"], SIZE)
     mirrored = common.Files(user, ["~/.cache/tracker/okapi-vm.db"], SIZE)
-    special = common.Files(user, [f"~/.cache/tracker3/okapi-vm-{kind}" for kind in ("fifo", "socket", "device")])
-    common.plant(bench, documents, thumbnail, tracker, mirrored)
+    special = common.Files(user, [f"~/.cache/vlc/okapi-vm-{kind}" for kind in ("fifo", "socket", "device")])
+    common.plant(bench, documents, thumbnail, artwork, mirrored)
     bench.user(f"ln -s -- {shlex.quote(base)}/Documents ~/.cache/thumbnails/okapi-vm-trap")
     bench.user(f"rm -rf -- ~/.cache/gstreamer-1.0 && ln -s -- {shlex.quote(base)}/Documents ~/.cache/gstreamer-1.0")
-    bench.user("mkfifo ~/.cache/tracker3/okapi-vm-fifo && python3 -c 'import socket, sys; "
-               "socket.socket(socket.AF_UNIX).bind(sys.argv[1])' ~/.cache/tracker3/okapi-vm-socket")
-    device = f"{base}/.cache/tracker3/okapi-vm-device"
+    bench.user("mkfifo ~/.cache/vlc/okapi-vm-fifo && python3 -c 'import socket, sys; "
+               "socket.socket(socket.AF_UNIX).bind(sys.argv[1])' ~/.cache/vlc/okapi-vm-socket")
+    device = f"{base}/.cache/vlc/okapi-vm-device"
     bench.root(f"mknod {shlex.quote(device)} c 1 3 && chown -h {user}: {shlex.quote(device)}")
     common.bind_mount(bench, f"{base}/.cache/tracker", f"{base}/okapi-vm-mirror")
     bench.advance_clock(AGING_SECONDS)
@@ -64,8 +64,8 @@ def by_the_cli(bench: Bench, documents: common.Files) -> None:
     bench.log(f"offered by the CLI: {[path for path in offered if path.startswith(base)]}")
     removed = {outcome["path"] for outcome in document["clean"]["outcomes"] if outcome["result"] == "removed"}
     bench.check(thumbnail.paths[0].replace("~", base, 1).rsplit("/", 1)[0] in removed
-                and f"{base}/.cache/tracker3/okapi-vm.db" in removed,
-                f"the cleaning ran: the old thumbnail and tracker file went ({sorted(removed)})")
+                and f"{base}/.cache/vlc/okapi-vm.db" in removed,
+                f"the cleaning ran: the old thumbnail and artwork went ({sorted(removed)})")
 
     bench.check(not any(path.startswith(f"{base}/Documents") or path.endswith("okapi-vm-trap") for path in offered),
                 "INV-301: the link planted in the thumbnails is neither followed nor offered")
@@ -91,7 +91,7 @@ def by_the_interface(bench: Bench, documents: common.Files) -> None:
     user = bench.accounts.admin.name
     base = home(bench)
     swapped = common.Files(user, ["~/.cache/thumbnails/large/okapi-vm.png"], SIZE)
-    covered = common.Files(user, ["~/.cache/tracker3/okapi-vm-covered/okapi-vm.db"], SIZE)
+    covered = common.Files(user, ["~/.cache/vlc/okapi-vm-covered/okapi-vm.db"], SIZE)
     guarded = common.Files(common.ROOT, [f"{CRASH}/okapi-vm-guarded/okapi-vm.crash"], SIZE)
     removable = common.Files(common.ROOT, [f"{CRASH}/okapi-vm.crash"], SIZE)
     common.plant(bench, swapped, covered, guarded, removable)
@@ -107,10 +107,10 @@ def by_the_interface(bench: Bench, documents: common.Files) -> None:
 
     bench.user(f"mv ~/.cache/thumbnails ~/.cache/okapi-vm-thumbnails && ln -s -- {shlex.quote(base)}/Documents "
                "~/.cache/thumbnails")
-    common.bind_mount(bench, f"{base}/Documents", f"{base}/.cache/tracker3/okapi-vm-covered")
+    common.bind_mount(bench, f"{base}/Documents", f"{base}/.cache/vlc/okapi-vm-covered")
     cleaner.clean(bench)
     bench.screenshot("recu")
-    common.unmount(bench, f"{base}/.cache/tracker3/okapi-vm-covered")
+    common.unmount(bench, f"{base}/.cache/vlc/okapi-vm-covered")
 
     deletions = {entry.get("path"): entry for entry in common.last_deletions(bench)}
     bench.log(f"deletion log: {deletions}")

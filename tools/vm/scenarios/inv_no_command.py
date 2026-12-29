@@ -37,7 +37,7 @@ JOURNAL = "/var/log/journal"
 # What the base image leaves to clean, excluded so that the groups this scenario
 # clicks stay among the rows the virtualized list shows.
 IMAGE_LEFTOVERS = ["/var/lib/flatpak/repo/tmp", "/var/cache/fontconfig", "/var/cache/man", "/var/log/apt"]
-HOME_LEFTOVERS = [".cache/tracker3", ".cache/gstreamer-1.0", ".cache/mesa_shader_cache"]
+HOME_LEFTOVERS = [".cache/gstreamer-1.0", ".cache/mesa_shader_cache"]
 FIELD = re.compile(r'(\w+)=("[^"]*"|\S+)')
 ENCODED = re.compile(r"a\d+|name|exe|proctitle")
 SERIAL = re.compile(r"msg=audit\([\d.]+:(\d+)\)")

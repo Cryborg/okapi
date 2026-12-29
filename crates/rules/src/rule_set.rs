@@ -464,6 +464,7 @@ impl RuleSet {
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+    use std::path::{Path, PathBuf};
 
     use crate::effect::{CleanupAction, Effect};
 
@@ -934,6 +935,28 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    // LocalSearch keeps the database of this index open while it runs: deleting
+    // it frees nothing until it stops, and then every file is indexed again.
+    #[test]
+    fn no_linux_rule_deletes_the_index_of_the_file_search() {
+        let index = Path::new("${CACHE}/tracker3");
+        let rules = RuleSet::embedded(Os::Linux).unwrap();
+        let apps = rules
+            .apps()
+            .iter()
+            .chain(rules.gaming())
+            .chain(rules.gpu_cache())
+            .flat_map(AppCacheRule::template_paths);
+        for path in rules.system().template_paths().chain(apps) {
+            let path = PathBuf::from(path.to_string());
+            assert!(
+                !path.starts_with(index) && !index.starts_with(&path),
+                "{}",
+                path.display()
+            );
         }
     }
 

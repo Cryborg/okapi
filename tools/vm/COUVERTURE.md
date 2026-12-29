@@ -155,7 +155,7 @@ Les 320 entrées de règles Linux (`crates/rules/data/linux/`) se regroupent en 
 
 | Id | Vérifie | Montage en VM | Scénario | VM |
 |---|---|---|---|---|
-| RGL-001 | Système, compte : `${TMPDIR}`, `/tmp`, `/var/tmp` à 30 j, miniatures, Tracker (deux), GStreamer, `.xsession-errors.old` | planter chacun, horloge +31 j → chaque groupe coché et vidé | `rules_system` | oui |
+| RGL-001 | Système, compte : `${TMPDIR}`, `/tmp`, `/var/tmp` à 30 j, miniatures, Tracker (ancien), GStreamer, `.xsession-errors.old` | planter chacun, horloge +31 j → chaque groupe coché et vidé | `rules_system` | oui |
 | RGL-002 | Temporaires à 30 j : un fichier de 29 j reste | horloge +29 j → absent des résultats | `rules_system` | oui |
 | RGL-003 | Système, admin : `/var/crash`, `/var/cache/apt/archives`, `/var/lib/flatpak/repo/tmp`, `/var/lib/systemd/coredump`, `/var/log/installer`, `/var/cache/man`, `/var/log/apt` | planter en root, droits, nettoyer → partis | `rules_system_admin` | oui |
 | RGL-004 | DNF, Pacman, Zypper absents d'Ubuntu : aucune ligne | analyse → noms absents | `rules_system_admin` | oui |
@@ -223,7 +223,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | INV-306 | Une exclusion par lien : l'interface envoie le chemin réel, root garde ce que l'utilisateur exclut | exclusion `~/lien-crash` où `~/lien-crash -> /var/crash/garde` → `/var/crash/garde` intact après nettoyage admin | `inv_links` | oui |
 | INV-307 | Le helper ne lit jamais une exclusion : un lien vivant et un lien cassé donnent la même réponse, les traces ne disent pas où mène le lien | requête root à la main avec chacune → réponses égales, `okapi-app.log` sans la cible | `admin_helper_protocol` | oui |
 | INV-308 | Exclusion couverte par identité (bind) : la cible entière est gardée | exclure `~/miroir` monté bind sur `~/.cache/thumbnails` → rien de `thumbnails` retiré | `inv_links` | oui (BIB-11) |
-| INV-309 | Socket, FIFO, périphérique dans une cible : ni offert ni retiré | `mkfifo`, socket Python dans `~/.cache/tracker3` → gardés | `inv_links` | oui |
+| INV-309 | Socket, FIFO, périphérique dans une cible : ni offert ni retiré | `mkfifo`, socket Python dans `~/.cache/vlc` → gardés | `inv_links` | oui |
 | INV-310 | Permutation entre deux lectures par chemin pendant le scan | — | — | non : course, nettoyage par descripteurs gardé par `an_ancestor_swapped_for_a_link_is_never_followed` |
 
 **Invariant 4 : une règle est de la donnée, aucune commande**

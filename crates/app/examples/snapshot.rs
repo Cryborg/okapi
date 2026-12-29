@@ -229,7 +229,6 @@ fn system_rows(folded: bool, language: Language) -> Vec<ui::ResultRow> {
         ("System Font Cache", Admin, false),
         ("Man Page Cache", Admin, false),
         ("APT Logs", Admin, false),
-        ("GNOME Tracker Cache", Preselected, true),
         ("GStreamer Cache", Preselected, true),
     ];
     let mut rows = vec![header(System, folded)];

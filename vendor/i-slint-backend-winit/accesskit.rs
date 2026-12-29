@@ -69,6 +69,7 @@ impl AccessKitAdapter {
             nodes: NodeCollection {
                 next_component_id: 1,
                 free_component_ids: Default::default(),
+                retired_component_ids: Default::default(),
                 root_node_id: NodeId(0),
                 components_by_id: Default::default(),
                 component_ids: Default::default(),
@@ -224,7 +225,7 @@ impl AccessKitAdapter {
         let component_ptr = ItemTreeRef::as_ptr(component);
         if let Some(component_id) = self.nodes.component_ids.remove(&component_ptr) {
             self.nodes.components_by_id.remove(&component_id);
-            self.nodes.free_component_ids.push(component_id);
+            self.nodes.retired_component_ids.push(component_id);
         }
         self.nodes.text_state.component_destroyed(component);
         self.reload_tree();
@@ -373,6 +374,9 @@ fn wraps_text_input(role: Role) -> bool {
 struct NodeCollection {
     next_component_id: u32,
     free_component_ids: Vec<u32>,
+    /// Okapi's change: ids still in the last tree sent, free only once the next one is built.
+    /// Given again in that very update, their nodes end unregistered from the AT-SPI bus.
+    retired_component_ids: Vec<u32>,
     components_by_id: HashMap<u32, ItemTreeWeak>,
     component_ids: HashMap<NonNull<u8>, u32>,
     all_nodes: Vec<CachedNode>,
@@ -659,6 +663,7 @@ impl NodeCollection {
             )
         });
         self.root_node_id = root_id;
+        self.free_component_ids.append(&mut self.retired_component_ids);
 
         TreeUpdate {
             nodes,

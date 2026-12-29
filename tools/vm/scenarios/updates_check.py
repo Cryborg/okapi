@@ -2,8 +2,8 @@
 
 Ubuntu's repositories set aside: only the bench's suites offer updates. The
 widget alone on the home page says « Recherche… » while PackageKit is held,
-then « Tout est à jour », and opens the page (ACC-018). Then a signed suite and
-its `-security` sibling: « Rechercher maintenant » downloads the lists, and
+then « Système et snaps à jour », and opens the page (ACC-018). Then a signed
+suite and its `-security` sibling: « Rechercher maintenant » downloads the lists, and
 opening the page searches again only past five minutes (MAJ-001); the list puts
 the security update first, says the update held back by a missing dependency,
 and hides the lines past the first ones (MAJ-002). The lists aged eight days
@@ -29,7 +29,7 @@ TAGS = ["updates"]
 HOME_PAGE = "Accueil"
 WIDGET = "Mises à jour"
 WIDGET_ROLE = "panel"
-UP_TO_DATE = "Tout est à jour"
+UP_TO_DATE = "Système et snaps à jour"
 SEARCHING = "Recherche…"
 SEE_UPDATES = "Voir les mises à jour"
 PACKAGEKIT_NAME = "org.freedesktop.PackageKit"

@@ -2025,6 +2025,18 @@ msgid "{} mises à jour du système, les applis n'ont pas pu être vérifiées"
 msgstr "{} system updates, the apps could not be checked"
 
 msgctxt "UpdatesWords"
+msgid "Snaps à jour"
+msgstr "Snaps up to date"
+
+msgctxt "UpdatesWords"
+msgid "Système et snaps à jour"
+msgstr "System and snaps up to date"
+
+msgctxt "UpdatesWords"
+msgid "Système à jour"
+msgstr "System up to date"
+
+msgctxt "UpdatesWords"
 msgid "Sécurité"
 msgstr "Security"
 
@@ -2089,14 +2101,6 @@ msgid "Okapi ne trouve pas de gestionnaire de mises à jour sur ce système."
 msgstr "Okapi finds no update manager on this system."
 
 msgctxt "Settled"
-msgid "Tout est à jour"
-msgstr "Everything is up to date"
-
-msgctxt "Settled"
-msgid "Les applis sont à jour"
-msgstr "The apps are up to date"
-
-msgctxt "Settled"
 msgid "{} : aucune mise à jour"
 msgstr "{}: no update"
 
@@ -2105,8 +2109,8 @@ msgid "Paquets du système : non vérifiés, PackageKit n'est pas installé"
 msgstr "System packages: not checked, PackageKit is not installed"
 
 msgctxt "Settled"
-msgid "Applis : aucune mise à jour"
-msgstr "Apps: no update"
+msgid "Snaps : aucune mise à jour"
+msgstr "Snaps: no update"
 
 msgctxt "UpdatesPage"
 msgid "Mises à jour"
@@ -4735,14 +4739,6 @@ msgstr "Updates"
 msgctxt "DashboardWords"
 msgid "Okapi ne trouve pas de gestionnaire de mises à jour sur ce système."
 msgstr "Okapi finds no update manager on this system."
-
-msgctxt "UpdatesWidget"
-msgid "Tout est à jour"
-msgstr "Everything is up to date"
-
-msgctxt "UpdatesWidget"
-msgid "Les applis sont à jour"
-msgstr "The apps are up to date"
 
 msgctxt "UpdatesWidget"
 msgid "Recherche en échec"

@@ -73,7 +73,7 @@ Le banc de `bdae0b3` ne sait que cliquer, attendre, lancer des commandes et avan
 | ACC-015 | Mémoire : occupé, swap, « Pas de swap », « Applications qui en occupent le plus » nommées par leur lanceur | `swapoff -a` → « Pas de swap » ; lancer gnome-terminal → nommé | `home_monitor` | oui |
 | ACC-016 | Processeur : pourcentage et charge moyenne cohérents avec `/proc` | `stress`-like (`yes > /dev/null`) → pourcentage monte | `home_monitor` | oui |
 | ACC-017 | Système : Distribution, Noyau, Bureau, Allumé depuis | comparer à `/etc/os-release`, `uname -r` | `home_monitor` | oui |
-| ACC-018 | Widget Mises à jour : « Tout est à jour », « Recherche… », « Voir les mises à jour » ouvre la page | voir MAJ ; ajouter le widget → états | `updates_check` | oui |
+| ACC-018 | Widget Mises à jour : « Système et snaps à jour », « Recherche… », « Voir les mises à jour » ouvre la page | voir MAJ ; ajouter le widget → états | `updates_check` | oui |
 | ACC-019 | Sous-ligne de l'en-tête : « dernière analyse aujourd'hui à… / hier à… » | analyser, horloge +1 j → « hier à » | `home_recoverable` | oui |
 
 ### CLN : nettoyeur

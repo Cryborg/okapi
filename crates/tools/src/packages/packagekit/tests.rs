@@ -361,7 +361,7 @@ fn an_update_s_severity_is_no_part_of_its_kind() {
 #[test]
 fn a_package_that_could_not_be_read_makes_the_list_unknown() {
     // Catches a list short of a package, taken for the whole list: one
-    // security update lost would say « Tout est à jour ».
+    // security update lost would say « Système à jour ».
     let ended = folded(vec![
         Signal::Package(package(5, "bash")),
         Signal::Unreadable {

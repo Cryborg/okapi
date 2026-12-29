@@ -331,16 +331,18 @@ fn seams_of(fake: &Arc<Fake>) -> UpdatesSeams {
     }
 }
 
+fn snapd_absent() -> Result<Vec<Refresh>, SnapdError> {
+    Err(SnapdError::Absent {
+        socket: PathBuf::from("/run/snapd.socket"),
+        source: io::ErrorKind::NotFound.into(),
+    })
+}
+
 /// No daemon, no file: nothing on this system.
 pub(crate) fn nothing() -> UpdatesSeams {
     let fake = Fake {
         system: || Err(PackageKitError::Absent),
-        snaps: || {
-            Err(SnapdError::Absent {
-                socket: PathBuf::from("/run/snapd.socket"),
-                source: io::ErrorKind::NotFound.into(),
-            })
-        },
+        snaps: snapd_absent,
         ..Fake::default()
     };
     seams_of(&Arc::new(fake))
@@ -651,18 +653,73 @@ fn the_snaps_are_shown_while_the_system_waits_for_another_program() {
     assert_eq!(updates(&window).get_system_count(), 7);
 }
 
+/// The titles that say something up to date, those the window shows.
+fn said_up_to_date(window: &ui::AppWindow) -> Vec<&'static str> {
+    ["Système et snaps à jour", "Système à jour", "Snaps à jour"]
+        .into_iter()
+        .filter(|title| shows(window, title))
+        .collect()
+}
+
 #[test]
 fn everything_up_to_date_is_said_once_with_each_source() {
     let fake = Arc::new(Fake::default());
     let window = on_updates(&fake);
     read(&window);
     for text in [
-        "Tout est à jour",
+        "Système et snaps à jour",
         "Système Ubuntu 26.04 : aucune mise à jour",
-        "Applis : aucune mise à jour",
+        "Snaps : aucune mise à jour",
     ] {
         assert!(shows(&window, text), "{text}");
     }
+}
+
+#[test]
+fn without_snapd_only_the_system_is_said_up_to_date() {
+    let fake = Arc::new(Fake {
+        snaps: snapd_absent,
+        ..Fake::default()
+    });
+    let window = on_updates(&fake);
+    read(&window);
+    assert_eq!(said_up_to_date(&window), ["Système à jour"]);
+    assert!(!shows(&window, "Snaps : aucune mise à jour"));
+}
+
+/// The title said for each set of sources read, the others absent.
+fn each_title(window: &ui::AppWindow, said: impl Fn(&str) -> bool, titles: [&str; 3]) {
+    use ui::SourceState::{Absent, Read};
+    for ((system, snaps), title) in [(Read, Read), (Read, Absent), (Absent, Read)]
+        .into_iter()
+        .zip(titles)
+    {
+        updates(window).set_system_state(system);
+        updates(window).set_snaps_state(snaps);
+        assert!(said(title), "{title}");
+    }
+}
+
+#[test]
+fn what_is_up_to_date_is_named_in_english_too() {
+    let seams = Seams {
+        updates: seams_of(&Arc::new(Fake::default())),
+        ..seams_never_scanning()
+    };
+    let crate::Screens { window, .. } =
+        crate::wide_window(seams, crate::dashboard::tests::inert(), Language::English);
+    button(&window, "Updates").invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    read(&window);
+    each_title(
+        &window,
+        |title| shows(&window, title),
+        [
+            "System and snaps up to date",
+            "System up to date",
+            "Snaps up to date",
+        ],
+    );
 }
 
 #[test]
@@ -675,8 +732,7 @@ fn without_packagekit_nothing_claims_the_system_up_to_date() {
     });
     let window = on_updates(&fake);
     read(&window);
-    assert!(!shows(&window, "Tout est à jour"));
-    assert!(shows(&window, "Les applis sont à jour"));
+    assert_eq!(said_up_to_date(&window), ["Snaps à jour"]);
     assert!(shows(
         &window,
         "Paquets du système : non vérifiés, PackageKit n'est pas installé"
@@ -689,12 +745,7 @@ fn no_source_at_all_is_said() {
     let window = on_updates(&Arc::new(Fake {
         system: || Err(PackageKitError::Absent),
         stamp: || Ok(None),
-        snaps: || {
-            Err(SnapdError::Absent {
-                socket: PathBuf::from("/run/snapd.socket"),
-                source: io::ErrorKind::NotFound.into(),
-            })
-        },
+        snaps: snapd_absent,
         ..Fake::default()
     }));
     read(&window);
@@ -736,14 +787,14 @@ fn a_held_system_keeps_the_snaps_and_offers_to_retry() {
 
 #[test]
 fn a_system_not_read_never_lets_the_screen_say_up_to_date() {
-    // Catches « Tout est à jour » said while the system could not be read,
-    // nothing else waiting.
+    // Catches the system said up to date while it could not be read, nothing
+    // else waiting.
     let window = on_updates(&Arc::new(Fake {
         system: || Err(PackageKitError::Vanished),
         ..Fake::default()
     }));
     read(&window);
-    assert!(!shows(&window, "Tout est à jour"));
+    assert_eq!(said_up_to_date(&window), [] as [&str; 0]);
     assert_eq!(updates(&window).get_system_state(), ui::SourceState::Failed);
 }
 
@@ -821,14 +872,14 @@ fn old_lists_with_nothing_waiting(stamp: fn() -> io::Result<Option<SystemTime>>,
     let window = on_updates(&fake);
     read(&window);
     assert!(updates(&window).get_lists_old());
-    assert!(!shows(&window, "Tout est à jour"));
+    assert_eq!(said_up_to_date(&window), [] as [&str; 0]);
     assert!(shows(&window, badge), "{badge}");
     assert!(shows(&window, "Aucune mise à jour dans cette liste."));
     // Downloaded again: fresh, whatever the stamp says.
     button(&window, "Rechercher maintenant").invoke_accessible_default_action();
     read(&window);
     assert!(!updates(&window).get_lists_old());
-    assert!(shows(&window, "Tout est à jour"));
+    assert_eq!(said_up_to_date(&window), ["Système et snaps à jour"]);
 }
 
 #[test]
@@ -1691,7 +1742,7 @@ fn no_snap_waiting_has_no_total() {
 
 #[test]
 fn updates_held_back_never_wait() {
-    // Catches a held-back update keeping « Tout est à jour » away: it will
+    // Catches a held-back update keeping « à jour » away: it will
     // not be installed (the system's own updater says up to date too).
     let window = on_updates(&Arc::new(Fake {
         system: || Ok(vec![package(info::BLOCKED, "mesa", "25.2.1-1")]),
@@ -1700,7 +1751,7 @@ fn updates_held_back_never_wait() {
     read(&window);
     assert_eq!(updates(&window).get_system_count(), 0);
     assert_eq!(updates(&window).get_system_held(), 1);
-    assert!(shows(&window, "Tout est à jour"));
+    assert_eq!(said_up_to_date(&window), ["Système et snaps à jour"]);
 }
 
 #[test]
@@ -1821,7 +1872,7 @@ fn a_download_of_okapi_s_own_is_remembered_without_a_stamp() {
     read(&window);
     assert_eq!(fake.readings.load(Ordering::SeqCst), 3);
     assert!(!updates(&window).get_lists_old());
-    assert!(shows(&window, "Tout est à jour"));
+    assert_eq!(said_up_to_date(&window), ["Système et snaps à jour"]);
 }
 
 #[test]
@@ -2404,7 +2455,7 @@ fn the_home_page_reads_the_updates_again_only_once_old() {
     let fake = Arc::new(Fake::default());
     let (window, _directory) = on_home(&fake, true);
     read(&window);
-    assert_eq!(widget_said(&window), "Tout est à jour");
+    assert_eq!(widget_said(&window), "Système et snaps à jour");
     let leave_and_come_back = |window: &ui::AppWindow| {
         button(window, "Nettoyeur").invoke_accessible_default_action();
         slint::platform::update_timers_and_animations();
@@ -2426,7 +2477,7 @@ fn the_widget_keeps_the_last_verdict_while_another_search_runs() {
     let fake = Arc::new(Fake::default());
     let (window, _directory) = on_home(&fake, true);
     read(&window);
-    assert_eq!(widget_said(&window), "Tout est à jour");
+    assert_eq!(widget_said(&window), "Système et snaps à jour");
     let (go, hold) = mpsc::channel();
     *fake.hold_snaps.lock().unwrap() = Some(hold);
     later(6 * 60);
@@ -2437,11 +2488,11 @@ fn the_widget_keeps_the_last_verdict_while_another_search_runs() {
     read_until(&window, |_| fake.readings.load(Ordering::SeqCst) == 2);
     read_once();
     assert_eq!(updates(&window).get_step(), ui::UpdatesStep::Searching);
-    assert_eq!(widget_said(&window), "Tout est à jour");
+    assert_eq!(widget_said(&window), "Système et snaps à jour");
     assert!(shows(&window, "Recherche…"));
     go.send(()).unwrap();
     read(&window);
-    assert_eq!(widget_said(&window), "Tout est à jour");
+    assert_eq!(widget_said(&window), "Système et snaps à jour");
 }
 
 #[test]
@@ -2467,8 +2518,19 @@ fn snaps_refused() -> Result<Vec<Refresh>, SnapdError> {
 }
 
 #[test]
+fn the_widget_names_only_the_sources_it_read() {
+    let (window, _directory) = on_home(&Arc::new(Fake::default()), true);
+    read(&window);
+    each_title(
+        &window,
+        |title| widget_said(&window) == title,
+        ["Système et snaps à jour", "Système à jour", "Snaps à jour"],
+    );
+}
+
+#[test]
 fn the_widget_says_a_search_that_checked_nothing() {
-    // Catches « Tout est à jour » said of what was never read.
+    // Catches « à jour » said of what was never read.
     let fake = Arc::new(Fake {
         system: || {
             Err(PackageKitError::Failed {
@@ -2501,12 +2563,7 @@ fn the_widget_is_unavailable_without_any_source() {
     let (window, _directory) = {
         let fake = Arc::new(Fake {
             system: || Err(PackageKitError::Absent),
-            snaps: || {
-                Err(SnapdError::Absent {
-                    socket: PathBuf::from("/run/snapd.socket"),
-                    source: io::ErrorKind::NotFound.into(),
-                })
-            },
+            snaps: snapd_absent,
             ..Fake::default()
         });
         on_home(&fake, true)

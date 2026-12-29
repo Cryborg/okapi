@@ -85,6 +85,14 @@ export global UpdatesWords {
             && nothing-waits()
     }
 
+    // The title when nothing waits: names what was read, never more.
+    pure public function up-to-date-title() -> string {
+        if Updates.system-state != SourceState.read {
+            return @tr("Snaps à jour");
+        }
+        Updates.snaps-state == SourceState.read ? @tr("Système et snaps à jour") : @tr("Système à jour")
+    }
+
     // Up to date, by a reading over.
     pure public function settled() -> bool {
         Updates.step == UpdatesStep.read && up-to-date()
@@ -522,7 +530,7 @@ component Settled inherits Card {
         }
         Text {
             text: root.no-source ? @tr("Okapi ne trouve pas de gestionnaire de mises à jour sur ce système.")
-                : root.system-read ? @tr("Tout est à jour") : @tr("Les applis sont à jour");
+                : UpdatesWords.up-to-date-title();
             color: Theme.text;
             font-size: root.no-source ? Theme.font-heading : Theme.font-title;
             font-weight: Theme.weight-semibold;
@@ -543,7 +551,7 @@ component Settled inherits Card {
                 horizontal-alignment: center;
             }
             if root.snaps-read: Line {
-                text: @tr("Applis : aucune mise à jour");
+                text: @tr("Snaps : aucune mise à jour");
                 horizontal-alignment: center;
             }
         }

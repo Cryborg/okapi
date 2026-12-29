@@ -43,6 +43,8 @@ pub use probe::{
     uptime,
 };
 #[cfg(target_os = "linux")]
+pub use probe::{ListeningSocket, Reach, listening_sockets, socket_owners};
+#[cfg(target_os = "linux")]
 pub use session::may_write;
 pub use session::sync_directory;
 pub use session::{

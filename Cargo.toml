@@ -16,7 +16,7 @@ publish = false
 [workspace.dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
-rustix = { version = "1.1.6", features = ["fs", "param", "process"] }
+rustix = { version = "1.1.6", features = ["fs", "net", "param", "process"] }
 thiserror = "2.0.21"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", default-features = false, features = ["fmt", "json", "std", "registry", "tracing-log"] }

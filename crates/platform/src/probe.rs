@@ -1,5 +1,6 @@
 //! What the system says of itself, for the dashboard: mounts and their
-//! space, block devices, memory, processes and their systemd units, the
+//! space, block devices, memory, processes and their systemd units, the ports
+//! listened to, the
 //! applications' `.desktop` names, the processor and the system, and whether
 //! Okapi runs confined (a container, a sandbox). Each reader
 //! has a pure parser, tested on samples; those of `/proc`, `/sys`, `/dev` and
@@ -17,8 +18,12 @@ mod block;
 mod capped;
 mod confinement;
 mod desktop;
+#[cfg(target_os = "linux")]
+mod listening;
 mod memory;
 mod mounts;
+#[cfg(target_os = "linux")]
+mod netlink;
 mod processes;
 mod space;
 mod system;
@@ -32,6 +37,8 @@ pub use desktop::{
     AutostartKeys, DesktopEntry, DesktopLine, application_name, desktop_entry, desktop_entry_lossy,
     desktop_entry_of, desktop_lines, read_desktop_file,
 };
+#[cfg(target_os = "linux")]
+pub use listening::{ListeningSocket, Reach, listening_sockets, socket_owners};
 pub use memory::{MemoryStatus, memory};
 pub use mounts::{Device, Mount, MountClass, MountList, media_folder, mounts};
 pub use processes::{ProcessList, ProcessMemory, lineage_cgroups, processes};

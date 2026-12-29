@@ -2973,20 +2973,8 @@ msgid "Ce fichier a d'autres noms : le retirer ne libérerait rien, son contenu 
 msgstr "This file has other names: removing it would free nothing, its content stays under its other names."
 
 msgctxt "DuplicatePanel"
-msgid "Copies : {}, de {} chacune"
-msgstr "Copies: {}, of {} each"
-
-msgctxt "DuplicatePanel"
-msgid "À gagner : {}"
-msgstr "To gain: {}"
-
-msgctxt "DuplicatePanel"
 msgid "Vers la corbeille : {}. Gardées : {}."
 msgstr "To the trash: {}. Kept: {}."
-
-msgctxt "DuplicatePanel"
-msgid "Choisissez une copie pour voir ses détails."
-msgstr "Choose a copy to see its details."
 
 msgctxt "DuplicatePanel"
 msgid "Montrer dans le dossier"

@@ -47,6 +47,12 @@ global DuplicateWords {
         return @tr("Gardée");
     }
 
+    // A plain "kept" only tells anything beside a copy checked: without one,
+    // the empty box says it.
+    pure public function badged(row: DuplicateRow) -> bool {
+        return !row.checked && (row.why != KeptWhy.none || Duplicates.rows[row.head].checked-count > 0);
+    }
+
     pure public function fate(row: DuplicateRow) -> string {
         return row.checked ? @tr("Vers la corbeille") : kept(row);
     }
@@ -483,7 +489,7 @@ component TreeLine inherits Rectangle {
         // long for its column is cut at its end: the panel says it whole.
         Rectangle {
             width: Theme.duplicate-fate-width;
-            if !line.checked: Badge {
+            if DuplicateWords.badged(line): Badge {
                 elide: true;
                 width: min(self.preferred-width, parent.width);
                 x: parent.width - self.width;
@@ -619,7 +625,7 @@ component DuplicatePanel inherits Card {
             font-weight: Theme.weight-semibold;
             wrap: word-wrap;
         }
-        if !root.line.is-head && !root.line.checked: HorizontalLayout {
+        if !root.line.is-head && DuplicateWords.badged(root.line): HorizontalLayout {
             alignment: start;
             Badge {
                 text: DuplicateWords.kept(root.line);
@@ -653,17 +659,7 @@ component DuplicatePanel inherits Card {
         if root.line.is-head: VerticalLayout {
             spacing: Theme.spacing-s;
             Detail {
-                text: @tr("Copies : {}, de {} chacune", root.line.copies, Words.size(root.line.size));
-            }
-            Detail {
-                text: @tr("À gagner : {}", Words.size(root.line.gain));
-            }
-            Detail {
                 text: @tr("Vers la corbeille : {}. Gardées : {}.", root.line.checked-count, root.line.copies - root.line.checked-count);
-                wrap: word-wrap;
-            }
-            Detail {
-                text: @tr("Choisissez une copie pour voir ses détails.");
                 wrap: word-wrap;
             }
         }
@@ -976,7 +972,7 @@ component DuplicateResult inherits VerticalLayout {
                         font-weight: Theme.weight-semibold;
                         vertical-alignment: center;
                     }
-                    Detail {
+                    if Duplicates.chosen-files > 0: Detail {
                         text: @tr("Fichiers : {}. Groupes : {}.", Duplicates.chosen-files, Duplicates.chosen-groups);
                         vertical-alignment: center;
                     }

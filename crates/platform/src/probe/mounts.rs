@@ -266,7 +266,10 @@ mod tests {
             class: classify(source, Path::new("/"), filesystem),
         };
         let system = mount(42, "btrfs", "/dev/sda2");
-        assert!(system.shares_disk_with(&mount(42, "btrfs", "/dev/sda2")));
+        assert!(
+            system.shares_disk_with(&mount(42, "btrfs", "/dev/root")),
+            "one disk under two names"
+        );
         assert!(
             system.shares_disk_with(&mount(51, "btrfs", "/dev/sda2")),
             "two subvolumes of openSUSE"

@@ -67,7 +67,7 @@ pub(super) fn parts_below(folder: &Path, mounts: &[Mount]) -> Parts {
     let mut parts = Parts::new();
     for mount in &below {
         let left_out = if on_other_disk(mount) {
-            Some("another disk")
+            Some("on or below another disk")
         } else if shows_snapshots(mount) {
             Some("snapshots")
         } else if shown

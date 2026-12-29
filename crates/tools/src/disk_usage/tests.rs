@@ -1450,7 +1450,8 @@ fn a_folder_read_again_enters_the_parts_entered_before_and_no_other() {
     let deep = find(&scan, &["home", "ana", "deep"]).id;
     assert_eq!(scan.files(deep).unwrap().0.len(), 2);
 
-    // Another disk, then another subvolume, mounted there since.
+    // The same folder of another device, then another subvolume, mounted
+    // there since.
     let whole = find(&scan, &[]).total;
     for (minor, shown) in [(2, "/deep"), (4, "/other")] {
         let mut table = subvolumes(root);

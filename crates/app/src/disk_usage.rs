@@ -1770,7 +1770,7 @@ impl DiskUsageScreen {
                 line.state,
                 LineState::Read | LineState::Partial | LineState::CountedElsewhere(_)
             );
-        let analyzable = line.state == LineState::OtherMount && self.volume_at(&path).is_some();
+        let analyzable = state == ui::DiskLineState::OtherMount && self.volume_at(&path).is_some();
         let language = self.0.borrow().language;
         let ended = matches!(self.0.borrow().phase, Phase::Ended(_));
         let freed = freed_shown(&line, ended);

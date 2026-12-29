@@ -391,7 +391,7 @@ pub(crate) const fn unexplained(taken: u64, seen: u64) -> u64 {
 /// the mount point of a filesystem on a block device, mounted nowhere else
 /// (no bind mount) and whose files never share their data.
 pub(crate) fn unexplained_told(root: &Path, mounts: &MountList) -> bool {
-    let Some(mount) = mounts.mounts.iter().find(|mount| mount.mount_point == root) else {
+    let Some(mount) = mounted_at(root, &mounts.mounts) else {
         return false;
     };
     mount.class == MountClass::Block
@@ -404,11 +404,14 @@ pub(crate) fn unexplained_told(root: &Path, mounts: &MountList) -> bool {
             == 1
 }
 
+/// The mount seen at `point`: the last of several hides the others.
+fn mounted_at<'a>(point: &Path, mounts: &'a [Mount]) -> Option<&'a Mount> {
+    mounts.iter().rfind(|mount| mount.mount_point == point)
+}
+
 /// Whether what is mounted at `path` is of the disk `root` is on.
 pub(crate) fn is_mounted_apart(path: &Path, root: &Path, mounts: &[Mount]) -> bool {
-    mounts
-        .iter()
-        .rfind(|mount| mount.mount_point == path)
+    mounted_at(path, mounts)
         .zip(mount_of(root, mounts))
         .is_some_and(|(mount, start)| mount.shares_disk_with(start))
 }
@@ -1010,6 +1013,11 @@ mod tests {
         assert!(unexplained_told(Path::new("/data"), &alone));
         assert!(unexplained_told(Path::new("/"), &alone));
         assert!(!unexplained_told(Path::new("/home/me"), &alone), "a folder");
+        let automounted = list(vec![
+            mount(9, "/data", MountClass::Virtual),
+            mount(2, "/data", MountClass::Block),
+        ]);
+        assert!(unexplained_told(Path::new("/data"), &automounted));
         let subvolumes = list(vec![
             mount(1, "/", MountClass::Block),
             mount(1, "/home", MountClass::Block),
@@ -1040,12 +1048,17 @@ mod tests {
             subvolume(1, "/home"),
             subvolume(2, "/.snapshots"),
             mount(3, "/home/me/usb", MountClass::Block),
+            mount(3, "/home/me/usb/again", MountClass::Block),
+            mount(3, "/srv", MountClass::Block),
+            subvolume(4, "/srv"),
         ];
         let apart = |path, root| is_mounted_apart(Path::new(path), Path::new(root), &mounts);
         assert!(apart("/home", "/"));
         assert!(apart("/.snapshots", "/"), "its own device, as on openSUSE");
         assert!(!apart("/home/me/usb", "/"));
-        assert!(!apart("/home/me/usb", "/home/me"));
+        assert!(!apart("/home/me/usb/again", "/"));
+        assert!(apart("/home/me/usb/again", "/home/me/usb"));
+        assert!(apart("/srv", "/"), "the last mounted there is the one seen");
         assert!(!apart("/mnt", "/"), "mounted since");
     }
 

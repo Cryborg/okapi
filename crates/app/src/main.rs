@@ -728,12 +728,8 @@ mod tests {
     fn the_sidebar_groups_its_screens_by_family() {
         let window = test_window();
         assert_eq!(SIDEBAR_GROUPS, FAMILIES.len());
-        let mut order = vec!["Accueil"];
-        for (title, screens) in FAMILIES {
-            order.push(title);
-            order.extend(screens.map(|(label, _)| label));
-        }
-        order.extend(["Historique", "Réglages", "À propos"]);
+        let mut order = scrolled_entries();
+        order.extend(["Réglages", "À propos"]);
         assert_eq!(order.len(), SIDEBAR_ENTRIES + SIDEBAR_GROUPS);
         let tops: Vec<f32> = order
             .iter()
@@ -887,6 +883,109 @@ mod tests {
         }
         press(&window, Key::Return);
         assert_eq!(window.get_page(), Page::About);
+    }
+
+    /// The lowest window the sidebar allows (`Theme.sidebar-min-height`).
+    const LOWEST: f32 = 500.0;
+
+    fn set_height(window: &AppWindow, height: f32) {
+        window
+            .window()
+            .set_size(slint::LogicalSize::new(1280.0, height));
+        slint::platform::update_timers_and_animations();
+    }
+
+    /// Where the entry `label` of the sidebar starts and ends in the window.
+    fn span(window: &AppWindow, label: &str) -> (f32, f32) {
+        let entry = button(window, label);
+        let top = entry.absolute_position().y;
+        (top, top + entry.size().height)
+    }
+
+    /// The entries of the sidebar that scroll in a low window, top to
+    /// bottom.
+    fn scrolled_entries() -> Vec<&'static str> {
+        let mut entries = vec!["Accueil"];
+        for (title, screens) in FAMILIES {
+            entries.push(title);
+            entries.extend(screens.map(|(label, _)| label));
+        }
+        entries.push("Historique");
+        entries
+    }
+
+    #[test]
+    fn in_a_low_window_the_entry_of_the_keyboard_scrolls_into_view() {
+        use slint::platform::Key;
+
+        let window = test_window();
+        set_height(&window, LOWEST);
+        let ends = || {
+            (
+                span(&window, "Replier la barre latérale"),
+                span(&window, "Réglages"),
+            )
+        };
+        let fixed = ends();
+        let ((_, head), (foot, _)) = fixed;
+        // An entry scrolled away is not found.
+        assert_eq!(buttons(&window, "Historique"), 0, "too low for all");
+        let shown = |label| {
+            slint::platform::update_timers_and_animations();
+            let (top, bottom) = span(&window, label);
+            assert!(top >= head && bottom <= foot, "{label}: {top} {bottom}");
+            assert_eq!(ends(), fixed, "the head and the foot stay");
+        };
+        // The fold button, then each entry, down and back up.
+        press(&window, Key::Tab);
+        let entries = scrolled_entries();
+        for label in &entries {
+            press(&window, Key::Tab);
+            shown(label);
+        }
+        assert_eq!(buttons(&window, "Accueil"), 0, "scrolled away");
+        for label in entries.iter().rev().skip(1) {
+            press(&window, Key::Backtab);
+            shown(label);
+        }
+    }
+
+    #[test]
+    fn the_wheel_scrolls_the_entries_only_when_the_window_is_too_low() {
+        use slint::platform::WindowEvent;
+
+        let window = test_window();
+        let scroll = |delta_y| {
+            let (top, bottom) = span(&window, "Nettoyeur");
+            let entry = button(&window, "Nettoyeur");
+            window
+                .window()
+                .dispatch_event(WindowEvent::PointerScrolled {
+                    position: slint::LogicalPosition::new(
+                        entry.absolute_position().x + entry.size().width / 2.0,
+                        f32::midpoint(top, bottom),
+                    ),
+                    delta_x: 0.0,
+                    delta_y,
+                });
+            slint::platform::update_timers_and_animations();
+        };
+        let first = span(&window, "Accueil");
+        scroll(-30.0);
+        assert_eq!(span(&window, "Accueil"), first, "all of them shown");
+
+        set_height(&window, LOWEST);
+        let foot = span(&window, "Réglages");
+        // Lower still, the sidebar keeps its height: its foot stays.
+        set_height(&window, LOWEST - 40.0);
+        assert_eq!(span(&window, "Réglages"), foot);
+        set_height(&window, LOWEST);
+        scroll(-30.0);
+        assert!(span(&window, "Accueil").0 < first.0);
+        assert_eq!(span(&window, "Réglages"), foot);
+        // Room for all of them again: none stays out of view.
+        set_height(&window, 800.0);
+        assert_eq!(span(&window, "Accueil"), first);
     }
 
     #[test]

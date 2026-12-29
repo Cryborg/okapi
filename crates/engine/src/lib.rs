@@ -9,6 +9,7 @@
 //! same object and still old enough, descendants included (invariant 2). The
 //! [`CleanReceipt`] says what became of each one.
 
+mod browser_folders;
 mod clean;
 mod custom;
 mod maintenance;

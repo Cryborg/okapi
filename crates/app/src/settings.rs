@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use okapi_engine::{
     CustomFolder, CustomFolderRefusal, DEFAULT_MIN_AGE_MINUTES, ExclusionError, Exclusions,
 };
-use okapi_rules::Language;
+use okapi_rules::{Language, Os, RuleSet};
 use okapi_store::{Replaced, Settings, Theme};
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
@@ -1213,7 +1213,11 @@ fn examine_folder(entry: &str) -> Examined {
         tracing::warn!(%entry, ?error, "variables unavailable: folder to clean not judged");
         ui::EntryError::Unreadable
     })?;
-    Ok(match folder.check(&variables) {
+    let rules = RuleSet::embedded(Os::Linux).map_err(|error| {
+        tracing::error!(%entry, ?error, "embedded rules unreadable: folder to clean not judged");
+        ui::EntryError::Unreadable
+    })?;
+    Ok(match folder.check(&rules, &variables) {
         Ok(()) => ui::PathKind::Folder,
         Err(refusal) => {
             tracing::debug!(%entry, ?refusal, "folder to clean an analysis would leave alone");
@@ -1230,6 +1234,7 @@ fn examine_folder(entry: &str) -> Examined {
                 CustomFolderRefusal::Personal => ui::PathKind::Personal,
                 CustomFolderRefusal::Trash => ui::PathKind::Trash,
                 CustomFolderRefusal::TrashUnknown(_) => ui::PathKind::TrashUnknown,
+                CustomFolderRefusal::Browser => ui::PathKind::Browser,
                 CustomFolderRefusal::UnsureFilesystem => ui::PathKind::Unsure,
             }
         }
@@ -1250,6 +1255,7 @@ fn admitted(list: ui::PathList, kind: ui::PathKind) -> Examined {
             ui::PathKind::Personal => ui::EntryError::Personal,
             ui::PathKind::Trash => ui::EntryError::Trash,
             ui::PathKind::TrashUnknown => ui::EntryError::TrashUnknown,
+            ui::PathKind::Browser => ui::EntryError::Browser,
             ui::PathKind::NotOwned => ui::EntryError::NotOwned,
             ui::PathKind::Unsure => ui::EntryError::Unsure,
             ui::PathKind::Unverifiable => ui::EntryError::Unverifiable,

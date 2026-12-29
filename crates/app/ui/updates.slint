@@ -695,7 +695,8 @@ component Installing inherits Card {
             tone: Theme.info;
             text: @tr("Trop tard pour annuler : le système finit d'installer.");
         }
-        Detail {
+        // Before, it may still ask what only this window can answer.
+        if Updates.install-phase == InstallPhase.downloading || Updates.install-phase == InstallPhase.installing: Detail {
             text: @tr("Fermer Okapi n'arrête pas la mise à jour.");
             color: Theme.text-3;
         }

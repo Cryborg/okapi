@@ -24,9 +24,9 @@ use crate::ui;
 
 /// Never searched: what snapd installs is none of the user's own files.
 const SNAP_FOLDER: &str = okapi_tools::apps::snap::SNAP_DATA;
-/// How long the window's closing waits for a move to the trash to end:
-/// hundreds of renames take less than a second.
-const TRASH_WAIT: Duration = Duration::from_secs(5);
+/// How long the window's closing waits for a move to the trash or a history
+/// line to end: hundreds of renames take less than a second.
+const CLOSING_WAIT: Duration = Duration::from_secs(5);
 
 /// Reads the exclusions of the settings, once the writes under way are
 /// done (the cleaner's own reading).
@@ -458,15 +458,16 @@ pub(crate) fn exclusion_paths(
 }
 
 /// The window closes: the work on `what` heard on `moving` is waited for a
-/// little. A move to the trash is renames, ended in that time (a cut one
-/// leaves at most a `.trashinfo` without its file, or a file in the trash
-/// not read again); old versions removed by their daemons may not be, and
-/// what goes after is not in the history.
-pub(crate) fn wait_at_closing<T>(moving: &Receiver<T>, what: &str) {
+/// little, and what it said given. A move to the trash is renames, ended in
+/// that time (a cut one leaves at most a `.trashinfo` without its file, or a
+/// file in the trash not read again); old versions removed by their daemons
+/// may not be, and what goes after is not in the history.
+pub(crate) fn wait_at_closing<T>(moving: &Receiver<T>, what: &str) -> Option<T> {
     let started = Instant::now();
-    match moving.recv_timeout(TRASH_WAIT) {
-        Ok(_) => {
+    match moving.recv_timeout(CLOSING_WAIT) {
+        Ok(said) => {
             tracing::info!(waited = ?started.elapsed(), what, "ended before closing");
+            Some(said)
         }
         Err(RecvTimeoutError::Disconnected) => {
             tracing::error!(
@@ -474,9 +475,11 @@ pub(crate) fn wait_at_closing<T>(moving: &Receiver<T>, what: &str) {
                 what,
                 "ended without word before closing: what it did is unknown"
             );
+            None
         }
         Err(RecvTimeoutError::Timeout) => {
             tracing::warn!(waited = ?started.elapsed(), what, "left running at closing");
+            None
         }
     }
 }

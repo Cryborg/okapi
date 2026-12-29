@@ -440,6 +440,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | MAJ-011 | Snaps à mettre à jour, « Mettre à jour », « Mettre à jour toutes les applis », snap ouvert refusé | — | `updates_snaps` | non sans le store : `find?select=refresh` interroge le store ; faisable si la VM a le réseau (snap du store en vieille révision par `--revision`), sinon tests d'`okapi-tools` sur faux snapd |
 | MAJ-012 | « Les applis snap se mettent à jour seules. Prochain passage {}. » | `/v2/system-info` local | `updates_check` | oui |
 | MAJ-013 | Retrait jamais montré, détecté et dit « Le système a aussi retiré : {} » | — | — | non : il faudrait un PackageKit qui ment ; tests de `packages/` sur faux bus |
+| MAJ-014 | Fenêtre fermée pendant l'installation : elle se termine, une ligne dans l'historique, puis Okapi s'arrête | paquet dont le `postinst` dure 25 s ; Alt+F4 pendant dpkg | `updates_closing` | oui |
 
 ### DEM : démarrage
 
@@ -546,14 +547,14 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 | APP | 18 | 0 |
 | RST | 8 | 0 |
 | OLD | 7 | 0 |
-| MAJ | 13 | 2 |
+| MAJ | 14 | 2 |
 | DEM | 12 | 0 |
 | DCK | 7 | 0 |
 | CLI | 17 | 0 |
 | LNG | 6 | 0 |
 | CLV | 9 | 0 |
 | PKG | 4 | 0 |
-| **Total** | **342** | **12** |
+| **Total** | **343** | **12** |
 
 INV se répartit en 8 (invariant 1), 9 (2), 10 (3), 8 (4), 6 (5), 8 (6), 18 (7).
 
@@ -571,7 +572,7 @@ Chaque lot est un ensemble de scénarios qu'une session écrit seule, en une jou
 | L06 `corbeille-fichiers` | DBL, GRF, INV 7 (doublons, gros fichiers) | 6 : `duplicates_search`, `duplicates_choose`, `duplicates_trash`, `large_files_list`, `inv_duplicates`, `inv_large_files` | DBL, GRF, INV-701 à 710, 716, 718 | BIB-08, 11 ; `dosfstools` et `bindfs` dans l'image |
 | L07 `applis` | APP, INV 4 (scopes) | 5 : `apps_list`, `apps_uninstall_deb`, `apps_uninstall_snap`, `apps_uninstall_flatpak`, `apps_close_scopes` | APP-001 à 018, NAV-011, INV-405, 406 | BIB-03, 07, 10 ; un runtime et une appli flatpak dans l'image de base (Flathub, réseau à la préparation, environ 1 Go) ; `dbus-monitor` (présent) |
 | L08 `restes-et-versions` | RST, OLD, INV 7 (restes), INV 4 (snapd, flatpak) | 4 : `apps_leftovers`, `apps_snap_copies`, `apps_old_versions`, `inv_leftovers` | RST, OLD, INV-408, 711 à 714 | BIB-07, 10 ; même runtime flatpak que L07 (plus un second runtime orphelin) ; partage la fabrique de snap local avec L07 : dans la bibliothèque |
-| L09 `mises-a-jour` | MAJ | 4 : `updates_check`, `updates_install`, `updates_security`, `updates_snaps` | MAJ-001 à 012, ACC-018 | BIB-07, 10 (dépôt apt local signé) ; `dpkg-dev` et `gnupg` dans l'image ; MAJ-011 seulement si la VM a le réseau au moment du scénario |
+| L09 `mises-a-jour` | MAJ | 5 : `updates_check`, `updates_closing`, `updates_install`, `updates_security`, `updates_snaps` | MAJ-001 à 012, MAJ-014, ACC-018 | BIB-07, 10 (dépôt apt local signé) ; `dpkg-dev` et `gnupg` dans l'image ; MAJ-011 seulement si la VM a le réseau au moment du scénario |
 | L10 `accueil-reglages-historique` | ACC, RGG, HIS | 8 : `home_layout`, `home_recoverable`, `home_monitor`, `settings_basics`, `settings_exclusions`, `settings_custom_folders`, `settings_files`, `history_view` | ACC (sauf 018), RGG, HIS, INV-607, 608 | BIB-01, 03, 06, 11 ; `nfs-kernel-server` pour ACC-014 (facultatif) |
 | L11 `cli-docker-disque` | CLI, DCK, DSK | 6 : `cli_scan`, `cli_clean`, `cli_options`, `cli_exit_codes`, `docker_prune`, `disk_usage_browse` | CLI, DCK, DSK, INV-107, 404 | BIB-05, 09 (groupe docker) ; Docker est déjà dans l'image |
 | L12 `navigation-langue-clavier` | NAV, LNG, CLV | 6 : `nav_sidebar`, `nav_closing`, `lang_english`, `keyboard_modals`, `keyboard_tour`, `keyboard_orca` | NAV (sauf 011), LNG, CLV | BIB-01, 02, 04 ; le pilote doit accepter les noms anglais (il cherche par nom affiché : rien à changer) ; CLV-001 passe par les modales des autres écrans, ouvertes par ses propres préparations |

@@ -398,6 +398,23 @@ fn two_snaps() -> Result<Vec<Refresh>, SnapdError> {
     ])
 }
 
+fn snaps_failed() -> Followed {
+    Followed::Ready(Change {
+        status: "Error".into(),
+        ready: true,
+        err: Some("cannot refresh".into()),
+        tasks: Vec::new(),
+    })
+}
+
+/// A package dpkg is at work on.
+fn in_dpkg() -> Updating {
+    Updating::Package {
+        info: 21,
+        id: "bash;5;amd64;x".into(),
+    }
+}
+
 /// The window, its updates read through `fake`, on the updates page.
 fn on_updates(fake: &Arc<Fake>) -> ui::AppWindow {
     on_updates_with(Seams {
@@ -408,11 +425,36 @@ fn on_updates(fake: &Arc<Fake>) -> ui::AppWindow {
 
 /// The window on the updates page, everything through `seams`.
 fn on_updates_with(seams: Seams) -> ui::AppWindow {
-    let crate::Screens { window, .. } =
-        crate::wide_window(seams, crate::dashboard::tests::inert(), Language::French);
+    window_and_screen(seams).0
+}
+
+/// [`on_updates_with`], with the screen, to close it.
+fn window_and_screen(seams: Seams) -> (ui::AppWindow, UpdatesScreen) {
+    let crate::Screens {
+        window, updates, ..
+    } = crate::wide_window(seams, crate::dashboard::tests::inert(), Language::French);
     button(&window, "Mises à jour").invoke_accessible_default_action();
     slint::platform::update_timers_and_animations();
-    window
+    (window, updates)
+}
+
+/// The window, its list read, and the screen to close.
+fn to_close(fake: &Arc<Fake>) -> (ui::AppWindow, UpdatesScreen) {
+    let (window, screen) = window_and_screen(Seams {
+        updates: seams_of(fake),
+        ..seams_never_scanning()
+    });
+    read(&window);
+    (window, screen)
+}
+
+/// Gives its word to what waits for it, a moment later: what waits is under
+/// way when the window closes.
+fn let_go_later(go: mpsc::Sender<()>) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        go.send(()).unwrap();
+    })
 }
 
 fn updates(window: &ui::AppWindow) -> ui::Updates<'_> {
@@ -1641,14 +1683,7 @@ fn snaps_still_waiting_after_a_failed_refresh_are_in_failure() {
     let fake = Arc::new(Fake {
         snaps: two_snaps,
         snaps_after: two_snaps,
-        followed: || {
-            Followed::Ready(Change {
-                status: "Error".into(),
-                ready: true,
-                err: Some("cannot refresh".into()),
-                tasks: Vec::new(),
-            })
-        },
+        followed: snaps_failed,
         ..Fake::default()
     });
     let window = on_updates(&fake);
@@ -1906,10 +1941,7 @@ fn a_failure_once_dpkg_ran_says_it_stopped_halfway_without_counts() {
     // unpacked packages.
     let fake = Arc::new(Fake {
         system: eight,
-        said: vec![Updating::Package {
-            info: 21,
-            id: "bash;5;amd64;x".into(),
-        }],
+        said: vec![in_dpkg()],
         updated: || {
             Err(PackageKitError::Failed {
                 code: 58,
@@ -2134,10 +2166,7 @@ fn a_thread_that_dies_once_dpkg_ran_says_it_may_be_finishing() {
     // Catches « Aucune mise à jour installée » said of a dpkg at work.
     let fake = Arc::new(Fake {
         system: eight,
-        said: vec![Updating::Package {
-            info: 21,
-            id: "bash;5;amd64;x".into(),
-        }],
+        said: vec![in_dpkg()],
         dies: true,
         ..Fake::default()
     });
@@ -2150,6 +2179,175 @@ fn a_thread_that_dies_once_dpkg_ran_says_it_may_be_finishing() {
         updates(&window).get_result_why(),
         ui::InstallWhy::Unanswered
     );
+}
+
+#[test]
+fn closed_during_an_update_of_the_system_its_line_is_written_at_its_end() {
+    let (go, hold) = mpsc::channel();
+    let (go_record, hold_record) = mpsc::channel();
+    let fake = Arc::new(Fake {
+        system: eight,
+        hold_update: Mutex::new(Some(hold)),
+        hold_record: Mutex::new(Some(hold_record)),
+        ..Fake::default()
+    });
+    let (window, screen) = to_close(&fake);
+    updates(&window).invoke_update_system();
+    let going = std::thread::spawn(move || {
+        let_go_later(go).join().unwrap();
+        let_go_later(go_record).join().unwrap();
+    });
+    screen.shut_down();
+    // The line is noted before it is held: only its answer proves it written,
+    // not left to a thread the process would not wait for.
+    assert_eq!(fake.held_answered.load(Ordering::SeqCst), 1);
+    let recorded = fake.recorded.lock().unwrap();
+    assert_eq!(recorded.len(), 1);
+    assert!(recorded[0].done);
+    assert_eq!(recorded[0].packages.len(), 7);
+    let bash = recorded[0]
+        .packages
+        .iter()
+        .find(|package| package.name == "bash")
+        .unwrap();
+    assert!(bash.done);
+    assert_eq!(bash.version, "5.2.37-2");
+    going.join().unwrap();
+}
+
+#[test]
+fn closed_during_an_update_of_the_snaps_they_are_all_said_done() {
+    // Catches the list of before the installation, still held, that would
+    // say them waiting.
+    let fake = Arc::new(Fake {
+        snaps: two_snaps,
+        ..Fake::default()
+    });
+    let (window, screen) = to_close(&fake);
+    updates(&window).invoke_update_snaps();
+    screen.shut_down();
+    let recorded = fake.recorded.lock().unwrap();
+    assert_eq!(recorded.len(), 1);
+    assert!(recorded[0].done);
+    assert_eq!(recorded[0].packages.len(), 2);
+    assert!(recorded[0].packages.iter().all(|package| package.done));
+}
+
+#[test]
+fn closed_during_an_update_of_the_snaps_that_fails_what_went_is_unknown() {
+    let fake = Arc::new(Fake {
+        snaps: two_snaps,
+        followed: snaps_failed,
+        ..Fake::default()
+    });
+    let (window, screen) = to_close(&fake);
+    updates(&window).invoke_update_snaps();
+    screen.shut_down();
+    let recorded = fake.recorded.lock().unwrap();
+    assert_eq!(recorded.len(), 1);
+    assert!(!recorded[0].done);
+    assert_eq!(recorded[0].packages.len(), 2);
+    for package in &recorded[0].packages {
+        assert!(!package.done);
+        assert_eq!(package.reason.as_deref(), Some("unknown"));
+    }
+}
+
+#[test]
+fn closed_while_the_list_is_read_again_one_line_is_dated_from_the_end() {
+    let (go, hold) = mpsc::channel();
+    let fake = Arc::new(Fake {
+        system: eight,
+        ..Fake::default()
+    });
+    let (window, screen) = to_close(&fake);
+    *fake.hold_snaps.lock().unwrap() = Some(hold);
+    updates(&window).invoke_update_system();
+    read_until(&window, |window| {
+        updates(window).get_install_step() == ui::InstallStep::Verifying
+    });
+    let ended_at = now().as_second();
+    later(60);
+    screen.shut_down();
+    {
+        let recorded = fake.recorded.lock().unwrap();
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(recorded[0].time, ended_at);
+        assert!(recorded[0].done);
+    }
+    go.send(()).unwrap();
+    read(&window);
+    assert!(!updates(&window).get_result_shown(), "told once only");
+}
+
+#[test]
+fn closed_while_a_line_is_written_waits_for_it() {
+    let (go, hold) = mpsc::channel();
+    let fake = Arc::new(Fake {
+        system: eight,
+        hold_record: Mutex::new(Some(hold)),
+        ..Fake::default()
+    });
+    let (window, screen) = to_close(&fake);
+    updates(&window).invoke_update_system();
+    installed(&window);
+    let going = let_go_later(go);
+    screen.shut_down();
+    // The line is noted before it is held: only its answer proves the wait.
+    assert_eq!(fake.held_answered.load(Ordering::SeqCst), 1);
+    going.join().unwrap();
+}
+
+#[test]
+fn closed_before_the_removals_are_accepted_nothing_is_installed() {
+    let fake = removing(vec![vec!["ubuntu-desktop"]]);
+    let (window, screen) = to_close(&fake);
+    updates(&window).invoke_update_system();
+    screen.shut_down();
+    assert_eq!(fake.simulations.load(Ordering::SeqCst), 1);
+    assert!(fake.updates_asked.lock().unwrap().is_empty());
+    assert!(fake.recorded.lock().unwrap().is_empty());
+}
+
+#[test]
+fn closed_during_an_update_whose_thread_dies_in_dpkg_its_line_says_unknown() {
+    // Catches « non installée » said of a dpkg at work, its start heard by
+    // no one once the window is gone.
+    let fake = Arc::new(Fake {
+        system: eight,
+        said: vec![in_dpkg()],
+        dies: true,
+        ..Fake::default()
+    });
+    let (window, screen) = to_close(&fake);
+    updates(&window).invoke_update_system();
+    screen.shut_down();
+    let recorded = fake.recorded.lock().unwrap();
+    assert_eq!(recorded.len(), 1);
+    assert!(!recorded[0].done);
+    assert_eq!(recorded[0].packages.len(), 7);
+    for package in &recorded[0].packages {
+        assert_eq!(package.reason.as_deref(), Some("unknown"));
+    }
+}
+
+#[test]
+fn closing_is_said_harmless_only_once_nothing_more_is_asked() {
+    const HARMLESS: &str = "Fermer Okapi n'arrête pas la mise à jour.";
+    let window = on_updates(&Arc::new(Fake::default()));
+    read(&window);
+    updates(&window).set_install_step(ui::InstallStep::Running);
+    for (phase, said) in [
+        (ui::InstallPhase::Preparing, false),
+        (ui::InstallPhase::Waiting, false),
+        (ui::InstallPhase::Authorizing, false),
+        (ui::InstallPhase::Downloading, true),
+        (ui::InstallPhase::Installing, true),
+        (ui::InstallPhase::Cancelling, false),
+    ] {
+        updates(&window).set_install_phase(phase);
+        assert_eq!(shows(&window, HARMLESS), said, "{phase:?}");
+    }
 }
 
 #[test]

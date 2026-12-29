@@ -4,12 +4,13 @@
 //! would remove is shown and accepted first. The window only ever names a
 //! line it showed (all the system, a snap's line): what is asked is
 //! resolved here from the last reading, never sent as text. Once it ends,
-//! the list is read again, and the outcome told from it.
+//! the list is read again, and the outcome told from it; without a window
+//! any more, only its history line is written, the list not read.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvError, TryRecvError};
 
 use okapi_store::UpdateEntry;
 use okapi_tools::updates::install::{
@@ -22,6 +23,7 @@ use super::{UpdatesScreen, record, spawn, told};
 use crate::disk_usage::READ_EVERY;
 use crate::shown::{show, shown, size};
 use crate::ui;
+use crate::user_files::wait_at_closing;
 
 /// The thread that writes an installation's line in the history.
 const RECORD_THREAD: &str = "updates-record";
@@ -101,6 +103,57 @@ pub(super) struct Running {
     confirmed: bool,
     /// dpkg was said to run: what it did is on the disk, whatever comes.
     in_dpkg: bool,
+}
+
+impl Running {
+    /// Keeps what `progress` says that its end is told from.
+    fn hear(&mut self, progress: &Progress) {
+        self.was_cancellable |= progress.cancellable;
+        self.in_dpkg |= progress.in_dpkg;
+    }
+
+    /// Its thread gone without its end: it failed, or, once dpkg ran, may be
+    /// finishing without Okapi.
+    fn gone(&self) -> Ended {
+        tracing::error!(
+            target = ?self.target.shown(),
+            asked = self.target.len(),
+            in_dpkg = self.in_dpkg,
+            "the installation's thread ended without its end"
+        );
+        if self.in_dpkg {
+            Ended {
+                reached_dpkg: true,
+                ..Ended::before(End::Failed(Why::Unanswered))
+            }
+        } else {
+            Ended::before(End::Failed(Why::Broken))
+        }
+    }
+
+    /// Follows it to its end without a window; none when it asks what no one
+    /// can answer any more, nothing installed then.
+    fn follow(mut self) -> Option<(Target, Ended)> {
+        loop {
+            match self.events.recv() {
+                Ok(Event::Progress(progress)) => self.hear(&progress),
+                Ok(Event::System(SystemInstall::Confirm(simulated))) => {
+                    tracing::info!(
+                        removed = ?simulated.removed_keys(),
+                        "closed before what the update removes was accepted: nothing installed"
+                    );
+                    return None;
+                }
+                Ok(Event::System(SystemInstall::Ended(ended)) | Event::Snaps(ended)) => {
+                    return Some((self.target, ended));
+                }
+                Err(RecvError) => {
+                    let ended = self.gone();
+                    return Some((self.target, ended));
+                }
+            }
+        }
+    }
 }
 
 /// What an installation's thread tells.
@@ -299,18 +352,49 @@ impl UpdatesScreen {
         }
     }
 
-    /// The window closes: an installation under way, or read again, goes on
-    /// without Okapi, its history line lost; one being written may be cut.
-    /// Traced, as nothing else will say it.
-    pub fn closing(&self) {
-        let state = self.0.borrow();
-        if matches!(
-            state.install,
-            Install::Running(_) | Install::Verifying { .. }
-        ) {
-            tracing::warn!("closed during an installation: its history line is lost");
-        } else if state.recording.is_some() {
-            tracing::warn!("closed while an installation's history line is written");
+    /// The window is gone: an installation under way is followed to its end,
+    /// within its own limits, and its line written before the process stops;
+    /// one read again is told without its list; a line being written is
+    /// waited for a little.
+    pub fn shut_down(&self) {
+        let (install, recording) = {
+            let mut state = self.0.borrow_mut();
+            (std::mem::take(&mut state.install), state.recording.take())
+        };
+        match install {
+            Install::Running(running) => {
+                tracing::info!("closed during an installation: followed to its end");
+                if let Some((target, ended)) = running.follow() {
+                    let now = (self.0.borrow().seams.now)().as_second();
+                    self.record_without_window(&target, &ended, now);
+                }
+            }
+            Install::Verifying {
+                target,
+                ended,
+                ended_at: Some(time),
+            } => self.record_without_window(&target, &ended, time),
+            Install::Idle | Install::Confirm { .. } | Install::Verifying { ended_at: None, .. } => {
+            }
+        }
+        if let Some(answer) = recording
+            && wait_at_closing(&answer, "an installation's history line") == Some(false)
+        {
+            tracing::warn!("installation not recorded");
+        }
+    }
+
+    /// Writes at once the line of an installation whose list is not read
+    /// again: the lists the screen holds are those of before it, never what
+    /// it came to.
+    fn record_without_window(&self, target: &Target, ended: &Ended, time: i64) {
+        let told = outcome(target, ended, None, None);
+        let entry = record::entry(target, ended, &told, None, time);
+        trace_entry(&entry);
+        let record = Arc::clone(&self.0.borrow().seams.record);
+        match record(&entry) {
+            Ok(()) => tracing::info!("installation recorded"),
+            Err(error) => tracing::warn!(%error, "installation not recorded"),
         }
     }
 
@@ -479,21 +563,7 @@ impl UpdatesScreen {
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
                     if let Some(running) = self.stop_running() {
-                        tracing::error!(
-                            target = ?running.target.shown(),
-                            asked = running.target.len(),
-                            in_dpkg = running.in_dpkg,
-                            "the installation's thread ended without its end"
-                        );
-                        // Once dpkg ran, it may be finishing without Okapi.
-                        let ended = if running.in_dpkg {
-                            Ended {
-                                reached_dpkg: true,
-                                ..Ended::before(End::Failed(Why::Unanswered))
-                            }
-                        } else {
-                            Ended::before(End::Failed(Why::Broken))
-                        };
+                        let ended = running.gone();
                         self.ended(running.target, ended);
                     }
                     return;
@@ -552,8 +622,7 @@ impl UpdatesScreen {
             let mut state = self.0.borrow_mut();
             match &mut state.install {
                 Install::Running(running) => {
-                    running.was_cancellable |= progress.cancellable;
-                    running.in_dpkg |= progress.in_dpkg;
+                    running.hear(progress);
                     // A cancel taken says « annulation… » first; one refused
                     // or late never does.
                     running.was_cancellable
@@ -695,17 +764,7 @@ impl UpdatesScreen {
     /// its own (the history's lock and its sync to the disk never hold the
     /// window); the outcome says when it could not be.
     fn record(&self, entry: UpdateEntry) {
-        tracing::info!(
-            source = ?entry.source,
-            asked = entry.packages.len(),
-            went = entry.packages.iter().filter(|package| package.done).count(),
-            done = entry.done,
-            reason = entry.reason.as_deref(),
-            restart = entry.restart_required,
-            added = entry.added_packages.len(),
-            removed = entry.removed_packages.len(),
-            "installation to record"
-        );
+        trace_entry(&entry);
         let record = std::sync::Arc::clone(&self.0.borrow().seams.record);
         let (sender, answer) = mpsc::channel();
         let started = spawn(RECORD_THREAD, move || {
@@ -767,6 +826,20 @@ impl UpdatesScreen {
                 .set_result_unrecorded(!recorded);
         });
     }
+}
+
+fn trace_entry(entry: &UpdateEntry) {
+    tracing::info!(
+        source = ?entry.source,
+        asked = entry.packages.len(),
+        went = entry.packages.iter().filter(|package| package.done).count(),
+        done = entry.done,
+        reason = entry.reason.as_deref(),
+        restart = entry.restart_required,
+        added = entry.added_packages.len(),
+        removed = entry.removed_packages.len(),
+        "installation to record"
+    );
 }
 
 /// Whether trying again has a purpose: something of `target` still waits in

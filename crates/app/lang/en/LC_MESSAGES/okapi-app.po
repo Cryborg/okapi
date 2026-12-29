@@ -5084,3 +5084,135 @@ msgstr "Programs"
 msgctxt "StartupPage"
 msgid "Composants du système"
 msgstr "System components"
+
+msgctxt "Sidebar"
+msgid "Santé des disques"
+msgstr "Disk health"
+
+msgctxt "DiskHealthPage"
+msgid "Santé des disques"
+msgstr "Disk health"
+
+msgctxt "DiskHealthWords"
+msgid "Panne possible"
+msgstr "Possible failure"
+
+msgctxt "DiskHealthWords"
+msgid "À surveiller"
+msgstr "Keep an eye on it"
+
+msgctxt "DiskHealthWords"
+msgid "Rien à signaler"
+msgstr "Nothing to report"
+
+msgctxt "DiskHealthWords"
+msgid "Inconnu"
+msgstr "Unknown"
+
+msgctxt "DiskHealthWords"
+msgid "Le disque annonce une panne. Sauvegardez vos données et remplacez-le."
+msgstr "The disk says it is about to fail. Back up your data and replace it."
+
+msgctxt "DiskHealthWords"
+msgid "Le disque n'accepte plus d'écriture. Sauvegardez vos données et remplacez-le."
+msgstr "The disk no longer accepts writes. Back up your data and replace it."
+
+msgctxt "DiskHealthWords"
+msgid "Le disque est en fin de vie. Sauvegardez vos données et remplacez-le."
+msgstr "The disk is at the end of its life. Back up your data and replace it."
+
+msgctxt "DiskHealthWords"
+msgid "Le disque signale des erreurs internes. Sauvegardez vos données et remplacez-le."
+msgstr "The disk reports internal errors. Back up your data and replace it."
+
+msgctxt "DiskHealthWords"
+msgid "Des données de ce disque sont illisibles. Sauvegardez vos données."
+msgstr "Some data on this disk cannot be read. Back up your data."
+
+msgctxt "DiskHealthWords"
+msgid "Le disque a dépassé la durée prévue par son fabricant. Sauvegardez vos données."
+msgstr "The disk has outlived what its maker planned. Back up your data."
+
+msgctxt "DiskHealthWords"
+msgid "Le disque signale un problème. Sauvegardez vos données."
+msgstr "The disk reports a problem. Back up your data."
+
+msgctxt "DiskHealthWords"
+msgid "Le dernier autotest a échoué. Sauvegardez vos données."
+msgstr "The last self-test failed. Back up your data."
+
+msgctxt "DiskHealthWords"
+msgid "Sa température est hors des limites."
+msgstr "Its temperature is out of range."
+
+msgctxt "DiskHealthWords"
+msgid "Le suivi de santé (SMART) est désactivé sur ce disque."
+msgstr "Health monitoring (SMART) is turned off on this disk."
+
+msgctxt "DiskHealthWords"
+msgid "Le disque ne répond pas."
+msgstr "The disk is not responding."
+
+msgctxt "DiskHealthWords"
+msgid "Son état n'a pas pu être lu."
+msgstr "Its state could not be read."
+
+msgctxt "DiskHealthWords"
+msgid "Usure : {} %"
+msgstr "Wear: {}%"
+
+msgctxt "DiskHealthWords"
+msgid "Lu il y a {} h"
+msgstr "Read {} h ago"
+
+msgctxt "DiskHealthPage"
+msgid "Lecture en cours"
+msgstr "Reading"
+
+msgctxt "DiskHealthPage"
+msgid "Aucun disque"
+msgstr "No disk"
+
+msgctxt "DiskHealthPage"
+msgid "L'état des disques n'a pas pu être lu."
+msgstr "The state of the disks could not be read."
+
+msgctxt "DiskHealthPage"
+msgid "Installez le paquet udisks2."
+msgstr "Install the udisks2 package."
+
+msgctxt "DiskHealthWords"
+msgid "{n} an de fonctionnement"
+msgid_plural "{n} ans de fonctionnement"
+msgstr[0] "{n} year of use"
+msgstr[1] "{n} years of use"
+
+msgctxt "DiskHealthWords"
+msgid "{n} mois de fonctionnement"
+msgid_plural "{n} mois de fonctionnement"
+msgstr[0] "{n} month of use"
+msgstr[1] "{n} months of use"
+
+msgctxt "DiskHealthWords"
+msgid "{n} jour de fonctionnement"
+msgid_plural "{n} jours de fonctionnement"
+msgstr[0] "{n} day of use"
+msgstr[1] "{n} days of use"
+
+msgctxt "DiskHealthWords"
+msgid "{n} heure de fonctionnement"
+msgid_plural "{n} heures de fonctionnement"
+msgstr[0] "{n} hour of use"
+msgstr[1] "{n} hours of use"
+
+msgctxt "DiskHealthWords"
+msgid "{n} secteur remplacé"
+msgid_plural "{n} secteurs remplacés"
+msgstr[0] "{n} sector replaced"
+msgstr[1] "{n} sectors replaced"
+
+msgctxt "DiskHealthWords"
+msgid "{n} erreur de lecture"
+msgid_plural "{n} erreurs de lecture"
+msgstr[0] "{n} read error"
+msgstr[1] "{n} read errors"

@@ -17,6 +17,7 @@ mod cleaner;
 mod closing;
 mod dashboard;
 mod dates;
+mod disk_health;
 mod disk_usage;
 mod duplicates;
 mod elevation;
@@ -40,6 +41,7 @@ mod user_files;
 use apps::AppsScreen;
 use cleaner::{CleanerEvent, CleanerScreen, Seams};
 use dashboard::{DashboardScreen, DashboardSeams};
+use disk_health::DiskHealthScreen;
 use disk_usage::DiskUsageScreen;
 use duplicates::DuplicatesScreen;
 use history::HistoryScreen;
@@ -179,6 +181,7 @@ fn window(
     );
     let large_files =
         LargeFilesScreen::attach(&window, seams.large_files.clone(), exclusions, language);
+    let disk_health = DiskHealthScreen::attach(&window, seams.disk_health.clone());
     let history = HistoryScreen::attach(&window, seams.history.clone());
     let startup = StartupScreen::attach(&window, seams.startup.clone(), language);
     let updates = UpdatesScreen::attach(&window, seams.updates.clone(), history.clone());
@@ -216,6 +219,7 @@ fn window(
         disk,
         duplicates: duplicates.clone(),
         large_files: large_files.clone(),
+        disk_health,
         updates,
         apps: apps.clone(),
         startup: startup.clone(),
@@ -271,6 +275,7 @@ struct Followers {
     disk: DiskUsageScreen,
     duplicates: DuplicatesScreen,
     large_files: LargeFilesScreen,
+    disk_health: DiskHealthScreen,
     updates: UpdatesScreen,
     apps: AppsScreen,
     startup: StartupScreen,
@@ -294,6 +299,7 @@ fn attach_home(
         disk,
         duplicates,
         large_files,
+        disk_health,
         updates,
         apps,
         startup,
@@ -316,6 +322,7 @@ fn attach_home(
         disk.page_shown(page);
         duplicates.page_shown(page);
         large_files.page_shown(page);
+        disk_health.page_shown(page);
         updates.page_shown(page);
         apps.page_shown(page);
         startup.page_shown(page);
@@ -745,6 +752,7 @@ mod tests {
             &[
                 ("Doublons", Page::Duplicates),
                 ("Gros fichiers", Page::LargeFiles),
+                ("Santé des disques", Page::DiskHealth),
             ],
         ),
     ];
@@ -1088,6 +1096,7 @@ mod tests {
             ("Historique", "Historique"),
             ("Doublons", "Doublons"),
             ("Gros fichiers", "Gros fichiers"),
+            ("Santé des disques", "Santé des disques"),
             ("Applications", "Applications"),
             ("À propos", "À propos"),
         ] {

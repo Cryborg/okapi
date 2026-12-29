@@ -25,6 +25,12 @@ impl DiskId {
     }
 }
 
+impl From<String> for DiskId {
+    fn from(id: String) -> Self {
+        Self(id)
+    }
+}
+
 impl std::fmt::Debug for DiskId {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("DiskId(..)")

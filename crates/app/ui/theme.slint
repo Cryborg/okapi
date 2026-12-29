@@ -343,6 +343,14 @@ export global Theme {
     // The widest a service's command shows, and the room its name keeps.
     out property <length> startup-command-width: 340px;
     out property <length> startup-name-min-width: 160px;
+    // The disk health screen (okapi.css, `--ok-health-icon`, `.dh-*`): the
+    // square of a disk's state and the icon in it, a card's padding, and the
+    // height of the card of a disk with nothing to report. Its cards are as
+    // wide as the startup's.
+    out property <length> health-icon: 44px;
+    out property <length> health-icon-drawn: 24px;
+    out property <length> health-card-padding: 20px;
+    out property <length> health-card-height: 114px;
     // How many copies of snapd show before their list scrolls.
     out property <int> copies-shown: 4;
     // The history screen (maquette History.dc.html): its list of operations,

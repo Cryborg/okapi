@@ -1,0 +1,281 @@
+// The disk health screen (docs/design/sante-disques/project/DiskHealth.dc.html):
+// a card per disk, the worst first, its state before all. Nothing to press.
+import { Theme, Screen } from "theme.slint";
+import { Card, Icon, LoadingWheel, ScrolledList, SilentText, Title } from "widgets.slint";
+import { StateCard } from "startup.slint";
+import { Words } from "cleaner-model.slint";
+import { DiskHealth, DiskHealthLine, DiskHealthReading, DiskReason, DiskState, DurationUnit } from "disk-health-model.slint";
+
+global DiskHealthWords {
+    pure public function state(state: DiskState) -> string {
+        if state == DiskState.failing {
+            return @tr("Panne possible");
+        }
+        if state == DiskState.watch {
+            return @tr("À surveiller");
+        }
+        if state == DiskState.fine {
+            return @tr("Rien à signaler");
+        }
+        @tr("Inconnu")
+    }
+
+    pure public function reason(reason: DiskReason) -> string {
+        if reason == DiskReason.announced {
+            return @tr("Le disque annonce une panne. Sauvegardez vos données et remplacez-le.");
+        }
+        if reason == DiskReason.read-only {
+            return @tr("Le disque n'accepte plus d'écriture. Sauvegardez vos données et remplacez-le.");
+        }
+        if reason == DiskReason.end-of-life {
+            return @tr("Le disque est en fin de vie. Sauvegardez vos données et remplacez-le.");
+        }
+        if reason == DiskReason.internal-errors {
+            return @tr("Le disque signale des erreurs internes. Sauvegardez vos données et remplacez-le.");
+        }
+        if reason == DiskReason.unreadable-data {
+            return @tr("Des données de ce disque sont illisibles. Sauvegardez vos données.");
+        }
+        if reason == DiskReason.past-planned-life {
+            return @tr("Le disque a dépassé la durée prévue par son fabricant. Sauvegardez vos données.");
+        }
+        if reason == DiskReason.problem {
+            return @tr("Le disque signale un problème. Sauvegardez vos données.");
+        }
+        if reason == DiskReason.self-test-failed {
+            return @tr("Le dernier autotest a échoué. Sauvegardez vos données.");
+        }
+        if reason == DiskReason.temperature {
+            return @tr("Sa température est hors des limites.");
+        }
+        if reason == DiskReason.turned-off {
+            return @tr("Le suivi de santé (SMART) est désactivé sur ce disque.");
+        }
+        if reason == DiskReason.not-answering {
+            return @tr("Le disque ne répond pas.");
+        }
+        if reason == DiskReason.unread {
+            return @tr("Son état n'a pas pu être lu.");
+        }
+        ""
+    }
+
+    pure function powered-on(line: DiskHealthLine) -> string {
+        if line.powered-on == 0 {
+            return "";
+        }
+        if line.powered-on-unit == DurationUnit.years {
+            return @tr("{n} an de fonctionnement" | "{n} ans de fonctionnement" % line.powered-on);
+        }
+        if line.powered-on-unit == DurationUnit.months {
+            return @tr("{n} mois de fonctionnement" | "{n} mois de fonctionnement" % line.powered-on);
+        }
+        if line.powered-on-unit == DurationUnit.days {
+            return @tr("{n} jour de fonctionnement" | "{n} jours de fonctionnement" % line.powered-on);
+        }
+        @tr("{n} heure de fonctionnement" | "{n} heures de fonctionnement" % line.powered-on)
+    }
+
+    pure function joined(before: string, after: string, separator: string) -> string {
+        before == "" ? after : after == "" ? before : before + separator + after
+    }
+
+    pure public function facts(line: DiskHealthLine, separator: string) -> string {
+        let wear = line.wear == 0 ? "" : @tr("Usure : {} %", line.wear);
+        let replaced = line.replaced-sectors == 0 ? ""
+            : @tr("{n} secteur remplacé" | "{n} secteurs remplacés" % line.replaced-sectors);
+        let errors = line.read-errors == 0 ? "" : @tr("{n} erreur de lecture" | "{n} erreurs de lecture" % line.read-errors);
+        joined(joined(joined(wear, powered-on(line), separator), replaced, separator), errors, separator)
+    }
+
+    pure public function read-ago(line: DiskHealthLine) -> string {
+        line.read-hours-ago == 0 ? "" : @tr("Lu il y a {} h", line.read-hours-ago)
+    }
+
+    pure function sentence(text: string) -> string {
+        text == "" ? "" : text + "."
+    }
+
+    // The whole card, as it is read.
+    pure public function spoken(line: DiskHealthLine) -> string {
+        let disk = line.has-size ? line.model + ", " + Words.size(line.size) : line.model;
+        let first = sentence(disk + ", " + state(line.state).to-lowercase());
+        joined(joined(joined(first, reason(line.reason), " "), sentence(facts(line, ", ")), " "), sentence(read-ago(line)), " ")
+    }
+
+    pure public function icon(state: DiskState) -> image {
+        if state == DiskState.failing {
+            return @image-url("../assets/icons/octagon-x.svg");
+        }
+        if state == DiskState.watch {
+            return @image-url("../assets/icons/triangle-alert.svg");
+        }
+        if state == DiskState.fine {
+            return @image-url("../assets/icons/circle-check.svg");
+        }
+        @image-url("../assets/icons/circle-help.svg")
+    }
+
+    pure public function tone(state: DiskState) -> color {
+        state == DiskState.failing ? Theme.danger : state == DiskState.watch ? Theme.warning
+            : state == DiskState.fine ? Theme.success : Theme.text-2
+    }
+
+    pure public function tone-soft(state: DiskState) -> color {
+        state == DiskState.failing ? Theme.danger-soft : state == DiskState.watch ? Theme.warning-soft
+            : state == DiskState.fine ? Theme.success-soft : Theme.surface-2
+    }
+}
+
+component DiskCard inherits Card {
+    in property <DiskHealthLine> line;
+    property <string> reason: DiskHealthWords.reason(line.reason);
+    property <string> facts: DiskHealthWords.facts(line, " · ");
+    property <string> read-ago: DiskHealthWords.read-ago(line);
+    accessible-role: list-item;
+    accessible-label: DiskHealthWords.spoken(line);
+
+    HorizontalLayout {
+        // The outline comes on top, as in the mockup.
+        padding: Theme.health-card-padding + Theme.border-width;
+        spacing: Theme.spacing-l;
+        Rectangle {
+            width: Theme.health-icon;
+            height: Theme.health-icon;
+            cross-axis-self-alignment: start;
+            border-radius: Theme.radius-large;
+            background: DiskHealthWords.tone-soft(line.state);
+            Icon {
+                source: DiskHealthWords.icon(line.state);
+                colorize: DiskHealthWords.tone(line.state);
+                width: Theme.health-icon-drawn;
+                height: Theme.health-icon-drawn;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            spacing: Theme.spacing-s;
+            VerticalLayout {
+                spacing: Theme.spacing-xs;
+                HorizontalLayout {
+                    spacing: Theme.spacing-s;
+                    SilentText {
+                        text: line.model;
+                        color: Theme.text;
+                        font-size: Theme.font-heading;
+                        font-weight: Theme.weight-semibold;
+                        wrap: word-wrap;
+                    }
+                    // On the name's first line, whatever its height.
+                    if line.has-size: VerticalLayout {
+                        horizontal-stretch: 0;
+                        alignment: start;
+                        padding-top: Theme.spacing-xxs;
+                        SilentText {
+                            text: Words.size(line.size);
+                            color: Theme.text-2;
+                            font-size: Theme.font-label;
+                        }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 1;
+                    }
+                    if root.read-ago != "": VerticalLayout {
+                        horizontal-stretch: 0;
+                        alignment: start;
+                        padding-top: Theme.spacing-xs;
+                        SilentText {
+                            text: root.read-ago;
+                            color: Theme.text-3;
+                            font-size: Theme.font-caption;
+                        }
+                    }
+                }
+                SilentText {
+                    text: DiskHealthWords.state(line.state);
+                    color: DiskHealthWords.tone(line.state);
+                    font-size: Theme.font-label;
+                    font-weight: Theme.weight-semibold;
+                }
+            }
+            if root.reason != "": SilentText {
+                text: root.reason;
+                color: Theme.text;
+                font-size: Theme.font-label;
+                wrap: word-wrap;
+            }
+            if root.facts != "": SilentText {
+                text: root.facts;
+                color: Theme.text-2;
+                font-size: Theme.font-small;
+                wrap: word-wrap;
+            }
+        }
+    }
+}
+
+export component DiskHealthPage inherits Rectangle {
+    property <length> cards-width: min(Theme.startup-width, root.width - 2 * Screen.page-margin);
+
+    VerticalLayout {
+        padding-top: Screen.page-margin;
+        spacing: Screen.narrow ? Theme.spacing-l : Theme.spacing-xl;
+        VerticalLayout {
+            padding-left: Screen.page-margin;
+            padding-right: Screen.page-margin;
+            Title {
+                text: @tr("Santé des disques");
+            }
+        }
+        if DiskHealth.reading == DiskHealthReading.read && DiskHealth.disks.length > 0: ScrolledList {
+            vertical-stretch: 1;
+            label: @tr("Santé des disques");
+            content-height: cards.preferred-height;
+            cards := VerticalLayout {
+                x: 0;
+                y: 0;
+                width: root.cards-width + 2 * Screen.page-margin;
+                padding-left: Screen.page-margin;
+                padding-right: Screen.page-margin;
+                padding-bottom: Screen.page-margin;
+                spacing: Theme.spacing-l;
+                alignment: start;
+                for disk in DiskHealth.disks: DiskCard {
+                    line: disk;
+                }
+            }
+        }
+        if DiskHealth.reading != DiskHealthReading.read || DiskHealth.disks.length == 0: Rectangle {
+            vertical-stretch: 1;
+            Rectangle {
+                x: Screen.page-margin;
+                y: 0;
+                width: root.cards-width;
+                height: DiskHealth.reading == DiskHealthReading.reading ? Theme.health-card-height : Theme.startup-state-height;
+                if DiskHealth.reading == DiskHealthReading.reading: Card {
+                    accessible-role: AccessibleRole.text;
+                    accessible-label: @tr("Lecture en cours");
+                    LoadingWheel {
+                        turning: true;
+                    }
+                }
+                if DiskHealth.reading == DiskHealthReading.read: StateCard {
+                    icon: @image-url("../assets/icons/inbox.svg");
+                    text: @tr("Aucun disque");
+                }
+                if DiskHealth.reading == DiskHealthReading.unreadable || DiskHealth.reading == DiskHealthReading.absent: StateCard {
+                    icon: @image-url("../assets/icons/triangle-alert.svg");
+                    text: @tr("L'état des disques n'a pas pu être lu.");
+                    if DiskHealth.reading == DiskHealthReading.absent: Text {
+                        text: @tr("Installez le paquet udisks2.");
+                        color: Theme.text;
+                        font-size: Theme.font-label;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+}

@@ -2241,13 +2241,15 @@ enum DuplicateScene {
     Confirm,
     // The quick selections' menu open over the groups.
     Quick,
-    // Folders always kept: where to search, one of them not found; a group
-    // one of them keeps; the menu over it; that folder not found.
+    // Where to search, with folders always kept, one of them not found.
     StartKept,
-    // One that cannot be used, and one just refused.
+    // One of them that cannot be used, and one just refused.
     StartKeptRefused,
+    // A group one of them keeps.
     Kept,
+    // The menu open over it.
     QuickKept,
+    // That folder not found.
     KeptAbsent,
 }
 
@@ -2342,8 +2344,8 @@ fn personal_folders(language: Language, unchecked: &[usize]) -> Vec<ui::Personal
         .collect()
 }
 
-/// The folders always kept the start shows: one read, one not found, and
-/// one on a disk Okapi refuses when `refused`, as the last one chosen.
+/// The folders always kept the start shows: one read, one not found; when
+/// `refused`, one on a disk Okapi refuses and one being read too.
 fn folders_always_kept(window: &ui::AppWindow, language: Language, refused: bool) {
     let backup = said(language, "Sauvegarde photos", "Photo backup");
     let folder = |path: &str, kind| ui::PathRow {

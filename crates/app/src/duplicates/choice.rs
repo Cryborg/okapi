@@ -2,7 +2,8 @@
 //! others stay: the rule applied to a result, the quick selections, a copy
 //! checked or not by hand. One copy of a group always stays unchecked; the
 //! engine refuses the last one anyway (`KeepReason::LastCopy`). A copy in a
-//! folder always kept is never checked, and is enough to let every other go.
+//! folder always kept is never checked, the others are; the engine still asks
+//! of it what it asks of any copy that stays.
 
 use std::cmp::Ordering;
 use std::path::Path;
@@ -213,8 +214,8 @@ fn shortest(copies: &[Facts<'_>], left: &[usize]) -> Vec<usize> {
 /// application's folder, or on another disk (removable, maybe), is never
 /// checked beforehand, nor kept by the rule at the expense of one of the
 /// user's. Among them, the keeper is kept with its reason, every other that
-/// may go is checked; all of them are when a folder always kept holds a
-/// copy of the group, which is then the one that stays.
+/// may go is checked; there is no keeper among them when a folder always
+/// kept holds a copy of the group, which is then the one that stays.
 pub(crate) fn preselected(copies: &[Facts<'_>], folders: &[Folder]) -> Vec<Chosen> {
     let ruled: Vec<usize> = (0..copies.len())
         .filter(|&index| copies[index].folder.is_some() && copies[index].trashable)

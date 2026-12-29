@@ -30,7 +30,7 @@ use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 use crate::dates::MINUTES_EVERY;
 use crate::disk_usage::READ_EVERY;
 use crate::file_manager::{Calls, OpenRequest};
-use crate::shown::{DEFAULT_ROOM, grouped, name_of, part, shown, size};
+use crate::shown::{DEFAULT_ROOM, from_home, grouped, name_of, part, shown, size};
 use crate::ui;
 use crate::user_files::{
     Asked, Folder, Folders, Known, OpenTrash, ReadExclusions, ReadPaths, SearchSeams,
@@ -102,6 +102,36 @@ fn offered_folders<'a>(
     offered
 }
 
+/// What `folder` is called among `folders`: its name, or its path when
+/// another of them has the same name.
+fn called(folder: &Path, folders: &[&Path], home: Option<&Path>) -> String {
+    let name = name_of(folder);
+    let shared = folders
+        .iter()
+        .any(|other| *other != folder && name_of(other) == name);
+    if shared {
+        from_home(folder, home)
+    } else {
+        name
+    }
+}
+
+/// What the folders always kept that were absent are called.
+fn absent_references(report: &DuplicateReport, known: &Known) -> Vec<SharedString> {
+    let folders: Vec<&Path> = known
+        .folders
+        .iter()
+        .map(|folder| folder.path.as_path())
+        .chain(report.references().iter().map(Reference::path))
+        .collect();
+    report
+        .references()
+        .iter()
+        .filter(|reference| reference.real().is_none())
+        .map(|reference| called(reference.path(), &folders, known.home.as_deref()).into())
+        .collect()
+}
+
 /// Why a search did not start.
 #[derive(Debug, Clone, Copy)]
 enum NotStarted {
@@ -117,8 +147,7 @@ impl From<ui::ToolRefusal> for NotStarted {
 }
 
 /// Opens the search of `roots` on the start's thread: its exclusions and
-/// the folders always kept resolved first, nothing read when one is
-/// refused.
+/// the folders always kept resolved first, none opened when one is refused.
 fn open_search(
     roots: &[PathBuf],
     exclusions: Vec<PathBuf>,
@@ -630,12 +659,7 @@ impl DuplicatesScreen {
                 .unwrap_or_default();
             (known, (state.seams.search.now)(), state.language)
         };
-        let absent: Vec<SharedString> = report
-            .references()
-            .iter()
-            .filter(|reference| reference.real().is_none())
-            .map(|reference| name_of(reference.path()).into())
-            .collect();
+        let absent = absent_references(report, &known);
         let hold = if absent.is_empty() {
             GroupChoice::ruled
         } else {
@@ -686,10 +710,11 @@ impl DuplicatesScreen {
             absent_references = absent.len(),
             "duplicates shown, checked by the rule"
         );
-        let (quick, names): (Vec<Quick>, Vec<SharedString>) = offered
-            .into_iter()
-            .map(|(quick, folder)| (quick, name_of(folder).into()))
-            .unzip();
+        let (quick, offered): (Vec<Quick>, Vec<&Path>) = offered.into_iter().unzip();
+        let names: Vec<SharedString> = offered
+            .iter()
+            .map(|folder| called(folder, &offered, known.home.as_deref()).into())
+            .collect();
         let searched = report.stats();
         let compared = grouped(
             searched.files.saturating_sub(searched.below_minimum),

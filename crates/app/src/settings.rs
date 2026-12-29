@@ -10,7 +10,7 @@
 //! one failed: an exclusion just added, or a folder to clean just taken
 //! out, is never missed by the next cleaning without a word.
 //!
-//! Three lists of paths are edited alike: the exclusions, the folders to
+//! The lists of paths are edited alike: the exclusions, the folders to
 //! clean, and the folders the duplicates always keep (shown on their start,
 //! not here). Where a line of any lies is read on a thread of its own (a
 //! mount that stopped answering would hold the window): waited for a little

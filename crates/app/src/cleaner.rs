@@ -221,24 +221,30 @@ fn read_system() -> Result<Inputs, Problem> {
         tracing::error!(%error, "settings unusable");
         Problem::Settings
     })?;
-    Ok(Inputs {
+    Ok(inputs(
+        settings,
+        variables,
+        okapi_platform::state_directory(),
+    ))
+}
+
+/// What `settings` ask of a scan and of the tools.
+pub(crate) fn inputs(
+    settings: Settings,
+    variables: TemplateVariables,
+    state_directory: Option<PathBuf>,
+) -> Inputs {
+    let paths = |entries: Vec<String>| entries.into_iter().map(PathBuf::from).collect();
+    Inputs {
         variables,
         min_age_minutes: settings.min_age_minutes,
-        exclusions: settings.exclusions.into_iter().map(PathBuf::from).collect(),
-        custom_folders: settings
-            .custom_folders
-            .into_iter()
-            .map(PathBuf::from)
-            .collect(),
-        reference_folders: settings
-            .reference_folders
-            .into_iter()
-            .map(PathBuf::from)
-            .collect(),
+        exclusions: paths(settings.exclusions),
+        custom_folders: paths(settings.custom_folders),
+        reference_folders: paths(settings.reference_folders),
         deletion_log: settings.deletion_log,
         admin_operations: settings.admin_operations,
-        state_directory: okapi_platform::state_directory(),
-    })
+        state_directory,
+    }
 }
 
 /// The minimum age the settings `inputs` ask for at `now`. It does no I/O,
@@ -2305,6 +2311,20 @@ pub mod tests {
             admin_operations: true,
             state_directory: None,
         }
+    }
+
+    #[test]
+    fn each_list_of_the_settings_reaches_its_own_use() {
+        let settings = Settings {
+            exclusions: vec!["/excluded".to_owned()],
+            custom_folders: vec!["/emptied".to_owned()],
+            reference_folders: vec!["/kept".to_owned()],
+            ..Settings::default()
+        };
+        let read = inputs(settings, TemplateVariables::new(), None);
+        assert_eq!(read.exclusions, [PathBuf::from("/excluded")]);
+        assert_eq!(read.custom_folders, [PathBuf::from("/emptied")]);
+        assert_eq!(read.reference_folders, [PathBuf::from("/kept")]);
     }
 
     /// Seams reading the defaults, whose analysis, if asked for, stops

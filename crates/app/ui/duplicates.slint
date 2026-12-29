@@ -263,18 +263,29 @@ global ReferenceWords {
 component DuplicateStart inherits VerticalLayout {
     property <bool> editable: Preferences.state == SettingsState.editable;
     property <bool> browsing: Preferences.browsing;
+    property <SaveRefusal> save-refused: Preferences.save-refused;
     property <int> kept-before;
 
     // Made each time the start shows: the folders always kept may have
     // changed since, or a disk come back.
     init => {
+        Preferences.reference-error = EntryError.none;
         Preferences.reload();
     }
     // The folder added, or why it is not, ends the page.
     changed browsing => {
         if !self.browsing && (Preferences.references.length != self.kept-before || Preferences.reference-error != EntryError.none) {
-            view.content-y = min(0px, view.visible-height - view.content-height);
+            Duplicates.refused = ToolRefusal.none;
+            self.show-end();
         }
+    }
+    changed save-refused => {
+        if self.save-refused != SaveRefusal.none {
+            self.show-end();
+        }
+    }
+    function show-end() {
+        view.content-y = min(0px, view.visible-height - view.content-height);
     }
 
     view := ScrollView {
@@ -292,7 +303,6 @@ component DuplicateStart inherits VerticalLayout {
                     loading-text: @tr("Lecture de vos dossiers…");
                 }
             }
-            if Preferences.save-refused != SaveRefusal.none: SaveRefusalBanner { }
             // A folder always kept that cannot be used says why on its line.
             if Duplicates.refused != ToolRefusal.none && Duplicates.refused != ToolRefusal.reference: RefusalBanner {
                 refused: Duplicates.refused;
@@ -364,6 +374,7 @@ component DuplicateStart inherits VerticalLayout {
                                 }
                             }
                             removed => {
+                                Duplicates.refused = ToolRefusal.none;
                                 Preferences.remove(PathList.references, index);
                             }
                             if index < Preferences.references.length - 1: Rectangle {
@@ -374,6 +385,7 @@ component DuplicateStart inherits VerticalLayout {
                         }
                     }
                 }
+                if root.save-refused != SaveRefusal.none: SaveRefusalBanner { }
                 if Preferences.reference-error != EntryError.none: ReadIconNote {
                     icon: @image-url("../assets/icons/triangle-alert.svg");
                     tone: Theme.warning;
@@ -398,7 +410,8 @@ component DuplicateStart inherits VerticalLayout {
                 icon: @image-url("../assets/icons/search.svg");
                 kind: ButtonKind.primary;
                 large: true;
-                enabled: picker.searchable;
+                // The folder being chosen would not be kept by this search.
+                enabled: picker.searchable && !root.browsing;
                 clicked => {
                     Duplicates.search();
                 }

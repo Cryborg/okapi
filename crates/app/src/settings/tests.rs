@@ -63,7 +63,6 @@ fn dying(_: &Settings, _: &Settings, _: &Path) -> Written {
     panic!("the settings writer dies");
 }
 
-/// What the desktop asked for its theme answers, once told to.
 /// The settings below the home folder `home`, read and written for real,
 /// the folder chooser answering through `choose`.
 pub fn below(home: &Path, choose: ChooseFolder) -> SettingsSeams {
@@ -78,6 +77,7 @@ pub fn below(home: &Path, choose: ChooseFolder) -> SettingsSeams {
     }
 }
 
+/// What the desktop asked for its theme answers, once told to.
 type Answer = Box<dyn FnOnce(Option<Theme>)>;
 
 /// A home folder with Okapi's settings directory in it, and what the
@@ -1423,6 +1423,18 @@ fn folder_by_name(entry: &str) -> Examined {
 fn type_and_add_folder(window: &ui::AppWindow, text: &str) {
     preferences(window).set_folder_entry(text.into());
     button(window, "Ajouter le dossier à nettoyer").invoke_accessible_default_action();
+}
+
+#[test]
+fn a_folder_always_kept_says_on_its_line_why_it_is_refused() {
+    for (refused, shown) in [
+        (ui::EntryError::Invalid, ui::PathKind::Invalid),
+        (ui::EntryError::NotFolder, ui::PathKind::NotFolder),
+        (ui::EntryError::Unsure, ui::PathKind::Unsure),
+        (ui::EntryError::Unreadable, ui::PathKind::Unreadable),
+    ] {
+        assert_eq!(kind_shown(ui::PathList::References, Err(refused)), shown);
+    }
 }
 
 /// The folders to clean shown, and what each is.

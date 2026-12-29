@@ -1291,14 +1291,7 @@ fn seams_keeping(sandbox: &Sandbox, references: &[&Path], chosen: &NextChosen) -
     Seams {
         read: Rc::new(move || {
             let settings = Settings::load(&directory).unwrap();
-            Ok(crate::cleaner::Inputs {
-                reference_folders: settings
-                    .reference_folders
-                    .into_iter()
-                    .map(PathBuf::from)
-                    .collect(),
-                ..defaults()
-            })
+            Ok(crate::cleaner::inputs(settings, defaults().variables, None))
         }),
         settings,
         ..seams(sandbox, &Rc::default(), &no_exclusion(), None)
@@ -1510,6 +1503,70 @@ fn only_folders_always_kept_start_no_search_and_say_so() {
         &window,
         "Vous avez choisi de toujours garder tous ces dossiers. Il n'y a rien à trier."
     ));
+    let name = root.file_name().unwrap().display();
+    button(
+        &window,
+        &format!("Retirer {name} des dossiers à toujours garder"),
+    )
+    .invoke_accessible_default_action();
+    assert_eq!(references(&window), []);
+    assert_eq!(
+        duplicates(&window).get_refused(),
+        ui::ToolRefusal::None,
+        "no longer true"
+    );
+}
+
+#[test]
+fn a_folder_always_kept_that_is_not_written_says_so_where_its_line_was() {
+    let sandbox = Sandbox::new();
+    let archives = sandbox.root().join("Archives");
+    fs::create_dir(&archives).unwrap();
+    let chosen = NextChosen::default();
+    let mut seams = seams_keeping(&sandbox, &[], &chosen);
+    seams.settings.save = |_, _, _| crate::settings::Written::Failed;
+    let window = on_duplicates(seams);
+    chosen.replace(Some(Chosen::Folder(archives)));
+    button(&window, "Ajouter un dossier").invoke_accessible_default_action();
+    read_until(&window, |window| {
+        window.global::<ui::Preferences>().get_save_refused() == ui::SaveRefusal::Failed
+    });
+    slint::platform::update_timers_and_animations();
+    assert_eq!(references(&window), []);
+    assert!(shows(
+        &window,
+        "Ce réglage n'a pas pu être enregistré (le détail est dans le journal)."
+    ));
+}
+
+#[test]
+fn no_search_starts_while_a_folder_always_kept_is_being_chosen() {
+    let sandbox = Sandbox::new();
+    let mut seams = seams_keeping(&sandbox, &[], &NextChosen::default());
+    seams.settings.choose_folder = Rc::new(|_, _| {});
+    let window = on_duplicates(seams);
+    references(&window);
+    assert_eq!(
+        button(&window, "Rechercher").accessible_enabled(),
+        Some(true)
+    );
+    button(&window, "Ajouter un dossier").invoke_accessible_default_action();
+    assert_eq!(
+        button(&window, "Rechercher").accessible_enabled(),
+        Some(false)
+    );
+}
+
+#[test]
+fn a_folder_is_called_by_its_name_unless_another_has_it() {
+    let home = Path::new("/home/ana");
+    let [images, backup, archives] =
+        ["/home/ana/Images", "/media/Images", "/media/Archives"].map(Path::new);
+    let folders = [images, backup, archives, images];
+    assert_eq!(called(images, &folders, Some(home)), "~/Images");
+    assert_eq!(called(backup, &folders, Some(home)), "/media/Images");
+    assert_eq!(called(archives, &folders, Some(home)), "Archives");
+    assert_eq!(called(images, &[images, images], Some(home)), "Images");
 }
 
 #[test]
@@ -1522,11 +1579,17 @@ fn keeping_the_copies_of_a_folder_always_kept_changes_only_its_groups() {
     sandbox.write("Images/b.mov", 7, 2);
     sandbox.write("Images/c.mov", 8, 1);
     sandbox.write("Téléchargements/c.mov", 8, 2);
-    // A personal folder always kept too: offered once.
-    let images = sandbox.root().join("Images");
+    // A personal folder always kept too, through a link: offered once.
+    let images = sandbox.root().join("Photos");
+    std::os::unix::fs::symlink(sandbox.root().join("Images"), &images).unwrap();
+    // One without a copy is not offered, one of the same name is told apart.
+    let empty = sandbox.root().join("Vide");
+    fs::create_dir(&empty).unwrap();
+    sandbox.write("Sauvegarde/Images/a.mov", 6, 9);
+    let backup = sandbox.root().join("Sauvegarde/Images");
     let window = on_duplicates(seams_keeping(
         &sandbox,
-        &[&archives, &images],
+        &[&archives, &images, &empty, &backup],
         &NextChosen::default(),
     ));
     searched(&window);
@@ -1544,7 +1607,13 @@ fn keeping_the_copies_of_a_folder_always_kept_changes_only_its_groups() {
         .collect();
     assert_eq!(
         offered,
-        ["Documents", "Images", "Téléchargements", "Archives"]
+        [
+            "Documents",
+            "~/Images",
+            "Téléchargements",
+            "Archives",
+            "~/Sauvegarde/Images"
+        ]
     );
     duplicates(&window).invoke_quick(ui::QuickRule::Folder, 3);
     assert_eq!(duplicates(&window).get_chosen_files(), 1);

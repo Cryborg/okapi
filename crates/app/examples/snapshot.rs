@@ -2904,6 +2904,13 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
     }
 }
 
+/// The disk usage's result, the folder shown being analysed again.
+fn disk_refreshing(app: &ui::AppWindow, language: Language) {
+    disk(app, ui::DiskStep::Result, language);
+    app.global::<ui::DiskUsage>().set_refreshing(true);
+    app.global::<ui::DiskUsage>().set_refreshing_here(true);
+}
+
 /// The size `screen` is drawn at, as the end of its name says.
 fn window_size(screen: &str) -> (u32, u32) {
     if screen.ends_with("-small") {
@@ -2979,11 +2986,7 @@ fn main() {
         // With the keys, running first: its end gives the list the focus.
         "disk-scanning" | "disk-result-keys" => disk(&app, ui::DiskStep::Scanning, language),
         "disk-result" | "disk-result-small" => disk(&app, ui::DiskStep::Result, language),
-        "disk-refreshing" | "disk-refreshing-small" => {
-            disk(&app, ui::DiskStep::Result, language);
-            app.global::<ui::DiskUsage>().set_refreshing(true);
-            app.global::<ui::DiskUsage>().set_refreshing_here(true);
-        }
+        "disk-refreshing" | "disk-refreshing-small" => disk_refreshing(&app, language),
         other if let Some(state) = updates_state(other) => updates(&app, state, language),
         "apps" => apps(&app, true, false, language),
         "apps-small" => apps(&app, false, false, language),

@@ -12,14 +12,14 @@ from . import config
 from .bench import ROOT, Bench, Elevation, Outcome, ScenarioFailure
 
 __all__ = ["FLATPAK_SCOPE", "GNOME_SCOPE", "OWN_SCOPE", "ROOT", "WAITING_PROGRAM", "BusCall", "Elevation", "Files",
-           "Outcome", "Package", "Snap", "apt_source", "bind_mount", "build_deb", "build_snap", "bus_calls",
-           "bus_names", "check_gone", "check_kept", "cli", "cli_json", "close_fake_browser", "deb_installed",
-           "enable_pam_tmpdir", "expand_home", "helper", "helper_answer", "install_deb", "install_snap",
-           "install_snap_base", "journal", "journal_text", "last_deletions", "last_receipt", "launcher", "mount_fat",
-           "open_fake_browser", "open_in_scope", "open_screen", "pack_snap", "plant", "present",
-           "publish_apt_repository", "read_store", "scope_running", "scope_unit", "set_ubuntu_sources_aside",
-           "shell_path", "snap_installed", "stall_apt_downloads", "store_path", "trashed", "unmount", "watch_bus",
-           "write_files", "write_settings", "write_store", "write_user_dirs"]
+           "Outcome", "Package", "Runtime", "Snap", "apt_source", "bind_mount", "build_deb", "build_snap",
+           "bus_calls", "bus_names", "check_gone", "check_kept", "cli", "cli_json", "close_fake_browser",
+           "deb_installed", "enable_pam_tmpdir", "expand_home", "helper", "helper_answer", "install_deb",
+           "install_runtime", "install_snap", "install_snap_base", "journal", "journal_text", "last_deletions",
+           "last_receipt", "launcher", "mount_fat", "open_fake_browser", "open_in_scope", "open_screen", "pack_snap",
+           "plant", "present", "publish_apt_repository", "read_store", "scope_running", "scope_unit",
+           "set_ubuntu_sources_aside", "shell_path", "snap_installed", "stall_apt_downloads", "store_path", "trashed",
+           "unmount", "watch_bus", "write_files", "write_settings", "write_store", "write_user_dirs"]
 
 HOME_PREFIX = "~/"
 SELECTED = "selected"
@@ -86,6 +86,10 @@ http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])),
 """
 # What a package or a snap of the bench runs: it waits until stopped.
 WAITING_PROGRAM = "#!/bin/sh\nexec sleep infinity\n"
+FLATPAK_REPOSITORY = "/var/tmp/okapi-vm-flatpak"
+FLATPAK_REMOTE = "okapi-vm"
+FLATPAK_ARCH = "x86_64"
+RUNTIME_BYTES = 3_000_000
 SNAP_BASE = "okapi-vm-base"
 # What snap-confine mounts the host's over, or creates, in an application's base.
 SNAP_BASE_FOLDERS = ("bin", "dev", "etc", "home", "lib", "lib64", "media", "mnt", "opt", "proc", "root", "run",
@@ -369,7 +373,8 @@ class Package:
     maintainer `scripts` by name (`prerm`, `postinst`...). With a `payload` of
     bytes, it carries that much random data, uncompressed: the `.deb` weighs it
     to download and to unpack. Its `Installed-Size` is measured, as
-    `dpkg-gencontrol` does."""
+    `dpkg-gencontrol` does. With a `conffile`, its settings in `/etc`, dpkg
+    keeps them when it is removed, not purged."""
 
     name: str
     version: str = "1.0"
@@ -379,10 +384,16 @@ class Package:
     fields: tuple[tuple[str, str], ...] = ()
     scripts: tuple[tuple[str, str], ...] = ()
     payload: int = 0
+    conffile: bool = False
 
     @property
     def deb(self) -> str:
         return f"{PACKAGES}/{self.name}_{self.version}_all.deb"
+
+    @property
+    def settings(self) -> str:
+        """Where its conffile is, if it has one."""
+        return f"/etc/{self.name}.conf"
 
     @property
     def executable(self) -> str:
@@ -404,6 +415,9 @@ def build_deb(bench: Bench, package: Package) -> str:
         files[f"{root}/usr/share/applications/{package.name}.desktop"] = launcher(package.name, package.executable)
     for name in package.hidden_launchers:
         files[f"{root}/usr/share/applications/{name}.desktop"] = launcher(name, package.executable, hidden=True)
+    if package.conffile:
+        files[f"{root}{package.settings}"] = f"# {package.name}\n"
+        files[f"{root}/DEBIAN/conffiles"] = f"{package.settings}\n"
     scripts = {f"{root}/DEBIAN/{name}": text for name, text in package.scripts}
     data = f"{root}/usr/share/{package.name}"
     measure = f"du --summarize --block-size=1K --exclude=DEBIAN {shlex.quote(root)} | cut -f1"
@@ -498,6 +512,42 @@ def install_snap(bench: Bench, snap: Snap) -> None:
 
 def snap_installed(bench: Bench, name: str) -> bool:
     return bench.execute(ROOT, shlex.join(["snap", "list", name])).code == 0
+
+
+@dataclass(frozen=True)
+class Runtime:
+    """A flatpak runtime made in the machine, without Flathub, that no application uses."""
+
+    id: str
+    branch: str = "1.0"
+
+    @property
+    def reference(self) -> str:
+        return f"runtime/{self.id}/{FLATPAK_ARCH}/{self.branch}"
+
+
+def install_runtime(bench: Bench, runtime: Runtime, *, user: bool = False, pinned: bool = False) -> None:
+    """Builds `runtime` and installs it for the system, or for the administrator
+    account alone (`user`). flatpak pins a runtime installed by its name, which
+    keeps it from being unused: the pin is taken off unless `pinned`."""
+    root = f"{FLATPAK_REPOSITORY}/{runtime.id}-{runtime.branch}"
+    itself = f"{runtime.id}/{FLATPAK_ARCH}/{runtime.branch}"
+    bench.root("\n".join([
+        shlex.join(["install", "-d", f"{root}/files", f"{root}/usr"]),
+        write_files({f"{root}/metadata": f"[Runtime]\nname={runtime.id}\nruntime={itself}\nsdk={itself}\n"}),
+        f"head --bytes={RUNTIME_BYTES} /dev/urandom > {shlex.quote(f'{root}/usr/data')}",
+        shlex.join(["flatpak", "build-export", "--runtime", f"{FLATPAK_REPOSITORY}/repo", root, runtime.branch]),
+    ]))
+    scope = "--user" if user else "--system"
+    commands = [
+        ["flatpak", "remote-add", scope, "--if-not-exists", "--no-gpg-verify", FLATPAK_REMOTE,
+         f"{FLATPAK_REPOSITORY}/repo"],
+        ["flatpak", "install", scope, "--noninteractive", FLATPAK_REMOTE, runtime.reference],
+        *([] if pinned else [["flatpak", "pin", scope, "--remove", runtime.reference]]),
+    ]
+    run = bench.user if user else bench.root
+    run(" && ".join(shlex.join(command) for command in commands))
+    bench.log(f"installed {runtime.reference} ({scope}{', pinned' if pinned else ''})")
 
 
 def publish_apt_repository(bench: Bench, *packages: Package, suite: str = APT_SUITE, signed: bool = True) -> None:

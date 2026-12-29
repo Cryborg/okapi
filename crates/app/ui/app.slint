@@ -21,6 +21,8 @@ import { ChosenDownload, CutName, DownloadRow, Downloads, DownloadsSort, Downloa
 import { DiskHealthPage } from "disk-health.slint";
 import { DiskHealth, DiskHealthLine, DiskHealthReading, DiskReason, DiskState, DurationUnit } from "disk-health-model.slint";
 import { UpdatesPage } from "updates.slint";
+import { MonitorPage } from "monitor.slint";
+import { Decimal, Monitor, MonitorDisks, MonitorMemory, MonitorProcessor, MonitorRow, MonitorSort } from "monitor-model.slint";
 import { StartupPage } from "startup.slint";
 import { Startup, StartupLine, StartupReading, StartupRefusal, StartupService } from "startup-model.slint";
 import { ProtectionPage } from "protection.slint";
@@ -55,6 +57,7 @@ export {
     // Read by the tests, to see the theme applied.
     Theme,
     SnapLine, SourceFailure, SourceState, SystemLine, UpdateKind, Updates, UpdatesStep,
+    Decimal, Monitor, MonitorDisks, MonitorMemory, MonitorProcessor, MonitorRow, MonitorSort,
     Startup, StartupLine, StartupReading, StartupRefusal, StartupService,
     AccessKind, AccessLine, FirewallShown, Protection,
     DeletionLog, History, HistoryAdmin, HistoryKind, HistoryReading, HistoryRow, HistoryStop, RemovedPart,
@@ -184,6 +187,9 @@ export component AppWindow inherits Window {
                 vertical-stretch: 1;
             }
             if root.page == Page.updates: UpdatesPage {
+                vertical-stretch: 1;
+            }
+            if root.page == Page.monitor: MonitorPage {
                 vertical-stretch: 1;
             }
             if root.page == Page.startup: StartupPage {

@@ -24,7 +24,9 @@ use okapi_tools::monitor::{
 };
 use slint::{ComponentHandle as _, Model as _, ModelRc, VecModel};
 
+use crate::curve::{CURVE_FULL_SCALE, CURVE_READINGS, PERCENT_PER_UNIT, curve};
 use crate::dates::{self, Day};
+use crate::monitor::{self, MonitorScreen};
 use crate::saving::{LastWrite, Saver};
 use crate::shown::{show, shown, size};
 use crate::ui;
@@ -44,15 +46,10 @@ pub(crate) const TOAST_SHOWN_FOR: Duration = Duration::from_secs(8);
 /// How often the readings sent are taken in: the fastest source reads
 /// every two seconds.
 const TAKE_SAMPLES_EVERY: Duration = Duration::from_millis(500);
-/// The uses the processor's curve holds: two minutes at a reading every
-/// two seconds (the "2 min" its words say, in `dashboard-widgets.slint`).
-const CURVE_READINGS: usize = 60;
 /// The curve's scale while every percent said fits under it; beyond, the
 /// whole of it.
 const CURVE_LOW_SCALE: i32 = 50;
-const CURVE_FULL_SCALE: i32 = 100;
 /// A use (0 to 1) in percents; a load average in hundredths.
-const PERCENT_PER_UNIT: f64 = 100.0;
 const HUNDREDTHS_PER_UNIT: i32 = 100;
 /// The volumes the small Disques widget names, the fullest first.
 const FULLEST_SHOWN: usize = 2;
@@ -125,6 +122,7 @@ struct Cleaned {
 enum Reading {
     Layout,
     VolumesAlone,
+    Monitor,
 }
 
 struct State {
@@ -148,9 +146,11 @@ struct State {
     /// element, and the focus in it.
     cells: Rc<VecModel<ui::WidgetCell>>,
     watched: BTreeSet<Source>,
-    /// What the sampler is told to read: the layout's sources, or the
-    /// volumes alone for the disk usage screen.
+    /// What the sampler is told to read: the layout's sources, the volumes
+    /// alone for the disk usage screen, or the monitor's.
     reading: Reading,
+    /// Given every sample while the sampler reads for it.
+    monitor: MonitorScreen,
     /// In the Personnaliser mode.
     editing: bool,
     /// None when the layout cannot be kept.
@@ -259,6 +259,7 @@ impl DashboardScreen {
             cells,
             watched,
             reading: Reading::Layout,
+            monitor: MonitorScreen::attach(window),
             editing: false,
             saver,
             banners: LayoutBanners {
@@ -861,7 +862,8 @@ impl DashboardScreen {
     }
 
     /// Follows the page shown: read while the Home page is; the volumes
-    /// alone while the disk usage screen is; nothing else.
+    /// alone while the disk usage screen is; what the monitor shows while it
+    /// is; nothing else.
     pub fn page_shown(&self, page: ui::Page) {
         if page == ui::Page::DiskUsage {
             tracing::info!("disk usage shown: volumes read alone");
@@ -876,11 +878,24 @@ impl DashboardScreen {
             }
             self.customize(false);
             self.dismiss_toast();
+        } else if page == ui::Page::Monitor {
+            tracing::info!("monitor shown: its readings alone");
+            {
+                let mut state = self.0.borrow_mut();
+                state.reading = Reading::Monitor;
+                // Read before: not what is now.
+                while state.seams.samples.try_recv().is_ok() {}
+                state.monitor.shown();
+                (state.seams.commands)(Command::Watch(BTreeSet::from(monitor::SOURCES)));
+                (state.seams.commands)(Command::Resume);
+            }
+            self.customize(false);
+            self.dismiss_toast();
         } else if page == ui::Page::Home {
             tracing::info!("dashboard shown: readings resumed");
             {
                 let mut state = self.0.borrow_mut();
-                if state.reading == Reading::VolumesAlone {
+                if state.reading != Reading::Layout {
                     state.reading = Reading::Layout;
                     (state.seams.commands)(Command::Watch(state.watched.clone()));
                 }
@@ -994,6 +1009,7 @@ impl DashboardScreen {
             // Cut off, nothing comes any more; the clock still turns.
             while !state.lost {
                 match state.seams.samples.try_recv() {
+                    Ok(sample) if state.reading == Reading::Monitor => state.monitor.take(sample),
                     Ok(Sample::System(reading)) => {
                         state.system = Some(reading);
                         changed = true;
@@ -1032,7 +1048,7 @@ impl DashboardScreen {
                         state.processor = Some(reading);
                         changed = true;
                     }
-                    // The monitor's alone: the dashboard never follows them.
+                    // The monitor's, read just before it was left.
                     Ok(Sample::Processes(_) | Sample::Disks(_)) => {}
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => {
@@ -1617,29 +1633,6 @@ fn percent_of(usage: f64) -> i32 {
     )]
     let percent = (usage.clamp(0.0, 1.0) * PERCENT_PER_UNIT).round() as i32;
     percent
-}
-
-/// The commands of the line through `uses` (oldest first) and of the area
-/// under it, at the right of a box `CURVE_READINGS - 1` wide and `scale`
-/// high (y going down); empty below two readings.
-fn curve(uses: &VecDeque<f64>, scale: i32) -> (String, String) {
-    if uses.len() < 2 {
-        return (String::new(), String::new());
-    }
-    let first = CURVE_READINGS.saturating_sub(uses.len());
-    let line = uses
-        .iter()
-        .enumerate()
-        .map(|(index, usage)| {
-            let command = if index == 0 { 'M' } else { 'L' };
-            let height = f64::from(scale) - usage.clamp(0.0, 1.0) * PERCENT_PER_UNIT;
-            format!("{command}{} {height:.1}", first + index)
-        })
-        .collect::<Vec<_>>()
-        .join(" ");
-    let last = CURVE_READINGS - 1;
-    let area = format!("{line} L{last} {scale} L{first} {scale} Z");
-    (line, area)
 }
 
 /// The load average in whole and hundredths.
@@ -3434,18 +3427,6 @@ pub mod tests {
             .iter()
             .map(|percent| f64::from(*percent) / 100.0)
             .collect()
-    }
-
-    #[test]
-    fn the_curve_ends_at_the_right_of_its_box_and_closes_its_area_below() {
-        let (line, area) = curve(&uses(&[10, 30, 20]), CURVE_LOW_SCALE);
-        assert_eq!(line, "M57 40.0 L58 20.0 L59 30.0");
-        assert_eq!(area, "M57 40.0 L58 20.0 L59 30.0 L59 50 L57 50 Z");
-        assert_eq!(
-            curve(&uses(&[10]), CURVE_LOW_SCALE),
-            (String::new(), String::new()),
-            "one point draws nothing"
-        );
     }
 
     #[test]

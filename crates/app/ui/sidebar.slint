@@ -3,7 +3,7 @@ import { ScrollView } from "std-widgets.slint";
 import { IconButton, MenuSurface } from "widgets.slint";
 
 // The screens the sidebar leads to: only those that exist.
-export enum Page { home, cleaner, disk-usage, duplicates, large-files, downloads, disk-health, apps, updates, startup, protection, history, settings, about }
+export enum Page { home, cleaner, disk-usage, duplicates, large-files, downloads, disk-health, apps, updates, monitor, startup, protection, history, settings, about }
 
 // The families of screens the sidebar groups under a title the user may
 // close (Rust keeps which are closed).
@@ -397,10 +397,11 @@ export component Sidebar inherits Rectangle {
                     icon: @image-url("../assets/icons/gauge.svg");
                     label: @tr("Performances");
                     screens: [
+                        { icon: @image-url("../assets/icons/monitor.svg"), label: @tr("Moniteur"), page: Page.monitor },
                         { icon: @image-url("../assets/icons/rocket.svg"), label: @tr("Démarrage"), page: Page.startup },
                     ];
                     page: root.page;
-                    holds-current: root.page == Page.startup;
+                    holds-current: root.page == Page.monitor || root.page == Page.startup;
                     folded: root.folded;
                     open <=> root.performance-open;
                     navigate(page) => {

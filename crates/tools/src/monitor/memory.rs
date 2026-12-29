@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use okapi_platform::{MemoryStatus, Process, desktop_id};
 
 use super::sampler::Unavailable;
+use crate::one_line;
 
 /// The applications shown, the heaviest first.
 const TOP_APPLICATIONS: usize = 10;
@@ -82,7 +83,8 @@ pub struct ProcessesReading {
 }
 
 /// `processes` by the application each runs in (named by `name_of`, from its
-/// `.desktop` identifier), else by process name.
+/// `.desktop` identifier), else by process name. A program chooses what it
+/// is called: its name is kept on one line, without control characters.
 fn by_application(
     processes: &[Process],
     mut name_of: impl FnMut(&str) -> Option<String>,
@@ -95,8 +97,8 @@ fn by_application(
             .and_then(desktop_id)
             .and_then(|identifier| name_of(&identifier))
             .map_or_else(
-                || ApplicationName::Process(process.name.clone()),
-                ApplicationName::Desktop,
+                || ApplicationName::Process(one_line(&process.name)),
+                |name| ApplicationName::Desktop(one_line(&name)),
             );
         applications.entry(name).or_default().push(process);
     }
@@ -153,7 +155,7 @@ pub(crate) fn uses(
                 .into_iter()
                 .map(|process| ProcessUse {
                     pid: process.pid,
-                    name: process.name.clone(),
+                    name: one_line(&process.name),
                     processor: share_of(process),
                     resident_bytes: process.resident_bytes,
                 })
@@ -246,6 +248,33 @@ mod tests {
             "firefox_firefox" => Some("Firefox".to_owned()),
             _ => None,
         }
+    }
+
+    #[test]
+    fn a_name_is_said_on_one_line_without_control_characters() {
+        let processes = [
+            process("evil\n\u{1b}[2Jname", 2, None),
+            process("app", 1, Some("app-gnome-odd-1.scope")),
+        ];
+        let name_of = |identifier: &str| (identifier == "odd").then(|| "Odd\tone\u{7}".to_owned());
+        assert!(
+            uses(&processes, None, name_of)
+                .iter()
+                .any(|application| application.processes[0].name == "evil [2Jname"),
+            "a process's own name too"
+        );
+        let applications = heaviest(&processes, name_of);
+        let names: Vec<&ApplicationName> = applications
+            .iter()
+            .map(|application| &application.name)
+            .collect();
+        assert_eq!(
+            names,
+            [
+                &ApplicationName::Process("evil [2Jname".to_owned()),
+                &ApplicationName::Desktop("Odd one".to_owned()),
+            ]
+        );
     }
 
     #[test]

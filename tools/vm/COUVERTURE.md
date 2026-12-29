@@ -39,7 +39,7 @@ Le banc de `bdae0b3` ne sait que cliquer, attendre, lancer des commandes et avan
 | Id | Vérifie | Montage en VM | Scénario | VM |
 |---|---|---|---|---|
 | NAV-001 | La page de départ est « Accueil » | lancer → la page « Accueil » a la description « page affichée » | `nav_sidebar` | oui |
-| NAV-002 | Chaque entrée ouvre sa page : « Accueil », « Nettoyeur », « Espace disque », « Applications », « Mises à jour », « Démarrage », « Doublons », « Gros fichiers », « Téléchargements », « Santé des disques », « Protection », « Historique », « Réglages », « À propos » | cliquer chacune → titre de la page affiché, description « page affichée » | `nav_sidebar` | oui |
+| NAV-002 | Chaque entrée ouvre sa page : « Accueil », « Nettoyeur », « Espace disque », « Applications », « Mises à jour », « Moniteur », « Démarrage », « Doublons », « Gros fichiers », « Téléchargements », « Santé des disques », « Protection », « Historique », « Réglages », « À propos » | cliquer chacune → titre de la page affiché, description « page affichée » | `nav_sidebar` | oui |
 | NAV-003 | Un groupe (« Nettoyage », « Logiciels », « Performances », « Stockage ») se ferme et s'ouvre ; fermé sur la page affichée, il dit « contient la page affichée » | clic sur le titre → état `expanded` change, ses entrées disparaissent | `nav_sidebar` | oui |
 | NAV-004 | « Replier la barre latérale » / « Déplier la barre latérale » | clic → libellés absents, icônes seules | `nav_sidebar` | oui |
 | NAV-005 | Repli et groupes fermés persistent | replier, fermer « Stockage », relancer → même état ; `interface.json` dit `sidebarFolded`, `closedGroups` | `nav_sidebar` | oui |
@@ -401,6 +401,15 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | SAN-006 | Le journal ne contient ni numéro de série, ni chemin d'objet, ni identifiant d'un disque | lecture du journal | `disk_health` | oui |
 | SAN-007 | Accueil : une alerte par disque en « Panne possible » ; « Masquer » tient après relance, pour ce disque seul ; « Voir » ouvre l'écran | les deux disques en panne | `disk_health` | oui |
 
+### MON : moniteur
+
+| Id | Vérifie | Montage en VM | Scénario | VM |
+|---|---|---|---|---|
+| MON-001 | Un programme qui occupe un cœur arrive en tête, avec sa part de tout le processeur | copie de `dash` en boucle dans un scope de la session | `monitor` | oui |
+| MON-002 | Quitter l'écran arrête les relevés | lecture du journal | `monitor` | oui |
+| MON-003 | Le journal dit l'écran affiché | lecture du journal | `monitor` | oui |
+| MON-004 | Les trois cartes donnent leurs chiffres | description de chaque carte | `monitor` | oui |
+
 ### PRO : protection
 
 | Id | Vérifie | Montage en VM | Scénario | VM |
@@ -619,5 +628,6 @@ Chaque lot est un ensemble de scénarios qu'une session écrit seule, en une jou
 | L14 `sante-disques` | SAN | 1 : `disk_health` | SAN | les disques SATA et NVMe de la machine |
 | L15 `protection` | PRO | 1 : `protection` | PRO | ufw est déjà dans l'image, désactivé |
 | L16 `telechargements` | TEL | 2 : `downloads_list`, `downloads_states` | TEL | BIB-11 |
+| L17 `moniteur` | MON | 1 : `monitor` | MON | rien |
 
 Ordre conseillé : la bibliothèque (BIB-01 à 06) d'abord, car presque tous les lots en ont besoin ; puis L01 et L02, qui fixent la manière d'écrire un scénario du nettoyeur ; les autres en parallèle. L07 et L08 attendent la même image de base (flatpak) : la préparer une seule fois avant de les lancer. Chaque scénario se lance seul (`okapi-vm run <nom>`) ; les entrées d'un même scénario se suivent sur la même VM, donc une entrée qui casse l'état d'une autre (`chmod 000`, démon arrêté) passe en dernier ou rétablit l'état.

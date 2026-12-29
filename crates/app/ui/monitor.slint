@@ -1,0 +1,709 @@
+// The monitor (docs/design/moniteur/project/Monitor.dc.html): the processor,
+// the memory and the disks over two minutes, then the applications using
+// them. It shows, and closes nothing.
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Screen } from "theme.slint";
+import { Card, FocusRing, Icon, LoadingWheel, NameTip, SilentText, SortHeader, Title } from "widgets.slint";
+import { Words } from "cleaner-model.slint";
+import { Dashboard, ReadingState } from "dashboard-model.slint";
+import { Decimal, Monitor, MonitorRow, MonitorSort } from "monitor-model.slint";
+
+global MonitorWords {
+    pure function number(number: Decimal) -> string {
+        number.has-tenths ? @tr("{},{}", number.whole, number.tenths) : number.whole
+    }
+
+    pure public function percent(percent: Decimal) -> string {
+        @tr("{} %", number(percent))
+    }
+
+    pure public function rate(rate: Decimal) -> string {
+        @tr("{} Mo/s", number(rate))
+    }
+
+    pure public function processes(count: int) -> string {
+        @tr("{n} processus" | "{n} processus" % count)
+    }
+
+    // A zero is not written, only said.
+    pure public function processor(row: MonitorRow) -> string {
+        row.gone || (row.processor.whole == 0 && !row.processor.has-tenths) ? "" : percent(row.processor)
+    }
+
+    pure public function memory(row: MonitorRow) -> string {
+        row.gone ? "" : Words.size(row.memory)
+    }
+
+    pure public function spoken(row: MonitorRow) -> string {
+        if row.gone {
+            return "";
+        }
+        if row.process {
+            return @tr("{}, numéro {}, processeur {}, mémoire {}", row.name, row.pid, percent(row.processor), Words.size(row.memory));
+        }
+        if row.processes > 1 {
+            return @tr("{}, processeur {}, mémoire {}, {}", row.name, percent(row.processor), Words.size(row.memory), processes(row.processes));
+        }
+        @tr("{}, processeur {}, mémoire {}", row.name, percent(row.processor), Words.size(row.memory))
+    }
+}
+
+component Unavailable inherits HorizontalLayout {
+    spacing: Theme.spacing-s;
+    alignment: start;
+    Icon {
+        source: @image-url("../assets/icons/ban.svg");
+        colorize: Theme.text-3;
+        width: Theme.icon-small;
+        height: Theme.icon-small;
+        cross-axis-self-alignment: center;
+    }
+    Text {
+        text: @tr("Indisponible");
+        accessible-role: none;
+        color: Theme.text;
+        font-size: Theme.font-label;
+        font-weight: Theme.weight-medium;
+        vertical-alignment: center;
+    }
+}
+
+// One of the three cards: its title, its figures (`@children`) above the
+// frame of its curves.
+component MonitorCard inherits Card {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> note;
+    in property <ReadingState> state;
+    // Its figures, read with its title.
+    in property <string> summary;
+    in property <string> area;
+    in property <string> line;
+    in property <string> dashed-line;
+    property <ReadingState> shown: Dashboard.readings-lost ? ReadingState.unavailable : root.state;
+
+    height: Theme.monitor-card-height;
+    // The three are as wide, whatever their figures.
+    horizontal-stretch: 1;
+    min-width: Theme.monitor-card-min-width;
+    preferred-width: 0;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    accessible-description: root.shown == ReadingState.reading ? @tr("Lecture en cours")
+        : root.shown == ReadingState.unavailable ? @tr("Indisponible") : root.summary;
+
+    VerticalLayout {
+        padding-left: Theme.spacing-l;
+        padding-right: Theme.spacing-l;
+        padding-top: Theme.monitor-card-padding;
+        padding-bottom: Theme.monitor-card-padding;
+        alignment: start;
+        HorizontalLayout {
+            height: Theme.monitor-head-height;
+            spacing: Theme.spacing-s;
+            Icon {
+                source: root.icon;
+                colorize: Theme.text-2;
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+                cross-axis-self-alignment: center;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.title;
+                accessible-role: none;
+                color: Theme.text;
+                font-size: Theme.font-label;
+                font-weight: Theme.weight-semibold;
+                vertical-alignment: center;
+            }
+            if root.note != "" && root.shown == ReadingState.read: Text {
+                text: root.note;
+                accessible-role: none;
+                color: Theme.text-2;
+                font-size: Theme.font-small;
+                vertical-alignment: center;
+            }
+        }
+        Rectangle {
+            height: Theme.spacing-xs;
+        }
+        Rectangle {
+            height: Theme.monitor-value-height;
+            if root.shown == ReadingState.unavailable: Unavailable {
+                width: 100%;
+                height: 100%;
+            }
+            VerticalLayout {
+                visible: root.shown != ReadingState.unavailable;
+                @children
+            }
+        }
+        if root.shown != ReadingState.unavailable: VerticalLayout {
+            padding-top: Theme.spacing-s;
+            spacing: Theme.spacing-xs;
+            Rectangle {
+                height: Theme.monitor-plot-height;
+                // At rest a curve lies on the frame's line, whole.
+                plot := Rectangle {
+                    y: 0;
+                    height: parent.height - Theme.border-width - Theme.curve-stroke / 2;
+                    init => {
+                        Monitor.plot-width = self.width;
+                        Monitor.plot-height = self.height;
+                    }
+                    changed width => {
+                        Monitor.plot-width = self.width;
+                    }
+                    if root.area != "": Path {
+                        width: 100%;
+                        height: 100%;
+                        commands: root.area;
+                        viewbox-width: Monitor.curve-span;
+                        viewbox-height: Monitor.curve-scale;
+                        fit: fill;
+                        fill: Theme.accent-soft;
+                    }
+                    if root.dashed-line != "": Path {
+                        width: 100%;
+                        height: 100%;
+                        commands: root.dashed-line;
+                        viewbox-width: Monitor.curve-span;
+                        viewbox-height: Monitor.curve-scale;
+                        fit: fill;
+                        stroke: Theme.size-bar;
+                        stroke-width: Theme.curve-stroke;
+                    }
+                    if root.line != "": Path {
+                        width: 100%;
+                        height: 100%;
+                        commands: root.line;
+                        viewbox-width: Monitor.curve-span;
+                        viewbox-height: Monitor.curve-scale;
+                        fit: fill;
+                        stroke: Theme.accent;
+                        stroke-width: Theme.curve-stroke;
+                        stroke-line-join: round;
+                    }
+                }
+                Rectangle {
+                    y: parent.height - self.height;
+                    height: Theme.border-width;
+                    background: Theme.border-strong;
+                }
+            }
+            SilentText {
+                text: @tr("2 min");
+                color: Theme.text-3;
+                font-size: Theme.font-caption;
+            }
+        }
+    }
+}
+
+// A card's one figure, or its wheel; what follows it is smaller.
+component Figure inherits HorizontalLayout {
+    in property <bool> reading;
+    in property <string> text;
+    in property <string> detail;
+    spacing: Theme.spacing-s;
+    alignment: start;
+    if root.reading: Rectangle {
+        width: wheel.width;
+        wheel := LoadingWheel {
+            turning: true;
+        }
+    }
+    if !root.reading: value := Text {
+        text: root.text;
+        accessible-role: none;
+        color: Theme.text;
+        font-size: Theme.font-display;
+        font-weight: Theme.weight-semibold;
+        vertical-alignment: center;
+    }
+    if !root.reading && root.detail != "": SilentText {
+        text: root.detail;
+        color: Theme.text-2;
+        font-size: Theme.font-small;
+        vertical-alignment: center;
+    }
+}
+
+// A rate of the disks, led by a sample of its curve's line.
+component Rate inherits VerticalLayout {
+    in property <bool> reading;
+    in property <string> label;
+    in property <string> text;
+    in property <bool> dashed;
+    horizontal-stretch: 1;
+    preferred-width: 0;
+    alignment: start;
+    HorizontalLayout {
+        spacing: Theme.spacing-s;
+        Rectangle {
+            width: Theme.monitor-sample-width;
+            height: Theme.curve-stroke;
+            cross-axis-self-alignment: center;
+            Rectangle {
+                x: 0;
+                width: root.dashed ? Theme.monitor-dash : parent.width;
+                background: root.dashed ? Theme.size-bar : Theme.accent;
+            }
+            if root.dashed: Rectangle {
+                x: parent.width - self.width;
+                width: Theme.monitor-dash;
+                background: Theme.size-bar;
+            }
+        }
+        SilentText {
+            horizontal-stretch: 1;
+            text: root.label;
+            color: Theme.text-2;
+            font-size: Theme.font-caption;
+        }
+    }
+    Rectangle {
+        height: Theme.monitor-rate-height;
+        if root.reading: LoadingWheel {
+            x: 0;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
+            turning: true;
+        }
+        if !root.reading: Text {
+            x: 0;
+            text: root.text;
+            accessible-role: none;
+            color: Theme.text;
+            font-size: Theme.font-heading;
+            font-weight: Theme.weight-semibold;
+        }
+    }
+}
+
+global MonitorColumns {
+    out property <length> figures: Screen.narrow ? Theme.monitor-column-narrow : Theme.monitor-column;
+}
+
+component Cell inherits Text {
+    in property <bool> sorted;
+    width: MonitorColumns.figures;
+    horizontal-alignment: right;
+    vertical-alignment: center;
+    accessible-role: none;
+    font-weight: root.sorted ? Theme.weight-semibold : Theme.weight-regular;
+}
+
+component Row inherits Rectangle {
+    in property <MonitorRow> line;
+    in property <int> index;
+    in property <bool> focused;
+    // Whether its name, cut short, has the focus: said at once, and on
+    // each change.
+    callback cut-short(bool);
+    callback pressed();
+    property <bool> cut: name.width < name.preferred-width;
+    property <bool> focused-cut: root.focused && root.cut;
+    property <bool> foldable: !line.process && (line.processes > 1 || line.unfolded);
+    property <color> tone: line.process ? Theme.text-2 : Theme.text;
+    property <length> font-size: line.process ? Theme.font-small : Theme.font-label;
+    init => {
+        root.cut-short(root.focused-cut);
+    }
+    changed focused-cut => {
+        root.cut-short(self.focused-cut);
+    }
+
+    background: touch.has-hover ? Theme.surface-hover : line.process ? Theme.surface-2 : transparent;
+    accessible-role: list-item;
+    accessible-label: MonitorWords.spoken(line);
+    accessible-item-selectable: true;
+    accessible-item-selected: root.focused;
+    accessible-expandable: root.foldable;
+    accessible-expanded: line.unfolded;
+    accessible-action-default => {
+        if root.foldable {
+            Monitor.toggle(root.index);
+        }
+    }
+
+    touch := TouchArea {
+        clicked => {
+            Monitor.current = root.index;
+            root.pressed();
+            if root.foldable {
+                Monitor.toggle(root.index);
+            }
+        }
+        pointer-event(event) => {
+            Monitor.touched();
+        }
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: Theme.border-width;
+        background: Theme.border;
+    }
+    FocusRing {
+        shown: root.focused;
+        border-radius: Theme.radius-small;
+    }
+    HorizontalLayout {
+        padding-left: Theme.spacing-l;
+        padding-right: Theme.spacing-l;
+        spacing: Theme.spacing-s;
+        Icon {
+            source: line.unfolded ? @image-url("../assets/icons/chevron-down.svg") : @image-url("../assets/icons/chevron-right.svg");
+            colorize: Theme.text-2;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
+            cross-axis-self-alignment: center;
+            opacity: root.foldable && !line.gone ? 1 : 0;
+        }
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            alignment: start;
+            spacing: Theme.spacing-s;
+            // The numbers of the processes line up.
+            Rectangle {
+                min-width: line.process ? Theme.monitor-process-name : 0;
+                max-width: line.process ? Theme.monitor-process-name : Theme.unbounded;
+                preferred-width: name.preferred-width;
+                name := Text {
+                    x: 0;
+                    width: min(parent.width, self.preferred-width);
+                    height: 100%;
+                    text: line.name;
+                    accessible-role: none;
+                    color: root.tone;
+                    font-size: root.font-size;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+            if !line.gone && (line.process || line.processes > 1): Text {
+                text: line.process ? line.pid : MonitorWords.processes(line.processes);
+                accessible-role: none;
+                color: Theme.text-2;
+                font-size: Theme.font-small;
+                vertical-alignment: center;
+            }
+        }
+        Cell {
+            text: MonitorWords.processor(line);
+            color: root.tone;
+            font-size: root.font-size;
+            sorted: Monitor.sort == MonitorSort.processor && !line.process;
+        }
+        Cell {
+            text: MonitorWords.memory(line);
+            color: root.tone;
+            font-size: root.font-size;
+            sorted: Monitor.sort == MonitorSort.memory && !line.process;
+        }
+    }
+    if root.cut && touch.has-hover && !root.focused: Tooltip {
+        text: @markdown("\{line.name}");
+    }
+}
+
+// The applications, by the keyboard too: the arrows move, Page Up and Page
+// Down by what the list shows, Right unfolds, Left folds, Enter and Space
+// turn.
+component Rows inherits FocusScope {
+    accessible-role: list;
+    accessible-label: @tr("Applications");
+    // The line whose name, cut short, has the focus; none (-1).
+    property <int> cut: -1;
+    // Whether the line the keyboard is on showed whole: sorted elsewhere, the
+    // list follows it then, and stays under who scrolled away from it.
+    property <bool> current-in-view: true;
+    property <length> current-place: root.top(Monitor.current);
+    // What rounding may leave of a line at the edge of the list.
+    property <length> rounding: 1px;
+    property <length> current-top: root.top(Monitor.current) + view.content-y;
+    property <length> current-height: root.height-of(Monitor.current);
+
+    pure function top(index: int) -> length {
+        index * Theme.monitor-row-height
+            - Monitor.rows[index].processes-before * (Theme.monitor-row-height - Theme.monitor-process-height)
+    }
+
+    pure function height-of(index: int) -> length {
+        Monitor.rows[index].process ? Theme.monitor-process-height : Theme.monitor-row-height
+    }
+
+    pure function page() -> int {
+        max(1, floor(view.visible-height / Theme.monitor-row-height))
+    }
+
+    function show() {
+        let place = root.top(Monitor.current);
+        let height = root.height-of(Monitor.current);
+        if place < -view.content-y {
+            view.content-y = -place;
+        } else if place + height > -view.content-y + view.visible-height {
+            view.content-y = view.visible-height - place - height;
+        }
+        root.current-in-view = true;
+    }
+
+    pure function in-view() -> bool {
+        root.current-top >= -root.rounding
+            && root.current-top + root.current-height <= view.visible-height + root.rounding
+    }
+
+    changed current-place => {
+        if root.has-focus && root.current-in-view {
+            root.show();
+        }
+    }
+
+    focus-gained(reason) => {
+        // Back to the window, the list is where it was left.
+        if reason != FocusReason.window-activation {
+            root.show();
+        }
+    }
+
+    function move(index: int) {
+        Monitor.current = clamp(index, 0, max(0, Monitor.rows.length - 1));
+        root.show();
+    }
+
+    key-pressed(event) => {
+        Monitor.touched();
+        if event.text == Key.DownArrow {
+            root.move(Monitor.current + 1);
+            return accept;
+        }
+        if event.text == Key.UpArrow {
+            root.move(Monitor.current - 1);
+            return accept;
+        }
+        if event.text == Key.PageDown {
+            root.move(Monitor.current + root.page());
+            return accept;
+        }
+        if event.text == Key.PageUp {
+            root.move(Monitor.current - root.page());
+            return accept;
+        }
+        if event.text == Key.Home {
+            root.move(0);
+            return accept;
+        }
+        if event.text == Key.End {
+            root.move(Monitor.rows.length - 1);
+            return accept;
+        }
+        if event.text == Key.RightArrow {
+            Monitor.unfold(Monitor.current);
+            return accept;
+        }
+        if event.text == Key.LeftArrow {
+            Monitor.fold(Monitor.current);
+            root.show();
+            return accept;
+        }
+        if event.text == Key.Return || event.text == Key.Space {
+            if !event.repeat {
+                Monitor.toggle(Monitor.current);
+                root.show();
+            }
+            return accept;
+        }
+        reject
+    }
+
+    // Not a `ListView`: it takes its place from the mean height of the lines
+    // it shows, wrong as soon as two heights mix. Only the lines in view are
+    // drawn, as it does.
+    view := ScrollView {
+        width: 100%;
+        height: 100%;
+        content-width: self.visible-width;
+        content-height: Monitor.rows.length == 0 ? 0px
+            : root.top(Monitor.rows.length - 1) + root.height-of(Monitor.rows.length - 1);
+        changed content-y => {
+            root.current-in-view = root.in-view();
+        }
+        scrolled => {
+            Monitor.touched();
+        }
+        for row[index] in Monitor.rows: Rectangle {
+            property <length> top-in-view: self.y + view.content-y;
+            y: root.top(index);
+            width: view.visible-width;
+            height: root.height-of(index);
+            if self.top-in-view < view.visible-height && self.top-in-view + self.height > 0: Row {
+                width: 100%;
+                height: 100%;
+                line: row;
+                index: index;
+                focused: root.has-focus && Monitor.current == index;
+                pressed => {
+                    root.focus();
+                }
+                cut-short(cut) => {
+                    if cut {
+                        root.cut = index;
+                    } else if root.cut == index {
+                        root.cut = -1;
+                    }
+                }
+            }
+        }
+    }
+
+    // Under its line, or over it when there is no room below; only while
+    // the line shows whole.
+    if root.has-focus && root.cut == Monitor.current && root.in-view(): NameTip {
+        x: Theme.spacing-l;
+        y: root.current-top + root.current-height + self.height <= view.visible-height
+            ? root.current-top + root.current-height : root.current-top - self.height;
+        text: Monitor.rows[Monitor.current].name;
+        widest: view.visible-width - 2 * Theme.spacing-l;
+    }
+}
+
+component Header inherits SortHeader {
+    in property <MonitorSort> column;
+    applied: Monitor.sort == root.column;
+    descending: Monitor.descending;
+    sorted => {
+        Monitor.sort-by(root.column);
+    }
+}
+
+export component MonitorPage inherits VerticalLayout {
+    property <ReadingState> list: Dashboard.readings-lost ? ReadingState.unavailable : Monitor.list;
+
+    padding: Screen.page-margin;
+    spacing: Screen.narrow ? Theme.spacing-m : Theme.spacing-l;
+
+    Title {
+        text: @tr("Moniteur");
+    }
+
+    HorizontalLayout {
+        spacing: Theme.spacing-l;
+        MonitorCard {
+            icon: @image-url("../assets/icons/cpu.svg");
+            title: @tr("Processeur");
+            state: Monitor.processor.state;
+            summary: MonitorWords.percent(Monitor.processor.percent);
+            line: Monitor.processor.line;
+            area: Monitor.processor.area;
+            Figure {
+                reading: Monitor.processor.state == ReadingState.reading;
+                text: MonitorWords.percent(Monitor.processor.percent);
+            }
+        }
+        MonitorCard {
+            property <string> used: Words.size(Monitor.memory.used);
+            property <string> of-total: @tr("sur {}", Words.size(Monitor.memory.total));
+            icon: @image-url("../assets/icons/memory-stick.svg");
+            title: @tr("Mémoire");
+            note: Monitor.memory.swapping ? @tr("Swap : {}", Words.size(Monitor.memory.swap-used)) : "";
+            state: Monitor.memory.state;
+            summary: self.used + " " + self.of-total + (self.note == "" ? "" : ", " + self.note);
+            line: Monitor.memory.line;
+            area: Monitor.memory.area;
+            Figure {
+                reading: Monitor.memory.state == ReadingState.reading;
+                text: used;
+                detail: of-total;
+            }
+        }
+        MonitorCard {
+            property <string> read: @tr("Lecture");
+            property <string> written: @tr("Écriture");
+            property <string> read-rate: MonitorWords.rate(Monitor.disks.read);
+            property <string> written-rate: MonitorWords.rate(Monitor.disks.written);
+            icon: @image-url("../assets/icons/hard-drive.svg");
+            title: @tr("Disques");
+            state: Monitor.disks.state;
+            summary: self.read + " " + self.read-rate + ", " + self.written + " " + self.written-rate;
+            line: Monitor.disks.read-line;
+            dashed-line: Monitor.disks.written-line;
+            HorizontalLayout {
+                spacing: Theme.spacing-m;
+                Rate {
+                    reading: Monitor.disks.state == ReadingState.reading;
+                    label: read;
+                    text: read-rate;
+                }
+                Rate {
+                    reading: Monitor.disks.state == ReadingState.reading;
+                    label: written;
+                    text: written-rate;
+                    dashed: true;
+                }
+            }
+        }
+    }
+
+    Card {
+        vertical-stretch: 1;
+        clip: true;
+        if root.list == ReadingState.unavailable: VerticalLayout {
+            accessible-role: text;
+            accessible-label: @tr("Applications : indisponible");
+            alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                Unavailable { }
+            }
+        }
+        if root.list != ReadingState.unavailable: VerticalLayout {
+            padding: Theme.border-width;
+            Rectangle {
+                height: Theme.monitor-header-height;
+                background: Theme.surface-2;
+                HorizontalLayout {
+                    padding-left: Theme.spacing-l;
+                    padding-right: Theme.spacing-l;
+                    spacing: Theme.spacing-s;
+                    Rectangle {
+                        width: Theme.icon-small;
+                    }
+                    Header {
+                        horizontal-stretch: 1;
+                        text: @tr("Nom");
+                        column: MonitorSort.name;
+                    }
+                    Header {
+                        width: MonitorColumns.figures;
+                        text: @tr("Processeur");
+                        column: MonitorSort.processor;
+                        trailing: true;
+                    }
+                    Header {
+                        width: MonitorColumns.figures;
+                        text: @tr("Mémoire");
+                        column: MonitorSort.memory;
+                        trailing: true;
+                    }
+                }
+                Rectangle {
+                    y: parent.height - self.height;
+                    height: Theme.border-width;
+                    background: Theme.border;
+                }
+            }
+            if root.list == ReadingState.reading: Rectangle {
+                vertical-stretch: 1;
+                accessible-role: text;
+                accessible-label: @tr("Lecture des applications en cours");
+                LoadingWheel {
+                    turning: true;
+                }
+            }
+            if root.list == ReadingState.read: Rows {
+                vertical-stretch: 1;
+            }
+        }
+    }
+}

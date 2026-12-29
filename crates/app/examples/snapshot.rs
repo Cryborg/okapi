@@ -703,6 +703,163 @@ fn disk_health(window: &ui::AppWindow, scene: &str) {
     })));
 }
 
+/// A figure of the monitor, as its screen writes it.
+fn decimal(whole: i32, tenths: Option<i32>) -> ui::Decimal {
+    ui::Decimal {
+        whole,
+        tenths: tenths.unwrap_or_default(),
+        has_tenths: tenths.is_some(),
+    }
+}
+
+/// A curve of the monitor over two minutes around `level` (of 100), and the
+/// area under it.
+fn monitor_curve(level: f64, swing: f64) -> (String, String) {
+    let line = (0..60_u32)
+        .map(|index| {
+            let at = f64::from(index);
+            let use_ = level + swing * (at * 0.6).sin() + swing * (at * 1.7 + 1.0).sin();
+            format!(
+                "{}{index} {:.1}",
+                if index == 0 { 'M' } else { 'L' },
+                100.0 - use_.clamp(0.0, 100.0)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let area = format!("{line} L59 100 L0 100 Z");
+    (line, area)
+}
+
+/// The monitor as `scene` says it: running, an application unfolded, the
+/// first reading, the disks or the list unreadable, or nothing coming.
+fn monitor(window: &ui::AppWindow, scene: &str) {
+    window.set_page(ui::Page::Monitor);
+    let global = window.global::<ui::Monitor>();
+    global.set_curve_span(59);
+    global.set_curve_scale(100);
+    let scene = scene.trim_end_matches("-small");
+    if scene == "monitor-first" {
+        return;
+    }
+    window
+        .global::<ui::Dashboard>()
+        .set_readings_lost(scene == "monitor-lost");
+    let read = ui::ReadingState::Read;
+    let (line, area) = monitor_curve(28.0, 8.0);
+    global.set_processor(ui::MonitorProcessor {
+        state: read,
+        percent: decimal(34, None),
+        line: line.into(),
+        area: area.into(),
+    });
+    let (line, area) = monitor_curve(30.0, 1.0);
+    global.set_memory(ui::MonitorMemory {
+        state: read,
+        used: size(9, 8, ui::SizeUnit::Gigabyte),
+        total: size(32, 0, ui::SizeUnit::Gigabyte),
+        swapping: true,
+        swap_used: size(1, 2, ui::SizeUnit::Gigabyte),
+        line: line.into(),
+        area: area.into(),
+    });
+    // Every other span of its line, as dashes.
+    let written: Vec<String> = monitor_curve(60.0, 15.0)
+        .0
+        .split(" L")
+        .enumerate()
+        .map(|(index, point)| match index {
+            0 => point.to_owned(),
+            index if index % 2 == 0 => format!("M{point}"),
+            _ => format!("L{point}"),
+        })
+        .collect();
+    global.set_disks(ui::MonitorDisks {
+        state: if scene == "monitor-nodisks" {
+            ui::ReadingState::Unavailable
+        } else {
+            read
+        },
+        read: decimal(12, None),
+        written: decimal(48, None),
+        read_line: monitor_curve(20.0, 8.0).0.into(),
+        written_line: written.join(" ").into(),
+    });
+    global.set_list(if scene == "monitor-nolist" {
+        ui::ReadingState::Unavailable
+    } else {
+        read
+    });
+    let unfolded = scene == "monitor-unfolded";
+    if unfolded {
+        global.set_sort(ui::MonitorSort::Memory);
+    }
+    global.set_rows(ModelRc::new(VecModel::from(monitor_rows(unfolded))));
+}
+
+fn monitor_rows(unfolded: bool) -> Vec<ui::MonitorRow> {
+    use ui::SizeUnit::{Gigabyte, Megabyte};
+    let line = |name: &str, processor, memory, processes| ui::MonitorRow {
+        name: name.into(),
+        processor,
+        memory,
+        processes,
+        ..ui::MonitorRow::default()
+    };
+    let megabytes = |whole| size(whole, 0, Megabyte);
+    let mut rows = vec![ui::MonitorRow {
+        unfolded,
+        ..line("Firefox", decimal(12, None), size(2, 1, Gigabyte), 14)
+    }];
+    let mut processes_before = 0;
+    if unfolded {
+        for (name, pid, tenths, memory) in [
+            ("firefox", 4127, 8, 540),
+            ("Isolated Web Co", 4388, 9, 420),
+            ("WebExtensions", 4301, 5, 148),
+            ("Socket Process", 4251, 0, 22),
+        ] {
+            rows.push(ui::MonitorRow {
+                process: true,
+                pid,
+                processes_before,
+                ..line(
+                    name,
+                    decimal(0, (tenths > 0).then_some(tenths)),
+                    megabytes(memory),
+                    0,
+                )
+            });
+            processes_before += 1;
+        }
+    }
+    rows.extend(
+        [
+            line("Android Studio", decimal(9, Some(4)), size(3, 8, Gigabyte), 1),
+            line(
+                "IntelliJ IDEA Ultimate : environnement de développement pour Java, Kotlin, Python et les bases de données",
+                decimal(4, Some(7)),
+                size(1, 6, Gigabyte),
+                3,
+            ),
+            line("Spotify", decimal(3, Some(6)), megabytes(520), 6),
+            line("gnome-shell", decimal(2, Some(1)), megabytes(412), 1),
+            line("Thunderbird", decimal(1, Some(2)), megabytes(610), 1),
+            line("Claude", decimal(0, Some(8)), megabytes(640), 1),
+            line("pipewire", decimal(0, Some(6)), megabytes(24), 1),
+            line("Okapi", decimal(0, Some(5)), megabytes(118), 1),
+            line("LibreOffice Writer", decimal(0, None), megabytes(340), 1),
+            line("Fichiers", decimal(0, None), megabytes(96), 1),
+            line("snapd", decimal(0, None), megabytes(42), 1),
+        ]
+        .map(|row| ui::MonitorRow {
+            processes_before,
+            ..row
+        }),
+    );
+    rows
+}
+
 /// The protection screen as `scene` says it: nothing to do, things to look
 /// at (in a small window too), what could not be read, or the first reading.
 fn protection(window: &ui::AppWindow, scene: &str) {
@@ -3090,7 +3247,7 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
             app.global::<ui::OldVersions>().set_finding(true);
         }
         other => panic!(
-            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, sidebar-menu, sidebar-menu-small, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-many, disk-start-many-small, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, disk-health, disk-health-states, disk-health-reading, disk-health-unreadable, disk-health-absent, disk-health-none, home-alert, home-alert-two, home-alert-small, protection, protection-advice, protection-advice-small, protection-unknown, protection-reading, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick, duplicates-start-kept, duplicates-start-kept-refused, duplicates-kept, duplicates-quick-kept, duplicates-kept-absent, downloads-list, downloads-long, downloads-ages, downloads-nothing, downloads-empty, downloads-reading, downloads-stopped, downloads-refused, downloads-no-folder, downloads-excluded, downloads-other-disk, downloads-unreadable, downloads-confirm, downloads-trashing, downloads-receipt, downloads-receipt-none (each also -small)"
+            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, sidebar-menu, sidebar-menu-small, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-many, disk-start-many-small, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, disk-health, disk-health-states, disk-health-reading, disk-health-unreadable, disk-health-absent, disk-health-none, home-alert, home-alert-two, home-alert-small, protection, protection-advice, protection-advice-small, protection-unknown, protection-reading, monitor, monitor-unfolded, monitor-first, monitor-nodisks, monitor-nolist, monitor-lost, monitor-keys (each also -small), history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick, duplicates-start-kept, duplicates-start-kept-refused, duplicates-kept, duplicates-quick-kept, duplicates-kept-absent, downloads-list, downloads-long, downloads-ages, downloads-nothing, downloads-empty, downloads-reading, downloads-stopped, downloads-refused, downloads-no-folder, downloads-excluded, downloads-other-disk, downloads-unreadable, downloads-confirm, downloads-trashing, downloads-receipt, downloads-receipt-none (each also -small)"
         ),
     }
 }
@@ -3202,6 +3359,7 @@ fn main() {
         }
         scene if scene.starts_with("disk-health") => disk_health(&app, scene),
         scene if scene.starts_with("protection") => protection(&app, scene),
+        scene if scene.starts_with("monitor") => monitor(&app, scene),
         "history" | "history-small" => history(&app, false, language),
         "history-update" => history_update(&app, language),
         "history-empty" => history(&app, true, language),
@@ -3257,6 +3415,18 @@ fn once_shown(
                 text: slint::platform::Key::Tab.into(),
             });
         }
+    }
+    if screen.starts_with("monitor-keys") {
+        // The third line, its name cut short in a small window: after the
+        // sidebar's stops and the three headers.
+        let stops = if screen.ends_with("-small") { 9 } else { 20 };
+        for key in std::iter::repeat_n(slint::platform::Key::Tab, stops + 4)
+            .chain([slint::platform::Key::DownArrow; 2])
+        {
+            window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: key.into() });
+        }
+        slint::platform::update_timers_and_animations();
+        slint::platform::update_timers_and_animations();
     }
     if screen == "startup-confirm" {
         app.global::<ui::Startup>()

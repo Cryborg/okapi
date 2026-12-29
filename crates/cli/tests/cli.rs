@@ -1,7 +1,7 @@
 //! End-to-end tests of the `okapi` binary, in a sandbox: an emptied
 //! environment whose home, temporary and state directories lie in a fresh
-//! directory, and every absolute target of the rules excluded, so that no
-//! test can reach the real system.
+//! directory, and every absolute target of the rules excluded, with the
+//! trashes of the mounted volumes, so that no test can reach the real system.
 #![expect(
     clippy::unwrap_used,
     reason = "an integration test fails by panicking, and clippy only takes #[test] functions for tests, not their helpers"
@@ -70,7 +70,8 @@ impl Sandbox {
         self.root.join("state/okapi/okapi.log")
     }
 
-    /// Runs `okapi` with `arguments`, every absolute target excluded.
+    /// Runs `okapi` with `arguments`, every absolute target and the trash of
+    /// every mounted volume excluded.
     fn run(&self, arguments: &[&str]) -> Output {
         self.run_with_state(arguments, &self.root.join("state"))
     }
@@ -98,6 +99,9 @@ impl Sandbox {
         for target in absolute_targets() {
             command.arg("--exclude").arg(target);
         }
+        for trash in volume_trashes() {
+            command.arg("--exclude").arg(trash);
+        }
         command.output().unwrap()
     }
 }
@@ -107,6 +111,16 @@ fn absolute_targets() -> Vec<PathBuf> {
     RuleSet::embedded(Os::Linux)
         .unwrap()
         .absolute_targets(false)
+}
+
+/// The exclusions that keep a run away from the trashes of the volumes
+/// mounted on the machine.
+fn volume_trashes() -> [String; 2] {
+    let user = okapi_platform::effective_user().unwrap();
+    okapi_platform::VolumeTrash::ALL.map(|trash| {
+        let folder = trash.folders(user).swap_remove(0);
+        format!("*{}", folder.display())
+    })
 }
 
 /// [`absolute_targets`] that the scan walks: maintenance operations are

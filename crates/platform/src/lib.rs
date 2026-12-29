@@ -37,8 +37,8 @@ pub use probe::{
     Mount, MountClass, MountList, ProcessList, ProcessMemory, SCOPE_SUFFIX, Space,
     application_name, confinement, cpu_times, desktop_entry, desktop_entry_lossy, desktop_entry_of,
     desktop_id, desktop_lines, desktop_session, device_labels, distribution, kernel_release,
-    lineage_cgroups, load_average, memory, mounts, names_a_file, processes, read_desktop_file,
-    read_regular_capped, removable, rotational, scope_snap, space, uptime,
+    lineage_cgroups, load_average, media_folder, memory, mounts, names_a_file, processes,
+    read_desktop_file, read_regular_capped, removable, rotational, scope_snap, space, uptime,
 };
 #[cfg(target_os = "linux")]
 pub use session::may_write;
@@ -48,8 +48,8 @@ pub use session::{
     open_journal, real_user, running_as_root, try_lock_journal_exclusive, try_lock_journal_shared,
 };
 pub use trash::{
-    Deletion, InformationRefusal, InformationRemoval, TRASH_FOLDER, Trash, TrashError, home_trash,
-    information_folder, read_deletion, remove_information,
+    Deletion, InformationRefusal, InformationRemoval, TRASH_FOLDER, Trash, TrashError, VolumeTrash,
+    home_trash, information_folder, is_volume_trash_name, read_deletion, remove_information,
 };
 #[cfg(target_os = "linux")]
 pub use user_dirs::guarded_personal_folders;

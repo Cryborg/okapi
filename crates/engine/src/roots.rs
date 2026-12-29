@@ -23,6 +23,7 @@ use crate::report::{
     AppFile, BrowserLock, Category, EntryKind, GroupAttributes, Origin, ScanIssue, ScanStats,
     UnsafeReason,
 };
+use crate::volumes::{Volume, locate};
 use crate::walk::{Found, Readers, by_name};
 
 /// A rule to scan, from any of the rule files the scan handles.
@@ -43,6 +44,8 @@ pub(crate) enum RuleEntry<'a> {
     },
     /// A folder the user chose to have emptied.
     Custom(&'a CustomFolder),
+    /// The user's trash on a mounted volume.
+    VolumeTrash(&'a Volume<'a>),
 }
 
 /// Where the rules say a browser keeps its data, by its family.
@@ -64,7 +67,7 @@ impl BrowserRule<'_> {
 impl RuleEntry<'_> {
     pub(crate) const fn category(&self) -> Category {
         match self {
-            Self::Target(_) | Self::File(_) => Category::System,
+            Self::Target(_) | Self::File(_) | Self::VolumeTrash(_) => Category::System,
             Self::App { file, .. } => Category::of_file(*file),
             Self::Browser { .. } => Category::Browsers,
             Self::Custom(_) => Category::Custom,
@@ -81,6 +84,7 @@ impl RuleEntry<'_> {
             Self::App { rule, .. } => rule.is_selected_by_default(),
             Self::Browser { directory, .. } => directory.is_selected_by_default(),
             Self::Custom(_) => false,
+            Self::VolumeTrash(volume) => volume.rule.is_selected_by_default(),
         }
     }
 
@@ -89,7 +93,11 @@ impl RuleEntry<'_> {
     pub(crate) fn admin_origin(&self) -> Option<Origin> {
         match self {
             Self::Target(target) => target.needs_admin().then(|| Origin::of_target(target)),
-            Self::File(_) | Self::App { .. } | Self::Browser { .. } | Self::Custom(_) => None,
+            Self::File(_)
+            | Self::App { .. }
+            | Self::Browser { .. }
+            | Self::Custom(_)
+            | Self::VolumeTrash(_) => None,
         }
     }
 }
@@ -231,6 +239,7 @@ impl Planner<'_> {
     pub(crate) fn plan(&mut self, entry: RuleEntry<'_>) -> Vec<PlannedRoot> {
         match entry {
             RuleEntry::Custom(folder) => self.plan_custom(folder),
+            RuleEntry::VolumeTrash(volume) => self.plan_volume(volume),
             RuleEntry::Target(target) => self.plan_target(target),
             RuleEntry::File(target) => self.plan_file(target).into_iter().collect(),
             RuleEntry::App { file, rule } => self.plan_app(file, rule),
@@ -679,6 +688,54 @@ impl Planner<'_> {
             tracing::info!(folder = %folder.path().display(), "custom folder replaced since it was judged");
             return refuse(self, CustomFolderRefusal::Replaced);
         }
+        planned
+    }
+
+    /// The trashes of the user at the top of `volume` ([`locate`]), judged as
+    /// any root and emptied by the age their rule says. What keeps one out
+    /// before that is only in the journal: a volume without a trash of the
+    /// user's is the usual case.
+    fn plan_volume(&mut self, volume: &Volume<'_>) -> Vec<PlannedRoot> {
+        let (Effect::Delete(deletion), Some(user)) = (volume.rule.effect(), self.planning.user)
+        else {
+            return Vec::new();
+        };
+        let located = locate(
+            &volume.mount_point,
+            user,
+            self.planning.options.exclusions(),
+            self.planning.readers,
+        );
+        let origin = Origin::VolumeTrash {
+            subcategory: volume.rule.subcategory().clone(),
+            mount_point: volume.mount_point.clone(),
+        };
+        let attributes = GroupAttributes {
+            trash: true,
+            ..GroupAttributes::plain(
+                origin.clone(),
+                volume.rule.subcategory().clone(),
+                volume.rule.description().cloned().into_iter().collect(),
+                RuleEntry::VolumeTrash(volume).is_selected_by_default(),
+            )
+        };
+        let roots = located
+            .iter()
+            .map(|(files, _)| Candidate::walked(files.clone()))
+            .collect();
+        let rule_age = deletion.min_age().map(AgeDays::duration);
+        let mut planned = self.check_roots(&origin, roots, rule_age, &attributes);
+        // Read again by `check_roots`: another folder put there since it was
+        // judged is never walked in its place.
+        planned.retain(|root| {
+            let judged = located
+                .iter()
+                .any(|(files, identity)| *files == root.path && *identity == root.identity);
+            if !judged {
+                tracing::info!(root = ?root.path, "trash of a volume replaced since it was judged: not walked");
+            }
+            judged
+        });
         planned
     }
 

@@ -14,7 +14,7 @@ use super::clean::{clean, ids};
 use super::*;
 use crate::clean::{CleanResult, KeepReason};
 
-const DAY: Duration = Duration::from_hours(24);
+pub(super) const DAY: Duration = Duration::from_hours(24);
 /// How far ahead of now the scan and the cleaning run.
 const AHEAD: Duration = Duration::from_hours(24 * 40);
 
@@ -46,39 +46,47 @@ fn deletion_date(at: SystemTime) -> String {
 }
 
 /// A trash below the fixture, its rule, and the instant its scan runs at.
-struct Bin<'f> {
+pub(super) struct Bin<'f> {
     fixture: &'f Fixture,
-    rule: CleanTarget,
+    folder: String,
+    pub(super) rule: CleanTarget,
     now: SystemTime,
 }
 
 impl<'f> Bin<'f> {
-    fn new(fixture: &'f Fixture) -> Self {
-        let files = fixture.directory("share/Trash/files");
-        fixture.directory("share/Trash/info");
+    pub(super) fn new(fixture: &'f Fixture) -> Self {
+        Self::at(fixture, "share/Trash")
+    }
+
+    /// The trash whose folder is `folder` below the fixture.
+    pub(super) fn at(fixture: &'f Fixture, folder: &str) -> Self {
+        let files = fixture.directory(&format!("{folder}/files"));
+        fixture.directory(&format!("{folder}/info"));
         let rule = target(&format!(
             r#"{{"path": "{}", "subcategory": "Trash", "minAgeDays": 30, "trash": true}}"#,
             files.display()
         ));
         Self {
             fixture,
+            folder: folder.to_owned(),
             rule,
             now: fixture.now + AHEAD,
         }
     }
 
-    fn files(&self, relative: &str) -> PathBuf {
-        self.fixture.path(&format!("share/Trash/files/{relative}"))
+    pub(super) fn files(&self, relative: &str) -> PathBuf {
+        self.fixture
+            .path(&format!("{}/files/{relative}", self.folder))
     }
 
-    fn information(&self, name: &str) -> PathBuf {
+    pub(super) fn information(&self, name: &str) -> PathBuf {
         self.fixture
-            .path(&format!("share/Trash/info/{name}.trashinfo"))
+            .path(&format!("{}/info/{name}.trashinfo", self.folder))
     }
 
     /// Writes the `.trashinfo` of `name`, saying it went `age` before the
     /// scan.
-    fn went(&self, name: &str, age: Duration) {
+    pub(super) fn went(&self, name: &str, age: Duration) {
         self.say(
             name,
             &format!(
@@ -93,7 +101,7 @@ impl<'f> Bin<'f> {
     }
 
     /// A file of the trash, `name` (its `.trashinfo` aside).
-    fn file(&self, relative: &str) -> PathBuf {
+    pub(super) fn file(&self, relative: &str) -> PathBuf {
         let path = self.files(relative);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, b"trashed").unwrap();
@@ -101,7 +109,7 @@ impl<'f> Bin<'f> {
     }
 
     /// The run of the scan and the cleaning, as the owner of the trash.
-    fn run(&self) -> Run<'_> {
+    pub(super) fn run(&self) -> Run<'_> {
         let mut run = Run::new(self.fixture, vec![RuleEntry::Target(&self.rule)]);
         run.options = ScanOptions::new(self.now, HOUR, Exclusions::none());
         run.user = Some(fs::metadata(self.files("")).unwrap().uid());

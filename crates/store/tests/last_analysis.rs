@@ -50,18 +50,20 @@ fn variables(root: &Path) -> TemplateVariables {
     variables
 }
 
-/// Options that reach nothing of the machine: every absolute target
-/// excluded, no minimum age.
+/// Options that reach nothing of the machine: every absolute target and the
+/// trash of every mounted volume excluded, no minimum age.
 fn options(rules: &RuleSet, now: SystemTime) -> ScanOptions {
-    ScanOptions::new(
-        now,
-        Duration::ZERO,
-        Exclusions::new(rules.absolute_targets(false)).unwrap(),
-    )
+    let user = okapi_platform::effective_user().unwrap();
+    let mut excluded = rules.absolute_targets(false);
+    excluded.extend(okapi_platform::VolumeTrash::ALL.map(|trash| {
+        let folder = trash.folders(user).swap_remove(0);
+        PathBuf::from(format!("*{}", folder.display()))
+    }));
+    ScanOptions::new(now, Duration::ZERO, Exclusions::new(excluded).unwrap())
 }
 
 #[test]
-fn the_summary_adds_up_every_group_of_the_report() {
+fn the_summary_adds_up_the_groups_of_the_report_off_the_volumes() {
     let rules = RuleSet::embedded(Os::Linux).unwrap();
     let (_directory, root) = sandbox(&rules);
     // Two rules, two groups, of sizes and counts that differ.

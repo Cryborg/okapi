@@ -1,5 +1,6 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
+use std::iter;
 use std::path::Path;
 use std::time::Instant;
 
@@ -19,13 +20,16 @@ use crate::report::{
 };
 use crate::roots::{BrowserRule, PlannedKind, PlannedRoot, Planner, Planning, RuleEntry};
 use crate::trash::{FolderRefusal, TrashGate};
+use crate::volumes::{Volume, volumes};
 use crate::walk::{Found, Limits, Readers, RootProblem, ScanProgress, WalkContext, walk};
 use crate::watch::{Progress, Watch};
 
 /// Scans the system targets and the application rules of `rules` for what
 /// can be cleaned, without changing anything.
 ///
-/// Only directories the rules name are walked, and the folders the user
+/// Only directories the rules name are walked, with the user's trash on the
+/// mounted disks whose files can be told apart and dated (never FAT, FUSE nor
+/// a network share) when the trash is chosen, and the folders the user
 /// chose ([`ScanOptions::with_custom_folders`]) when their category is, by
 /// their real location (the path is resolved first, links in its ancestors
 /// included). Below
@@ -59,7 +63,8 @@ pub fn scan_watched(
     let started = Instant::now();
     let stops = stops_before_reading(IDENTITY_SUPPORTED, rules.os(), variables);
     let report = if stops.is_empty() {
-        let mut entries = entries_of(rules);
+        let volumes = volumes(rules, options, user, okapi_platform::mounts);
+        let mut entries = entries_of(rules, &volumes);
         // Planned only when chosen: a folder on a mount that stopped
         // answering never holds another analysis, and never joins a rule's
         // root in one that does not show it.
@@ -119,7 +124,7 @@ impl Category {
     /// How `self` is offered before a scan of `rules`.
     #[must_use]
     pub fn default_choice(self, rules: &RuleSet) -> DefaultChoice {
-        let chosen = entries_of(rules)
+        let chosen = entries_of(rules, &[])
             .iter()
             .any(|entry| entry.category() == self && entry.is_selected_by_default());
         if chosen {
@@ -130,8 +135,9 @@ impl Category {
     }
 }
 
-/// The rules [`scan`] handles, in the order of their files.
-fn entries_of(rules: &RuleSet) -> Vec<RuleEntry<'_>> {
+/// The rules [`scan`] handles, in the order of their files, `volumes` right
+/// after the trash of the home folder, which so names a group they share.
+pub(crate) fn entries_of<'a>(rules: &'a RuleSet, volumes: &'a [Volume<'a>]) -> Vec<RuleEntry<'a>> {
     let system = rules.system();
     let apps = [
         (AppFile::Apps, rules.apps()),
@@ -141,7 +147,10 @@ fn entries_of(rules: &RuleSet) -> Vec<RuleEntry<'_>> {
     system
         .clean_targets()
         .iter()
-        .map(RuleEntry::Target)
+        .flat_map(|target| {
+            let of_volumes = volumes.iter().filter(move |volume| volume.rule == target);
+            iter::once(RuleEntry::Target(target)).chain(of_volumes.map(RuleEntry::VolumeTrash))
+        })
         .chain(system.single_file_targets().iter().map(RuleEntry::File))
         .chain(browser_entries(rules))
         .chain(
@@ -442,7 +451,8 @@ fn browsers_of<'a>(entries: &[RuleEntry<'a>]) -> Vec<BrowserRule<'a>> {
             RuleEntry::Target(_)
             | RuleEntry::File(_)
             | RuleEntry::App { .. }
-            | RuleEntry::Custom(_) => None,
+            | RuleEntry::Custom(_)
+            | RuleEntry::VolumeTrash(_) => None,
         })
         .filter(|browser| seen.insert(browser.kind()))
         .collect()
@@ -707,7 +717,7 @@ mod tests {
     #[test]
     fn every_handled_rule_is_scanned_in_file_order() {
         let rules = RuleSet::embedded(Os::Linux).unwrap();
-        let entries = entries_of(&rules);
+        let entries = entries_of(&rules, &[]);
         let system = rules.system();
         let browsers = rules.browsers();
         let directories = browsers.chromium_cache_directories();

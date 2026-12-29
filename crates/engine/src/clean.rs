@@ -25,7 +25,8 @@ pub enum KeepReason {
     /// The identifier does not come from this report (invariant 1).
     UnknownItem,
     /// It is no longer what the scan saw: another object, another type, a
-    /// link on the way to it, or a directory mounted on since it was read.
+    /// link on the way to it, or a directory mounted on since it was read;
+    /// or the trash it was in is no longer there.
     Replaced,
     /// It, or something in it, changed after its cutoff (invariant 2).
     Recent,
@@ -236,7 +237,8 @@ impl CleanReceipt {
 
     /// Whether everything asked for is gone: nothing stopped the cleaning and
     /// every entry was removed, or already gone (true when nothing was asked).
-    /// An entry whose root was moved away is gone from where it was scanned.
+    /// An entry whose root was moved away is gone from where it was scanned,
+    /// but one of a trash is kept: its volume may only be unmounted.
     #[must_use]
     pub fn is_complete(&self) -> bool {
         self.stops.is_empty()
@@ -837,12 +839,16 @@ fn reach_parent(item: &FoundItem) -> Result<(Directory, &OsStr, Option<EntryStat
         return Err(replaced());
     };
     let device = item.root_identity.device();
-    let Reached { directory, root } = reached_or_kept(reach_with(
-        &item.root,
-        item.root_identity,
-        &names,
-        |_, status| is_plain_directory_on(status, device),
-    ))?;
+    let reached = reach_with(&item.root, item.root_identity, &names, |_, status| {
+        is_plain_directory_on(status, device)
+    });
+    // An entry lies right below the `files` folder of its trash: that folder
+    // is the one gone, with its volume most likely, which still holds all.
+    if item.trash && matches!(reached, Ok(None)) {
+        tracing::info!(root = ?item.root, "trash no longer there, its volume unmounted most likely: entry kept");
+        return Err(replaced());
+    }
+    let Reached { directory, root } = reached_or_kept(reached)?;
     Ok((directory, name, Some(root)))
 }
 

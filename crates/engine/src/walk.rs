@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use okapi_platform::{
-    EntryStatus, EntryType, FileIdentity, InformationRefusal, Ownership, ROOT_USER, sticky_allows,
+    EntryStatus, EntryType, FileIdentity, InformationRefusal, Ownership, ROOT_USER,
+    is_volume_trash_name, sticky_allows,
 };
 use okapi_rules::MiscRules;
 
@@ -125,7 +126,8 @@ pub(crate) struct WalkContext<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HoldBack {
     Excluded,
-    /// A name the rules protect, or one a running session relies on.
+    /// A name the rules protect, one a running session relies on, or a folder
+    /// named as the trash of a volume.
     ProtectedName,
     Link,
     /// A socket, a pipe or a device.
@@ -199,11 +201,16 @@ impl Observed {
     }
 }
 
-/// Whether a running session relies on the entry `path`, a directory or not,
-/// `top_level` when it lies directly below its scan root.
+/// What holds the entry `path`, a directory or not, back by its name alone:
+/// a running session relies on it, `top_level` when it lies directly below
+/// its scan root; or it is the trash of a volume (invariant 6), whose entries
+/// go by their `.trashinfo`, never by their own age.
 pub(crate) fn by_name(path: &Path, is_directory: bool, top_level: bool) -> Option<HoldBack> {
     path.file_name()
-        .is_some_and(|name| is_session_name(name, is_directory, top_level))
+        .is_some_and(|name| {
+            is_session_name(name, is_directory, top_level)
+                || (is_directory && is_volume_trash_name(name))
+        })
         .then_some(HoldBack::ProtectedName)
 }
 

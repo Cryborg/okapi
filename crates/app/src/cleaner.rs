@@ -2913,8 +2913,8 @@ pub mod tests {
 
     /// A home, a temporary directory and a state directory below the build
     /// directory, never below a target of the rules (`/tmp` is one), with
-    /// every absolute target of the rules excluded: the analysis and the
-    /// cleaning reach nothing of the machine.
+    /// what [`Self::excluded`] names excluded: the analysis and the cleaning
+    /// reach nothing of the machine.
     pub struct Sandbox {
         _directory: tempfile::TempDir,
         pub root: PathBuf,
@@ -2947,10 +2947,22 @@ pub mod tests {
             }
         }
 
+        /// The absolute targets of the rules, and [`Self::volume_trashes`].
         pub fn excluded() -> Vec<PathBuf> {
-            RuleSet::embedded(Os::Linux)
+            let mut excluded = RuleSet::embedded(Os::Linux)
                 .unwrap()
-                .absolute_targets(false)
+                .absolute_targets(false);
+            excluded.extend(Self::volume_trashes());
+            excluded
+        }
+
+        /// The trashes of the volumes mounted on the machine, as patterns.
+        pub fn volume_trashes() -> [PathBuf; 2] {
+            let user = okapi_platform::effective_user().unwrap();
+            okapi_platform::VolumeTrash::ALL.map(|trash| {
+                let folder = trash.folders(user).swap_remove(0);
+                PathBuf::from(format!("*{}", folder.display()))
+            })
         }
 
         pub fn file(&self, relative: &str) -> PathBuf {
@@ -2976,8 +2988,8 @@ pub mod tests {
             variables
         }
 
-        /// The settings: no minimum age (the files are fresh), every
-        /// absolute target excluded, a deletion log, and the history here.
+        /// The settings: no minimum age (the files are fresh), what
+        /// [`Self::excluded`] names, a deletion log, and the history here.
         pub fn inputs(&self, state_directory: Option<&Path>) -> Inputs {
             Inputs {
                 variables: self.variables(),
@@ -3189,6 +3201,7 @@ pub mod tests {
             read: Rc::new(|| {
                 Ok(Inputs {
                     variables: every_variable(),
+                    exclusions: vec![PathBuf::from("/")],
                     ..defaults()
                 })
             }),

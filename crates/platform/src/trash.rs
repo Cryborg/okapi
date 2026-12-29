@@ -19,6 +19,13 @@ use crate::{Directory, EntryStatus};
 
 /// The trash folder of the freedesktop specification, in the data folder.
 pub const TRASH_FOLDER: &str = "Trash";
+/// What the trash of another volume is named, at its top: `.Trash`, which
+/// the accounts share, or `.Trash-<uid>`.
+const SHARED_TRASH: &str = ".Trash";
+/// What Windows names the trash at the top of each of its disks, since
+/// Vista. The `RECYCLER` of XP is left out: it is also a common name of a
+/// folder of the user's (« Recycler »).
+const WINDOWS_TRASH: &str = "$RECYCLE.BIN";
 const FILES: &str = "files";
 const INFO: &str = "info";
 const INFO_EXTENSION: &str = ".trashinfo";
@@ -270,6 +277,42 @@ fn restoring(original: &Path, deleted_at: &str) -> String {
 #[must_use]
 pub fn home_trash(data: &Path) -> PathBuf {
     data.join(TRASH_FOLDER)
+}
+
+/// Whether a folder named `name` is named as the trash of a volume is,
+/// wherever it lies: freedesktop's (`.Trash`, `.Trash-<uid>`, and whatever
+/// else starts with `.Trash`) or Windows' on a disk it shares, whatever its
+/// letters' case (Windows writes `$Recycle.Bin` on its own disk,
+/// `$RECYCLE.BIN` on the others). The trash of the home folder, `Trash`, is
+/// not told by its name: a folder of the user's may bear it.
+#[must_use]
+pub fn is_volume_trash_name(name: &OsStr) -> bool {
+    let name = name.as_encoded_bytes();
+    name.starts_with(SHARED_TRASH.as_bytes()) || name.eq_ignore_ascii_case(WINDOWS_TRASH.as_bytes())
+}
+
+/// The two places the specification gives an account's trash at the top of a
+/// volume, both to be looked at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VolumeTrash {
+    /// In `.Trash`, which the accounts share: it counts only when sticky.
+    Shared,
+    /// `.Trash-<uid>`, the account's alone.
+    Own,
+}
+
+impl VolumeTrash {
+    pub const ALL: [Self; 2] = [Self::Shared, Self::Own];
+
+    /// The folders from the top of the volume down to the `files` folder of
+    /// the trash of the account `user`, itself included.
+    #[must_use]
+    pub fn folders(self, user: u32) -> Vec<OsString> {
+        match self {
+            Self::Shared => vec![SHARED_TRASH.into(), user.to_string().into(), FILES.into()],
+            Self::Own => vec![format!("{SHARED_TRASH}-{user}").into(), FILES.into()],
+        }
+    }
 }
 
 /// Where the trash whose entries are in `files` keeps what restores them:
@@ -593,6 +636,33 @@ mod tests {
         assert_eq!(fs::read(data.join("Trash/files/same.2")).unwrap(), b"other");
         assert!(data.join("Trash/info/same.2.trashinfo").exists());
         assert_eq!(fs::read(data.join("Trash/files/kept")).unwrap(), b"kept");
+    }
+
+    #[test]
+    fn the_trash_of_a_volume_is_told_by_its_name() {
+        for name in [".Trash", ".Trash-1000", "$RECYCLE.BIN", "$Recycle.Bin"] {
+            assert!(is_volume_trash_name(OsStr::new(name)), "{name}");
+        }
+        for name in [
+            "Trash",
+            "trash",
+            ".trash-1000",
+            "RECYCLE.BIN",
+            "$RECYCLE.BIN.old",
+            "",
+        ] {
+            assert!(!is_volume_trash_name(OsStr::new(name)), "{name}");
+        }
+    }
+
+    #[test]
+    fn an_account_has_two_places_for_its_trash_on_a_volume() {
+        let places = VolumeTrash::ALL.map(|trash| trash.folders(1000));
+        assert_eq!(places[0], [".Trash", "1000", "files"]);
+        assert_eq!(places[1], [".Trash-1000", "files"]);
+        for folders in places {
+            assert!(is_volume_trash_name(&folders[0]), "{folders:?}");
+        }
     }
 
     #[test]

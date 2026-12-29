@@ -135,7 +135,7 @@ impl Directory {
     ///
     /// The system's refusal: [`io::ErrorKind::PermissionDenied`],
     /// [`io::ErrorKind::ReadOnlyFilesystem`]...
-    fn ensure_modifiable(&self) -> io::Result<()> {
+    pub fn ensure_modifiable(&self) -> io::Result<()> {
         // Checked for the real user, as `faccessat` does: the process is never
         // set-user-ID, and asking for the effective one needs `faccessat2`,
         // which old seccomp filters refuse with `EPERM`.

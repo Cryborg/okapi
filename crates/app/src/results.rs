@@ -31,6 +31,26 @@ fn described(language: Language, descriptions: &[Label]) -> String {
         .join(PARAGRAPH)
 }
 
+/// The label `english` of a group in `language`, under its browser's line
+/// and anywhere else; the trash of the volume mounted at `volume` is named
+/// after it, to tell which disk it empties.
+fn labels(
+    language: Language,
+    english: &str,
+    browser: Option<BrowserKind>,
+    volume: Option<&Path>,
+) -> (String, String) {
+    let label = okapi_rules::label(language, english);
+    if let Some(mount_point) = volume {
+        let named = format!("{label} ({})", okapi_engine::volume_name(mount_point));
+        return (named.clone(), named);
+    }
+    (
+        label.to_owned(),
+        okapi_rules::group_label(language, browser, english),
+    )
+}
+
 /// `description`, its `{days}` filled with the age the scan of `scanned_at`
 /// applied to what `group` offers (its rule's, or the user's when greater),
 /// in whole days: the youngest of its entries', so that nothing offered is
@@ -239,10 +259,7 @@ impl GroupFacts {
                 let shown = from_home(folder.path(), home);
                 (shown.clone(), shown)
             }
-            None => (
-                okapi_rules::label(language, english).to_owned(),
-                okapi_rules::group_label(language, group.browser(), english),
-            ),
+            None => labels(language, english, group.browser(), group.volume()),
         };
         Self {
             label,
@@ -2221,6 +2238,26 @@ mod tests {
             options.now(),
         )
         .description
+    }
+
+    #[test]
+    fn the_trash_of_a_volume_is_named_after_it() {
+        for (language, mount_point, expected) in [
+            (
+                Language::French,
+                "/run/media/ana/KINGSTON",
+                "Corbeille (KINGSTON)",
+            ),
+            (Language::English, "/media/KINGSTON", "Trash (KINGSTON)"),
+            (Language::French, "/mnt/data", "Corbeille (/mnt/data)"),
+        ] {
+            assert_eq!(
+                labels(language, "Trash", None, Some(Path::new(mount_point))),
+                (expected.to_owned(), expected.to_owned())
+            );
+        }
+        let own = labels(Language::French, "Trash", None, None);
+        assert_eq!(own, ("Corbeille".to_owned(), "Corbeille".to_owned()));
     }
 
     #[test]

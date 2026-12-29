@@ -4128,10 +4128,11 @@ mod tests {
             clean["exclusions"], scan["exclusions"],
             "its exclusions too"
         );
+        let [shared, own] = &Sandbox::volume_trashes();
         assert_eq!(
             clean["exclusions"],
-            serde_json::json!([keep, "*.tmp"]),
-            "below a target or an extension; never one elsewhere"
+            serde_json::json!([&keep, shared, own, Path::new("*.tmp")]),
+            "below a target or a pattern; never one elsewhere"
         );
         assert!(dumps.exists());
     }

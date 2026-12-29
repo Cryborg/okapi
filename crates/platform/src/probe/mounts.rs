@@ -1,5 +1,5 @@
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "linux")]
 use super::capped::read_capped_bytes;
@@ -62,14 +62,21 @@ impl Mount {
     /// The folder a desktop named this mount after (`KINGSTON`).
     #[must_use]
     pub fn media_folder(&self) -> Option<&str> {
-        MEDIA_FOLDERS.iter().find_map(|(media, depths)| {
-            let below = self.mount_point.strip_prefix(media).ok()?;
-            if !depths.contains(&below.components().count()) {
-                return None;
-            }
-            below.file_name().and_then(|name| name.to_str())
-        })
+        media_folder(&self.mount_point)
     }
+}
+
+/// The folder a desktop named the volume mounted at `mount_point` after
+/// (`KINGSTON`).
+#[must_use]
+pub fn media_folder(mount_point: &Path) -> Option<&str> {
+    MEDIA_FOLDERS.iter().find_map(|(media, depths)| {
+        let below = mount_point.strip_prefix(media).ok()?;
+        if !depths.contains(&below.components().count()) {
+            return None;
+        }
+        below.file_name().and_then(|name| name.to_str())
+    })
 }
 
 /// The mounts, and how many lines could not be understood.

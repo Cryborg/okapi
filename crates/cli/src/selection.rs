@@ -40,7 +40,8 @@ pub fn decide(
 }
 
 /// A rule as the rules name it: the subcategory of a system target, the
-/// identifier of an application rule; a folder the user chose by its path.
+/// identifier of an application rule; a folder the user chose by its path;
+/// the trash of a volume by its label and where the volume is mounted.
 pub fn rule_name(origin: &Origin) -> String {
     match origin {
         Origin::SystemTarget { subcategory, .. } | Origin::SystemFile { subcategory, .. } => {
@@ -49,6 +50,10 @@ pub fn rule_name(origin: &Origin) -> String {
         Origin::App { id, .. } => id.to_string(),
         Origin::Browser { browser, directory } => format!("{}/{directory}", browser.key()),
         Origin::Custom { folder } => folder.path().display().to_string(),
+        Origin::VolumeTrash {
+            subcategory,
+            mount_point,
+        } => format!("{subcategory}:{}", mount_point.display()),
     }
 }
 

@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -64,6 +65,12 @@ pub enum Origin {
     },
     /// A folder the user chose to have emptied.
     Custom { folder: CustomFolder },
+    /// The user's trash on the volume mounted at `mount_point`, named as the
+    /// rule of the home folder's.
+    VolumeTrash {
+        subcategory: Label,
+        mount_point: PathBuf,
+    },
 }
 
 impl Origin {
@@ -108,6 +115,10 @@ impl Origin {
                 "custom".to_owned(),
                 folder.path().to_string_lossy().into_owned(),
             ],
+            Self::VolumeTrash { mount_point, .. } => vec![
+                "volumeTrash".to_owned(),
+                mount_point.to_string_lossy().into_owned(),
+            ],
         }
     }
 
@@ -115,7 +126,9 @@ impl Origin {
     #[must_use]
     pub const fn category(&self) -> Category {
         match self {
-            Self::SystemTarget { .. } | Self::SystemFile { .. } => Category::System,
+            Self::SystemTarget { .. } | Self::SystemFile { .. } | Self::VolumeTrash { .. } => {
+                Category::System
+            }
             Self::App { file, .. } => Category::of_file(*file),
             Self::Browser { .. } => Category::Browsers,
             Self::Custom { .. } => Category::Custom,
@@ -123,11 +136,20 @@ impl Origin {
     }
 }
 
+/// What a volume mounted at `mount_point` is shown as: the folder a desktop
+/// named after it (`KINGSTON`), else its mount point.
+#[must_use]
+pub fn volume_name(mount_point: &Path) -> Cow<'_, str> {
+    okapi_platform::media_folder(mount_point)
+        .map_or_else(|| mount_point.to_string_lossy(), Cow::Borrowed)
+}
+
 /// A family of rules, one per rule file: what a user picks to scan or clean,
 /// and what the scan's progress is counted by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Category {
-    /// The targets and single files of `system.json`.
+    /// The targets and single files of `system.json`, and the trashes of the
+    /// mounted volumes.
     System,
     /// The caches of `browsers.json`.
     Browsers,
@@ -570,6 +592,18 @@ impl ScanGroup {
         }
     }
 
+    /// Where the volume whose trash the group empties is mounted, when its
+    /// label is to name that volume ([`volume_name`]): that of its first
+    /// rule, which gives the label. None for the trash of the home folder,
+    /// even when a link puts it on a volume.
+    #[must_use]
+    pub fn volume(&self) -> Option<&Path> {
+        match self.attributes.origins.first() {
+            Some(Origin::VolumeTrash { mount_point, .. }) => Some(mount_point),
+            _ => None,
+        }
+    }
+
     /// Whether it empties a trash: what it removes is gone for good.
     #[must_use]
     pub const fn is_trash(&self) -> bool {
@@ -663,6 +697,13 @@ impl ScanReport {
             .iter()
             .map(ScanGroup::total_size)
             .fold(0, u64::saturating_add)
+    }
+
+    /// The groups but the trashes of volumes ([`ScanGroup::volume`]), those
+    /// of internal disks included: a total kept for later must not count a
+    /// key since unplugged.
+    pub fn groups_off_volumes(&self) -> impl Iterator<Item = &ScanGroup> {
+        self.groups.iter().filter(|group| group.volume().is_none())
     }
 
     #[must_use]
@@ -1033,6 +1074,11 @@ mod tests {
             path: path.clone(),
         };
         assert_eq!(target.category(), Category::System);
+        let on_a_volume = Origin::VolumeTrash {
+            subcategory: label.clone(),
+            mount_point: PathBuf::from("/media/key"),
+        };
+        assert_eq!(on_a_volume.category(), Category::System);
         assert_eq!(
             Origin::SystemFile {
                 subcategory: label,

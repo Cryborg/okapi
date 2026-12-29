@@ -1273,8 +1273,8 @@ fn snap_line(
     }
 }
 
-/// The updates screen: `pending` (folded or not), `searching`, `uptodate`
-/// or `locked`.
+/// The updates screen: `pending` (folded or not), `searching`, `uptodate`,
+/// `locked` or `reboot-unknown`.
 fn updates(window: &ui::AppWindow, state: &str, language: Language) {
     use ui::UpdateKind::{Other, Security};
 
@@ -1330,7 +1330,11 @@ fn updates(window: &ui::AppWindow, state: &str, language: Language) {
     updates.set_snaps_state(ui::SourceState::Read);
     updates.set_has_next_refresh(true);
     updates.set_next_refresh(today);
-    updates.set_reboot(state.starts_with("pending"));
+    updates.set_reboot(match state {
+        "reboot-unknown" => ui::RebootState::Unknown,
+        state if state.starts_with("pending") => ui::RebootState::Awaited,
+        _ => ui::RebootState::None,
+    });
     updates.set_reboot_packages(ModelRc::new(VecModel::from(vec![
         "linux-image-generic".into(),
         "linux-firmware".into(),
@@ -2342,7 +2346,7 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
             app.global::<ui::OldVersions>().set_finding(true);
         }
         other => panic!(
-            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-trash, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick (each also -small)"
+            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-trash, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick (each also -small)"
         ),
     }
 }
@@ -2410,8 +2414,13 @@ fn main() {
         // With the keys, running first: its end gives the list the focus.
         "disk-scanning" | "disk-result-keys" => disk(&app, ui::DiskStep::Scanning, language),
         "disk-result" | "disk-result-small" => disk(&app, ui::DiskStep::Result, language),
-        "updates" | "updates-open" | "updates-open-small" | "updates-searching"
-        | "updates-uptodate" | "updates-locked" => {
+        "updates"
+        | "updates-open"
+        | "updates-open-small"
+        | "updates-searching"
+        | "updates-uptodate"
+        | "updates-locked"
+        | "updates-reboot-unknown" => {
             let state = match screen.trim_end_matches("-small") {
                 "updates" => "pending",
                 "updates-open" => "pending-open",

@@ -2193,6 +2193,10 @@ msgid "Redémarrage attendu"
 msgstr "Restart awaited"
 
 msgctxt "UpdatesPage"
+msgid "Impossible de vérifier si un redémarrage est nécessaire."
+msgstr "Could not check whether a restart is needed."
+
+msgctxt "UpdatesPage"
 msgid "Un redémarrage termine des mises à jour déjà installées."
 msgstr "A restart completes updates already installed."
 

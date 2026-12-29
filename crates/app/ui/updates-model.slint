@@ -10,6 +10,9 @@ export enum SourceState { absent, read, failed }
 // Why a source failed, as the user is told (`okapi_tools::updates::Failure`).
 export enum SourceFailure { busy, offline, refused, unanswered, broken }
 
+// Whether a restart is awaited (`okapi_tools::updates::Reboot`).
+export enum RebootState { none, awaited, unknown }
+
 // How an update matters, in the order shown.
 export enum UpdateKind { security, other, blocked }
 
@@ -108,7 +111,7 @@ export global Updates {
     in property <Moment> next-refresh;
 
     // A restart is awaited, and the packages that asked for it.
-    in property <bool> reboot;
+    in property <RebootState> reboot;
     in property <[string]> reboot-packages;
     in-out property <bool> reboot-expanded;
 

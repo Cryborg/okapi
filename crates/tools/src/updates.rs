@@ -65,6 +65,15 @@ pub struct Snaps {
     pub next_refresh: Option<Timestamp>,
 }
 
+/// Whether a restart is awaited.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reboot {
+    NotAwaited,
+    Awaited(RebootRequired),
+    /// It could not be read.
+    Unknown,
+}
+
 /// Why a source could not be read, as the user is told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Failure {
@@ -383,13 +392,16 @@ pub fn read_snaps(sources: &dyn Sources) -> Outcome<Snaps> {
     outcome
 }
 
-/// Whether a restart is awaited; unknown is none, traced.
-pub fn read_reboot(sources: &dyn Sources) -> Option<RebootRequired> {
-    sources
-        .reboot()
-        .inspect_err(|error| tracing::warn!(%error, "whether a restart is awaited is unknown"))
-        .ok()
-        .flatten()
+/// Whether a restart is awaited; its failure traced.
+pub fn read_reboot(sources: &dyn Sources) -> Reboot {
+    match sources.reboot() {
+        Ok(Some(required)) => Reboot::Awaited(required),
+        Ok(None) => Reboot::NotAwaited,
+        Err(error) => {
+            tracing::warn!(%error, "whether a restart is awaited is unknown");
+            Reboot::Unknown
+        }
+    }
 }
 
 /// The packages PackageKit names, sorted; none when an identifier cannot be

@@ -7,7 +7,7 @@ import { Words } from "cleaner-model.slint";
 import { DashboardWords } from "dashboard-widgets.slint";
 import { DayKind } from "dashboard-model.slint";
 import { ActionButton, Badge, Banner, ButtonKind, Card, Detail, FocusRing, Icon, Line, ModalFrame, ProgressBar, ReadIconNote, SilentDetail, StateIcon, TitleLine } from "widgets.slint";
-import { Updates, UpdatesStep, SourceState, SourceFailure, UpdateKind, SystemLine, SnapLine, InstallStep, InstallTarget, InstallPhase, InstallEnd, InstallWhy } from "updates-model.slint";
+import { Updates, UpdatesStep, SourceState, SourceFailure, RebootState, UpdateKind, SystemLine, SnapLine, InstallStep, InstallTarget, InstallPhase, InstallEnd, InstallWhy } from "updates-model.slint";
 
 // What the screen says, the same for the eye and the ear.
 export global UpdatesWords {
@@ -864,7 +864,10 @@ export component UpdatesPage inherits VerticalLayout {
                 }
             }
 
-            if Updates.reboot && root.read: Rectangle {
+            if Updates.reboot == RebootState.unknown && root.read: Banner {
+                text: @tr("Impossible de vérifier si un redémarrage est nécessaire.");
+            }
+            if Updates.reboot == RebootState.awaited && root.read: Rectangle {
                 background: Theme.surface-2;
                 border-radius: Theme.radius-medium;
                 border-width: Theme.border-width;

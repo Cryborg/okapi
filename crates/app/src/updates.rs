@@ -17,10 +17,9 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use okapi_rules::Language;
 use okapi_store::{HistoryUnavailable, UpdateEntry};
-use okapi_tools::packages::reboot::RebootRequired;
 use okapi_tools::updates::install::Installer;
 use okapi_tools::updates::{
-    self, Failure, Kind, ListsRefresh, Outcome, SnapUpdate, Snaps, Sources, SystemReading,
+    self, Failure, Kind, ListsRefresh, Outcome, Reboot, SnapUpdate, Snaps, Sources, SystemReading,
     SystemSources, SystemUpdate,
 };
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
@@ -91,7 +90,7 @@ enum Event {
     Waiting(bool),
     System(SystemReading),
     Snaps(Outcome<Snaps>),
-    Reboot(Option<RebootRequired>),
+    Reboot(Reboot),
 }
 
 /// A search on its way: what it tells, and what is still awaited.
@@ -333,7 +332,7 @@ impl UpdatesScreen {
         }
         if !snaps {
             self.show_snaps(Outcome::Failed(Failure::Broken));
-            self.show_reboot(None);
+            self.show_reboot(Reboot::Unknown);
         }
         self.watch();
         self.take();
@@ -395,7 +394,7 @@ impl UpdatesScreen {
                         self.show_snaps(Outcome::Failed(Failure::Broken));
                     }
                     if reboot {
-                        self.show_reboot(None);
+                        self.show_reboot(Reboot::Unknown);
                     }
                     // Nothing more can come.
                     break;
@@ -412,7 +411,7 @@ impl UpdatesScreen {
             }),
             Event::System(reading) => self.show_system(reading),
             Event::Snaps(outcome) => self.show_snaps(outcome),
-            Event::Reboot(reboot) => self.show_reboot(reboot.as_ref()),
+            Event::Reboot(reboot) => self.show_reboot(reboot),
         }
     }
 
@@ -582,20 +581,33 @@ impl UpdatesScreen {
         self.show_moments();
     }
 
-    fn show_reboot(&self, reboot: Option<&RebootRequired>) {
-        let packages: Vec<SharedString> = reboot
-            .and_then(|reboot| reboot.packages.as_ref())
-            .map(|packages| packages.iter().map(SharedString::from).collect())
-            .unwrap_or_default();
-        {
-            let mut state = self.0.borrow_mut();
-            show(&state.reboot_model, packages);
-            if let Some(search) = &mut state.search {
-                search.awaiting_reboot = false;
-            }
+    /// Shows whether a restart is awaited. One known awaited stays so when
+    /// it can no longer be read: only the restart, Okapi's end too, lifts it.
+    fn show_reboot(&self, reboot: Reboot) {
+        if let Some(search) = &mut self.0.borrow_mut().search {
+            search.awaiting_reboot = false;
         }
+        let (state_shown, packages) = match reboot {
+            Reboot::NotAwaited => (ui::RebootState::None, Vec::new()),
+            Reboot::Awaited(required) => (
+                ui::RebootState::Awaited,
+                required.packages.unwrap_or_default(),
+            ),
+            Reboot::Unknown => (ui::RebootState::Unknown, Vec::new()),
+        };
         self.with_window(|window| {
-            window.global::<ui::Updates>().set_reboot(reboot.is_some());
+            let updates = window.global::<ui::Updates>();
+            if state_shown == ui::RebootState::Unknown
+                && updates.get_reboot() == ui::RebootState::Awaited
+            {
+                tracing::info!("a restart not read again: still awaited");
+                return;
+            }
+            show(
+                &self.0.borrow().reboot_model,
+                packages.into_iter().map(SharedString::from).collect(),
+            );
+            updates.set_reboot(state_shown);
         });
     }
 
@@ -686,7 +698,7 @@ impl Owed {
         match self {
             Self::System => Event::System(failed_reading()),
             Self::Snaps => Event::Snaps(Outcome::Failed(Failure::Broken)),
-            Self::Reboot => Event::Reboot(None),
+            Self::Reboot => Event::Reboot(Reboot::Unknown),
         }
     }
 }

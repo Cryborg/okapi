@@ -12,6 +12,7 @@ use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use okapi_tools::packages::packagekit::{
     Details, Package, PackageKitError, Updated, Updating, error_code, info,
 };
+use okapi_tools::packages::reboot::RebootRequired;
 use okapi_tools::packages::snapd::{
     CHANGE_DONE, Change, Followed, InUse, Publisher, Refresh, Schedule, SnapdError,
 };
@@ -43,6 +44,8 @@ fn now() -> Timestamp {
 fn later(seconds: i64) {
     SHIFT.with(|shift| shift.set(shift.get() + seconds));
 }
+
+const REBOOT_UNKNOWN: &str = "Impossible de vérifier si un redémarrage est nécessaire.";
 
 /// Sources that answer what they are given, count what they are asked,
 /// and hold the system's reading until let go when told to.
@@ -962,7 +965,58 @@ fn a_snaps_thread_that_dies_ends_the_search_too() {
     read(&window);
     assert_eq!(updates(&window).get_snaps_state(), ui::SourceState::Failed);
     assert_eq!(updates(&window).get_system_count(), 7);
-    assert!(!updates(&window).get_reboot(), "never read");
+    assert_eq!(updates(&window).get_reboot(), ui::RebootState::Unknown);
+    assert!(shows(&window, REBOOT_UNKNOWN));
+}
+
+#[test]
+fn a_restart_that_cannot_be_checked_is_said_unknown() {
+    let fake = Arc::new(Fake {
+        reboot: || Err(io::ErrorKind::PermissionDenied.into()),
+        ..Fake::default()
+    });
+    let window = on_updates(&fake);
+    read(&window);
+    assert!(shows(&window, REBOOT_UNKNOWN));
+}
+
+#[test]
+fn no_restart_awaited_says_nothing() {
+    let window = on_updates(&Arc::new(Fake::default()));
+    read(&window);
+    assert_eq!(updates(&window).get_reboot(), ui::RebootState::None);
+    assert!(!shows(&window, REBOOT_UNKNOWN));
+}
+
+#[test]
+fn a_restart_known_awaited_stays_said_when_the_next_reading_dies() {
+    // Catches the banner replaced by a doubt: only the restart lifts it.
+    let fake = Arc::new(Fake {
+        snaps: || {
+            Ok(vec![Refresh {
+                name: "obs-studio".into(),
+                title: None,
+                version: "1".into(),
+                publisher: None,
+                download_size: None,
+            }])
+        },
+        snaps_after: || panic!("a reading that dies"),
+        reboot: || {
+            Ok(Some(RebootRequired {
+                packages: Some(vec!["libc6".into()]),
+            }))
+        },
+        ..Fake::default()
+    });
+    let window = on_updates(&fake);
+    read(&window);
+    assert_eq!(updates(&window).get_reboot(), ui::RebootState::Awaited);
+    updates(&window).invoke_update_snaps();
+    installed(&window);
+    assert_eq!(updates(&window).get_snaps_state(), ui::SourceState::Failed);
+    assert_eq!(updates(&window).get_reboot(), ui::RebootState::Awaited);
+    assert_eq!(updates(&window).get_reboot_packages().row_count(), 1);
 }
 
 #[test]
@@ -1009,7 +1063,11 @@ fn a_snaps_thread_that_dies_says_so_without_waiting_for_the_system() {
         updates(window).get_snaps_state() == ui::SourceState::Failed
     });
     assert_eq!(updates(&window).get_step(), ui::UpdatesStep::Searching);
-    assert!(!updates(&window).get_reboot(), "owed, never read");
+    assert_eq!(
+        updates(&window).get_reboot(),
+        ui::RebootState::Unknown,
+        "owed, never read"
+    );
     go.send(()).unwrap();
     read(&window);
     assert_eq!(updates(&window).get_system_count(), 7);

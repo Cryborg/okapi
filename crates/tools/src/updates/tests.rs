@@ -733,7 +733,7 @@ fn each_error_is_told_in_the_words_of_its_cause() {
 }
 
 #[test]
-fn a_restart_awaited_is_told_and_its_check_failing_is_none() {
+fn a_restart_awaited_is_told_apart_from_none_and_from_its_check_failing() {
     let fake = Fake {
         reboot: || {
             Ok(Some(RebootRequired {
@@ -744,7 +744,7 @@ fn a_restart_awaited_is_told_and_its_check_failing_is_none() {
     };
     assert_eq!(
         read_reboot(&fake),
-        Some(RebootRequired {
+        Reboot::Awaited(RebootRequired {
             packages: Some(vec!["libc6".into()])
         })
     );
@@ -752,7 +752,8 @@ fn a_restart_awaited_is_told_and_its_check_failing_is_none() {
         reboot: || Err(io::ErrorKind::PermissionDenied.into()),
         ..Fake::default()
     };
-    assert_eq!(read_reboot(&fake), None);
+    assert_eq!(read_reboot(&fake), Reboot::Unknown);
+    assert_eq!(read_reboot(&Fake::default()), Reboot::NotAwaited);
 }
 
 #[test]

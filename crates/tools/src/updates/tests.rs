@@ -481,7 +481,7 @@ fn each_snap_knows_the_version_it_replaces() {
         .collect();
     assert_eq!(
         installed,
-        [("snap-store", Some("41.3")), ("zoom-client", None)],
+        [("zoom-client", None), ("snap-store", Some("41.3"))],
         "a version not said is none"
     );
 }

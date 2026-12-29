@@ -115,8 +115,13 @@ Et `okapivm.common`, pour ce qui revient partout :
 - `Runtime(id, branch)`, `install_runtime(bench, runtime, user=..., pinned=...)` : un environnement flatpak fait dans la VM, sans Flathub, qu'aucune appli n'utilise ; `flatpak install` l'épingle, et un épinglé n'est jamais inutilisé : l'épingle est ôtée sauf avec `pinned=True` ;
 - `bench.set_elevation(réponse, config.UNINSTALL_ACTIONS)` : la même règle polkit pour les désinstallations (PackageKit, snapd, flatpak) au lieu de l'action du helper ; `config.UPDATE_ACTIONS` pour les mises à jour (PackageKit et snapd) ;
 - `scope_unit(id_du_lanceur, kind=GNOME_SCOPE | FLATPAK_SCOPE | OWN_SCOPE, number=N)` (le nom d'un scope comme GNOME, flatpak ou Chromium nomment les leurs), `open_in_scope(bench, scope, commande, environment)`, `scope_running(bench, scope)` : une appli lancée dans un scope systemd de la session ;
-- `watch_bus(bench, règle, system=...)` puis `bus_calls(bench, system=...)` (des `BusCall` : expéditeur, interface, méthode, arguments) : dbus-monitor écoute le bus de la session ou du système dès l'appel ; `bus_names(bench, pid)` : les noms uniques d'un processus sur le bus, pour reconnaître les appels d'Okapi ;
+- `watch_bus(bench, règle, system=...)` puis `bus_calls(bench, system=...)` (des `BusCall` : expéditeur, interface, méthode, arguments) : dbus-monitor écoute le bus de la session ou du système dès l'appel ; `bus_names(bench, app_pid(bench))` : les noms uniques de l'interface sur le bus, pour reconnaître les appels d'Okapi ;
 - `open_fake_browser(bench, firefox_profile=..., chromium_profile=...)`, `close_fake_browser(bench)` : un processus qui tient un profil comme un navigateur ouvert (`.parentlock` verrouillé, le nom sous Linux, visible dans `/proc/locks` ; `SingletonLock` qui le nomme) ; `stubborn=True`, il ignore SIGTERM (et `close_fake_browser` le tue par SIGKILL).
+
+Et `okapivm.disk_health`, pour la santé des disques. La machine a trois disques : le principal, virtio, qui ne donne pas son état, un SATA (`config.SATA_MODEL`) et un NVMe (`config.NVME_MODEL`), sains et vides :
+
+- `wait_said(bench, modèle, FINE | WATCH | FAILING | UNKNOWN)` : attend l'état d'un disque sur l'écran et rend sa carte entière ; `reopen(bench)` : l'écran rouvert, donc relu ; `alert(modèle)` : le bandeau de l'Accueil ;
+- `simulate_sata(bench, healthy=..., reallocated=..., pending=...)` : udisks2 lit ce relevé à la place du disque SATA ; `warn_of_nvme(bench, SPARE | TEMPERATURE)` : l'avertissement du disque NVMe, posé dans QEMU puis lu par udisks2.
 
 Et `okapivm.cleaner`, pour la page Nettoyeur (ses textes et les noms des groupes, `CRASH_REPORTS`, `JOURNAL_LOGS`... y sont des constantes) :
 

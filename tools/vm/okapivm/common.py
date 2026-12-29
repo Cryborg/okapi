@@ -129,6 +129,7 @@ SIDEBAR_GROUPS = {
     "Démarrage": "Performances",
     "Doublons": "Stockage",
     "Gros fichiers": "Stockage",
+    "Santé des disques": "Stockage",
 }
 
 
@@ -776,6 +777,12 @@ def bus_calls(bench: Bench, *, system: bool = False) -> list[BusCall]:
             header = dict(word.rstrip(";").split("=", 1) for word in line.split() if "=" in word)
             arguments = []
     return calls
+
+
+def app_pid(bench: Bench) -> int:
+    """The process of the interface `launch_app` started."""
+    return int(bench.user(shlex.join(["systemctl", "--user", "show", config.APP_UNIT, "--property=MainPID",
+                                      "--value"])).strip())
 
 
 def bus_names(bench: Bench, pid: int, *, system: bool = False) -> set[str]:

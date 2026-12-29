@@ -16,6 +16,7 @@ from pathlib import Path
 from . import config
 
 MACHINE_NAME = "okapi-vm"
+NVME_DEVICE = "nvme-health"
 SSH_POLL_SECONDS = 2
 SSH_CONNECT_TIMEOUT_SECONDS = 5
 # A frozen guest under a live QEMU keeps the TCP session open: without these,
@@ -74,6 +75,18 @@ def seed_drive(seed_directory: Path) -> list[str]:
     return [
         "-blockdev", f"driver=vvfat,node-name=seed,dir={seed_directory},label=CIDATA,read-only=on",
         "-device", "virtio-blk-pci,drive=seed",
+    ]
+
+
+def health_drives() -> list[str]:
+    """A SATA disk and an NVMe one, empty and without a file, whose health QEMU
+    makes up: the main disk, virtio, has none to give."""
+    size = config.HEALTH_DISK_BYTES
+    return [
+        "-blockdev", f"driver=null-co,node-name=sata,size={size},read-zeroes=on",
+        "-device", f"ide-hd,drive=sata,bus=ide.0,model={config.SATA_MODEL},serial=okapi-vm-sata",
+        "-blockdev", f"driver=null-co,node-name=nvme,size={size},read-zeroes=on",
+        "-device", f"nvme,drive=nvme,id={NVME_DEVICE},serial=okapi-vm-nvme",
     ]
 
 
@@ -187,7 +200,7 @@ class Machine:
         fresh_firmware_variables(firmware_variables)
         command = qemu_command(self.name, self.overlay, firmware_variables, self.ssh_port, self.serial_log,
                                self.qmp_socket)
-        subprocess.run([*command, "-daemonize", "-pidfile", str(self.pid_file)], check=True)
+        subprocess.run([*command, *health_drives(), "-daemonize", "-pidfile", str(self.pid_file)], check=True)
 
     def qmp(self) -> Qmp:
         return Qmp(self.qmp_socket)
@@ -224,6 +237,11 @@ class Machine:
         for _ in range(abs(steps)):
             for down in (True, False):
                 self._execute("input-send-event", events=[{"type": "btn", "data": {"down": down, "button": wheel}}])
+
+    def warn_of_nvme(self, warnings: int) -> None:
+        """Sets the critical warning of the NVMe disk, its bits as in the disk's own log."""
+        self._execute("qom-set", path=f"/machine/peripheral/{NVME_DEVICE}", property="smart_critical_warning",
+                      value=warnings)
 
     def _ssh_options(self) -> list[str]:
         return [

@@ -11,6 +11,7 @@ mod choice;
 mod rows;
 
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -21,8 +22,8 @@ use std::time::{Duration, SystemTime};
 use jiff::Timestamp;
 use okapi_rules::Language;
 use okapi_tools::duplicates::{
-    CopyId, DuplicateReport, DuplicateSearch, MIN_SIZE, Outcome, Progress, Reference, SearchError,
-    SearchOptions, StartError, TrashReceipt,
+    CopyId, DuplicateReport, DuplicateSearch, FileCopy, Group, MIN_SIZE, Outcome, Progress,
+    Reference, SearchError, SearchOptions, StartError, TrashReceipt,
 };
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
@@ -32,8 +33,8 @@ use crate::file_manager::{Calls, OpenRequest};
 use crate::shown::{DEFAULT_ROOM, grouped, name_of, part, shown, size};
 use crate::ui;
 use crate::user_files::{
-    Asked, Folders, Known, OpenTrash, ReadExclusions, ReadPaths, SearchSeams, exclusion_paths,
-    resolve, settings_paths,
+    Asked, Folder, Folders, Known, OpenTrash, ReadExclusions, ReadPaths, SearchSeams,
+    exclusion_paths, resolve, settings_paths,
 };
 use choice::Quick;
 use rows::{GroupChoice, Line, View};
@@ -66,6 +67,39 @@ impl DuplicateSeams {
             threads: Arc::new(okapi_tools::duplicates::threads_for_roots),
         }
     }
+}
+
+/// The folders whose copies the quick selection may keep, in the order it
+/// offers them: the personal folders holding a copy, then the folders always
+/// kept that do, but those already there as personal ones.
+fn offered_folders<'a>(
+    report: &'a DuplicateReport,
+    groups: &[GroupChoice],
+    folders: &'a [Folder],
+) -> Vec<(Quick, &'a Path)> {
+    let personal: BTreeSet<usize> = groups.iter().flat_map(GroupChoice::folders).collect();
+    let mut offered: Vec<(Quick, &Path)> = personal
+        .into_iter()
+        .filter_map(|rank| Some((Quick::InFolder(rank), folders.get(rank)?.path.as_path())))
+        .collect();
+    let kept: BTreeSet<usize> = report
+        .groups()
+        .iter()
+        .flat_map(Group::copies)
+        .filter_map(FileCopy::reference)
+        .collect();
+    for rank in kept {
+        let Some(reference) = report.references().get(rank) else {
+            continue;
+        };
+        if offered
+            .iter()
+            .all(|(_, folder)| Some(*folder) != reference.real())
+        {
+            offered.push((Quick::InReference(rank), reference.path()));
+        }
+    }
+    offered
 }
 
 /// Why a search did not start.
@@ -174,8 +208,9 @@ struct State {
     asked: Option<Asked>,
     search: Search,
     groups: Vec<GroupChoice>,
-    /// The personal folders holding a copy, offered to the quick selection.
-    quick_folders: Vec<usize>,
+    /// Those of the folders holding a copy, personal or always kept, offered
+    /// to the quick selection.
+    quick_folders: Vec<Quick>,
     lines: Vec<Line>,
     /// The copies checked when the confirmation opened: what goes when it
     /// is confirmed, nothing else chosen meanwhile (a screen reader still
@@ -634,9 +669,7 @@ impl DuplicatesScreen {
             .zip(&groups)
             .map(|(group, held)| held.gain(group))
             .fold(0, u64::saturating_add);
-        let mut quick: Vec<usize> = groups.iter().flat_map(GroupChoice::folders).collect();
-        quick.sort_unstable();
-        quick.dedup();
+        let offered = offered_folders(report, &groups, &known.folders);
         let copies: usize = report
             .groups()
             .iter()
@@ -653,11 +686,10 @@ impl DuplicatesScreen {
             absent_references = absent.len(),
             "duplicates shown, checked by the rule"
         );
-        let names: Vec<SharedString> = quick
-            .iter()
-            .filter_map(|&rank| known.folders.get(rank))
-            .map(|folder| name_of(&folder.path).into())
-            .collect();
+        let (quick, names): (Vec<Quick>, Vec<SharedString>) = offered
+            .into_iter()
+            .map(|(quick, folder)| (quick, name_of(folder).into()))
+            .unzip();
         let searched = report.stats();
         let compared = grouped(
             searched.files.saturating_sub(searched.below_minimum),
@@ -831,14 +863,14 @@ impl DuplicatesScreen {
             ui::QuickRule::Newest => Quick::Newest,
             ui::QuickRule::Shortest => Quick::Shortest,
             ui::QuickRule::Folder => {
-                let rank = usize::try_from(folder)
+                let offered = usize::try_from(folder)
                     .ok()
                     .and_then(|index| self.0.borrow().quick_folders.get(index).copied());
-                let Some(rank) = rank else {
+                let Some(quick) = offered else {
                     tracing::warn!(folder, "no folder offered there: nothing chosen");
                     return;
                 };
-                Quick::InFolder(rank)
+                quick
             }
         };
         let Some(search) = self.0.borrow().shown() else {

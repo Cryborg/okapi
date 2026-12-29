@@ -2421,6 +2421,13 @@ fn duplicate_kept_result(duplicates: &ui::Duplicates<'_>, absent: bool, language
     let gain = size(4, 8, ui::SizeUnit::Gigabyte);
     let rows = duplicate_kept_rows(language, absent);
     duplicates.set_rows(ModelRc::new(VecModel::from(rows)));
+    let folders = said(
+        language,
+        "Vidéos, Téléchargements, Archives",
+        "Videos, Downloads, Archives",
+    );
+    let folders: Vec<_> = folders.split(", ").map(Into::into).collect();
+    duplicates.set_quick_folders(ModelRc::new(VecModel::from(folders)));
     duplicates.set_groups(1);
     duplicates.set_duplicated(gain.clone());
     duplicates.set_chosen_size(if absent { ui::Size::default() } else { gain });
@@ -2513,21 +2520,30 @@ fn duplicates(window: &ui::AppWindow, scene: DuplicateScene, language: Language)
             .set_size(PhysicalSize::new(LARGE.0, LARGE.1));
         window.show().unwrap();
         slint::platform::update_timers_and_animations();
-        i_slint_backend_testing::ElementHandle::find_by_accessible_label(
+        pressed(
             window,
-            "Sélection rapide",
-        )
-        .chain(
-            i_slint_backend_testing::ElementHandle::find_by_accessible_label(
+            said(language, "Sélection rapide", "Quick selection"),
+        );
+        if scene == DuplicateScene::QuickKept {
+            pressed(
                 window,
-                "Quick selection",
-            ),
-        )
+                said(
+                    language,
+                    "Garder celles d'un dossier…",
+                    "Keep the ones in a folder…",
+                ),
+            );
+        }
+    }
+}
+
+/// The button `label` pressed, and what it opens laid out.
+fn pressed(window: &ui::AppWindow, label: &str) {
+    i_slint_backend_testing::ElementHandle::find_by_accessible_label(window, label)
         .next()
         .unwrap()
         .invoke_accessible_default_action();
-        slint::platform::update_timers_and_animations();
-    }
+    slint::platform::update_timers_and_animations();
 }
 
 /// The large files screen at `scene`.

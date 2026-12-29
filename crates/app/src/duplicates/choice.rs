@@ -66,6 +66,8 @@ pub(crate) enum Quick {
     Shortest,
     /// The copies in this personal folder, by its rank.
     InFolder(usize),
+    /// The copies in this folder always kept, by its rank in the report.
+    InReference(usize),
 }
 
 /// One copy as chosen: checked to go to the trash, or kept, with why the
@@ -293,6 +295,13 @@ pub(crate) fn quick_selected(copies: &[Facts<'_>], quick: Quick) -> Option<Vec<C
                 .filter(|&index| copies[index].folder == Some(folder))
                 .collect(),
             Reason::InFolder(folder),
+        ),
+        Quick::InReference(rank) => (
+            all.iter()
+                .copied()
+                .filter(|&index| copies[index].reference == Some(rank))
+                .collect(),
+            Reason::Reference(rank),
         ),
     };
     (!kept.is_empty()).then(|| all_but(copies, &kept, Some(&reason)))
@@ -698,6 +707,10 @@ mod tests {
         let chosen = quick_selected(&facts, Quick::InFolder(PICTURES)).unwrap();
         assert_eq!(checked(&chosen), [true, false, false, true]);
         assert_eq!(quick_selected(&facts, Quick::InFolder(DOWNLOAD)), None);
+        // The folder always kept asked for: only its own groups change.
+        let chosen = quick_selected(&facts, Quick::InReference(0)).unwrap();
+        assert_eq!(checked(&chosen), [true, false, true, true]);
+        assert_eq!(quick_selected(&facts, Quick::InReference(1)), None);
     }
 
     #[test]
@@ -962,6 +975,7 @@ mod tests {
                 Quick::Shortest,
                 Quick::InFolder(DOCUMENTS),
                 Quick::InFolder(DOWNLOAD),
+                Quick::InReference(0),
             ] {
                 if let Some(quick) = quick_selected(&facts, quick) {
                     assert!(some_left(&quick) && none_always_kept(&facts, &quick));

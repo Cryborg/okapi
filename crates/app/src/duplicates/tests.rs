@@ -1511,3 +1511,42 @@ fn only_folders_always_kept_start_no_search_and_say_so() {
         "Vous avez choisi de toujours garder tous ces dossiers. Il n'y a rien à trier."
     ));
 }
+
+#[test]
+fn keeping_the_copies_of_a_folder_always_kept_changes_only_its_groups() {
+    let sandbox = Sandbox::new();
+    let archives = sandbox.root().join("Archives");
+    sandbox.write("Archives/a.mov", 6, 9);
+    sandbox.write("Documents/a.mov", 6, 1);
+    sandbox.write("Documents/b.mov", 7, 1);
+    sandbox.write("Images/b.mov", 7, 2);
+    sandbox.write("Images/c.mov", 8, 1);
+    sandbox.write("Téléchargements/c.mov", 8, 2);
+    // A personal folder always kept too: offered once.
+    let images = sandbox.root().join("Images");
+    let window = on_duplicates(seams_keeping(
+        &sandbox,
+        &[&archives, &images],
+        &NextChosen::default(),
+    ));
+    searched(&window);
+    duplicates(&window).invoke_deselect_all();
+    assert_eq!(duplicates(&window).get_chosen_files(), 0);
+    assert_eq!(
+        copy_row(&window, "Archives/a.mov").1.why,
+        ui::KeptWhy::InFolder,
+        "still said"
+    );
+    let offered: Vec<String> = duplicates(&window)
+        .get_quick_folders()
+        .iter()
+        .map(|name| name.to_string())
+        .collect();
+    assert_eq!(
+        offered,
+        ["Documents", "Images", "Téléchargements", "Archives"]
+    );
+    duplicates(&window).invoke_quick(ui::QuickRule::Folder, 3);
+    assert_eq!(duplicates(&window).get_chosen_files(), 1);
+    assert!(copy_row(&window, "Documents/a.mov").1.checked);
+}

@@ -153,6 +153,9 @@ pub struct Seams {
     pub apps: crate::apps::AppsSeams,
     /// How the startup screen reads and turns the programs of the session.
     pub startup: crate::startup::StartupSeams,
+    /// How the protection screen reads the ports, the firewall and the last
+    /// automatic update.
+    pub protection: crate::protection::ProtectionSeams,
     /// Where the History screen reads the history.
     pub history: crate::history::HistorySeams,
     /// Docker's daemon, for the prune of its build cache.
@@ -205,6 +208,7 @@ impl Seams {
             disk_health: crate::disk_health::DiskHealthSeams::system(),
             updates: crate::updates::UpdatesSeams::system(),
             startup: crate::startup::StartupSeams::system(),
+            protection: crate::protection::ProtectionSeams::system(),
             history: crate::history::HistorySeams::system(),
             docker: docker::DockerSeam::system(),
         }
@@ -2360,6 +2364,8 @@ pub mod tests {
             apps: crate::apps::tests::inert(),
             // No program of the session read nor turned.
             startup: crate::startup::tests::nowhere(),
+            // Nothing asked of the kernel nor of systemd.
+            protection: crate::protection::tests::nothing(),
             // No history read.
             history: crate::history::tests::nowhere(),
             // No Docker asked.
@@ -3912,7 +3918,7 @@ pub mod tests {
 
     /// The screens the sidebar leads to, each a stop of Tab; in a narrow
     /// window, its only stops.
-    pub const SIDEBAR_ENTRIES: usize = 12;
+    pub const SIDEBAR_ENTRIES: usize = 13;
     /// The groups' titles of the unfolded sidebar, each a stop of Tab.
     pub const SIDEBAR_GROUPS: usize = okapi_store::SidebarGroup::ALL.len();
     /// The stops of Tab in the sidebar of a wide window, every group open:

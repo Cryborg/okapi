@@ -1,0 +1,54 @@
+// What the protection screen shows, set by Rust (`src/protection.rs`); its
+// updates card reads the updates screen's own state (`updates-model.slint`).
+import { Moment } from "dashboard-model.slint";
+
+// What the firewall is (`okapi_tools::protection::Firewall`).
+export enum FirewallShown {
+    unread, firewalld, ufw-on, ufw-open, ufw-unread, rules-unread, none-found, firewalld-off, ufw-off-unknown, ufw-off-exposed, ufw-off,
+}
+
+export enum AccessKind { service, docker, program, unknown }
+
+// A program that listens, and its ports of one reach.
+export struct AccessLine {
+    kind: AccessKind,
+    // Of a service or a program alone.
+    name: string,
+    // The unit of a service, the application of a program: may be empty.
+    detail: string,
+    ports: string,
+    port-count: int,
+    // The network reaches it, ufw or not.
+    unfiltered: bool,
+}
+
+export global Protection {
+    // Something was read: shown until the next reading is there.
+    in property <bool> has-read;
+    in property <bool> reading;
+    // Since the last reading: minutes, then the moment.
+    in property <int> minutes;
+    in property <Moment> read-at;
+
+    in property <FirewallShown> firewall;
+    // A firewall runs, and may refuse part of what listens.
+    in property <bool> filtered;
+    // The SSH server may be on a port the user alone knows.
+    in property <bool> own-ssh-port;
+    // To copy, never run (invariant 4).
+    in property <[string]> commands;
+
+    in property <bool> accesses-read;
+    in property <[AccessLine]> from-network;
+    in property <[AccessLine]> local;
+    in-out property <bool> local-open;
+
+    // When the system last installed updates by itself, when known.
+    in property <bool> has-automatic;
+    in property <Moment> automatic;
+
+    // Reads all again, the updates included.
+    callback check-again();
+    // The command of this line of `commands`.
+    callback command-copied(index: int);
+}

@@ -72,6 +72,8 @@ export global Theme {
     out property <length> font-label: 14px;
     out property <length> font-small: 13px;
     out property <length> font-caption: 12px;
+    // Where it is not installed, the window's own.
+    out property <string> font-fixed-width: "DejaVu Sans Mono";
     out property <int> weight-regular: 400;
     out property <int> weight-medium: 500;
     out property <int> weight-semibold: 600;
@@ -345,7 +347,7 @@ export global Theme {
     // Wider than any window.
     out property <length> unbounded: 100000px;
     // The widest a service's command shows, and the room its name keeps.
-    out property <length> startup-command-width: 360px;
+    out property <length> startup-command-width: 376px;
     out property <length> startup-name-min-width: 160px;
     // The disk health screen (okapi.css, `--ok-health-icon`, `.dh-*`): the
     // square of a disk's state and the icon in it, a card's padding, and the
@@ -355,6 +357,20 @@ export global Theme {
     out property <length> health-icon-drawn: 24px;
     out property <length> health-card-padding: 20px;
     out property <length> health-card-height: 114px;
+    // The protection screen (okapi.css, `--ok-prot-*`, `.prot-*`): the widest
+    // its cards get, a card's padding above and below, where its words start
+    // under its title and how far below it, a line of them, a program's
+    // line, and the widest its ports show.
+    out property <length> protection-width: 760px;
+    out property <length> protection-card-padding: 14px;
+    out property <length> protection-indent: spacing-l + icon + spacing-m;
+    out property <length> protection-under-title: 6px;
+    out property <length> protection-line-height: 20px;
+    out property <length> protection-row-height: 36px;
+    out property <length> protection-ports-width: 280px;
+    // "Copier" and "Copié", the same width; how long the second shows.
+    out property <length> copy-width: 88px;
+    out property <duration> copied-shown: 2s;
     // How many copies of snapd show before their list scrolls.
     out property <int> copies-shown: 4;
     // The history screen (maquette History.dc.html): its list of operations,

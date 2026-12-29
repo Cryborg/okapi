@@ -5290,3 +5290,207 @@ msgstr "Add a folder"
 msgctxt "DuplicateResult"
 msgid "{} est introuvable. Si ce dossier a changé de place, ses fichiers ne sont plus protégés."
 msgstr "{} was not found. If this folder has moved, its files are no longer protected."
+
+msgctxt "Sidebar"
+msgid "Protection"
+msgstr "Protection"
+
+msgctxt "CommandToCopy"
+msgid "Copié"
+msgstr "Copied"
+
+msgctxt "ProtectionWords"
+msgid "Installation…"
+msgstr "Installing…"
+
+msgctxt "ProtectionWords"
+msgid "PackageKit n'est pas installé"
+msgstr "PackageKit is not installed"
+
+msgctxt "ProtectionWords"
+msgid "Des mises à jour de sécurité attendent"
+msgstr "Security updates are waiting"
+
+msgctxt "ProtectionWords"
+msgid "{n} mise à jour en attente"
+msgid_plural "{n} mises à jour en attente"
+msgstr[0] "{n} update waiting"
+msgstr[1] "{n} updates waiting"
+
+msgctxt "ProtectionWords"
+msgid "{n} mise à jour retenue par le système"
+msgid_plural "{n} mises à jour retenues par le système"
+msgstr[0] "{n} update held back by the system"
+msgstr[1] "{n} updates held back by the system"
+
+msgctxt "ProtectionWords"
+msgid "Dernière recherche le {}"
+msgstr "Last checked on {}"
+
+msgctxt "ProtectionWords"
+msgid "Date de la dernière recherche inconnue"
+msgstr "Date of the last check unknown"
+
+msgctxt "ProtectionWords"
+msgid "Redémarrage nécessaire"
+msgstr "Restart needed"
+
+msgctxt "ProtectionWords"
+msgid "Impossible de savoir si un redémarrage est nécessaire"
+msgstr "Could not tell whether a restart is needed"
+
+msgctxt "ProtectionWords"
+msgid "À jour"
+msgstr "Up to date"
+
+msgctxt "ProtectionWords"
+msgid "Installation automatique : dernier passage aujourd'hui"
+msgstr "Automatic installation: last run today"
+
+msgctxt "ProtectionWords"
+msgid "Installation automatique : dernier passage hier"
+msgstr "Automatic installation: last run yesterday"
+
+msgctxt "ProtectionWords"
+msgid "Installation automatique : dernier passage le {}"
+msgstr "Automatic installation: last run on {}"
+
+msgctxt "ProtectionWords"
+msgid "firewalld actif"
+msgstr "firewalld is on"
+
+msgctxt "ProtectionWords"
+msgid "ufw actif"
+msgstr "ufw is on"
+
+msgctxt "ProtectionWords"
+msgid "ufw actif, mais il laisse tout entrer"
+msgstr "ufw is on, but it lets everything in"
+
+msgctxt "ProtectionWords"
+msgid "L'état d'ufw n'a pas pu être lu"
+msgstr "The state of ufw could not be read"
+
+msgctxt "ProtectionWords"
+msgid "nftables est actif, seul l'administrateur peut lire ses règles"
+msgstr "nftables is on, only the administrator can read its rules"
+
+msgctxt "ProtectionWords"
+msgid "Aucun pare-feu trouvé"
+msgstr "No firewall found"
+
+msgctxt "ProtectionWords"
+msgid "firewalld arrêté"
+msgstr "firewalld is stopped"
+
+msgctxt "ProtectionWords"
+msgid "ufw désactivé, les accès n'ont pas pu être lus"
+msgstr "ufw is off, the open ports could not be read"
+
+msgctxt "ProtectionWords"
+msgid "ufw désactivé"
+msgstr "ufw is off"
+
+msgctxt "ProtectionWords"
+msgid "L'état du pare-feu n'a pas pu être lu"
+msgstr "The state of the firewall could not be read"
+
+msgctxt "ProtectionWords"
+msgid "Une fois activé, il bloque les accès listés plus bas. Autorisez d'abord ceux dont vous avez besoin."
+msgstr "Once on, it blocks the access listed below. Allow what you need first."
+
+msgctxt "ProtectionWords"
+msgid "Autorisez d'abord le port de votre serveur SSH."
+msgstr "Allow the port of your SSH server first."
+
+msgctxt "ProtectionWords"
+msgid "La liste n'a pas pu être lue. Le détail est dans le journal."
+msgstr "The list could not be read. The details are in the log."
+
+msgctxt "ProtectionWords"
+msgid "Aucun programme joignable"
+msgstr "No program can be reached"
+
+msgctxt "ProtectionWords"
+msgid "Le pare-feu en bloque peut-être une partie."
+msgstr "The firewall may block some of them."
+
+msgctxt "ProtectionWords"
+msgid "Programme inconnu"
+msgstr "Unknown program"
+
+msgctxt "ProtectionWords"
+msgid "ufw ne bloque pas cet accès"
+msgstr "ufw does not block this access"
+
+msgctxt "ProtectionWords"
+msgid "port {}"
+msgstr "port {}"
+
+msgctxt "ProtectionWords"
+msgid "ports {}"
+msgstr "ports {}"
+
+msgctxt "ProtectionWords"
+msgid "joignable depuis le réseau"
+msgstr "reachable from the network"
+
+msgctxt "ProtectionWords"
+msgid "réservé à cet ordinateur"
+msgstr "this computer only"
+
+msgctxt "ProtectionWords"
+msgid "Bon"
+msgstr "Good"
+
+msgctxt "ProtectionWords"
+msgid "À regarder"
+msgstr "Worth a look"
+
+msgctxt "ProtectionWords"
+msgid "Inconnu"
+msgstr "Unknown"
+
+msgctxt "TopicCard"
+msgid "Lecture en cours"
+msgstr "Reading"
+
+msgctxt "UpdatesCard"
+msgid "Lecture en cours"
+msgstr "Reading"
+
+msgctxt "UpdatesCard"
+msgid "Installation en cours"
+msgstr "Installing"
+
+msgctxt "UpdatesCard"
+msgid "Mises à jour"
+msgstr "Updates"
+
+msgctxt "UpdatesCard"
+msgid "Ouvrir les mises à jour"
+msgstr "Open the updates"
+
+msgctxt "FirewallCard"
+msgid "Pare-feu"
+msgstr "Firewall"
+
+msgctxt "LocalFold"
+msgid "Réservés à cet ordinateur : {}"
+msgstr "This computer only: {}"
+
+msgctxt "AccessCard"
+msgid "Accès depuis le réseau"
+msgstr "Access from the network"
+
+msgctxt "AccessCard"
+msgid "Joignables depuis le réseau"
+msgstr "Reachable from the network"
+
+msgctxt "ProtectionPage"
+msgid "Protection"
+msgstr "Protection"
+
+msgctxt "ProtectionPage"
+msgid "Vérifier à nouveau"
+msgstr "Check again"

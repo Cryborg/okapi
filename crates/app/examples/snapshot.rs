@@ -703,6 +703,87 @@ fn disk_health(window: &ui::AppWindow, scene: &str) {
     })));
 }
 
+/// The protection screen as `scene` says it: nothing to do, things to look
+/// at (in a small window too), what could not be read, or the first reading.
+fn protection(window: &ui::AppWindow, scene: &str) {
+    window.set_page(ui::Page::Protection);
+    let global = window.global::<ui::Protection>();
+    let updates = window.global::<ui::Updates>();
+    if scene == "protection-reading" {
+        global.set_reading(true);
+        return;
+    }
+    let line = |kind, name: &str, detail: &str, ports: &str| ui::AccessLine {
+        kind,
+        name: name.into(),
+        detail: detail.into(),
+        ports: ports.into(),
+        port_count: i32::try_from(ports.split(", ").count()).unwrap(),
+        unfiltered: kind == ui::AccessKind::Docker,
+    };
+    let lines = |lines: Vec<ui::AccessLine>| ModelRc::new(VecModel::from(lines));
+    updates.set_step(ui::UpdatesStep::Read);
+    updates.set_has_read(true);
+    updates.set_minutes(2);
+    global.set_has_read(true);
+    updates.set_snaps_state(ui::SourceState::Read);
+    global.set_local(lines(vec![
+        line(ui::AccessKind::Service, "CUPS Scheduler", "cups", "631"),
+        line(ui::AccessKind::Program, "adb", "Pupitre", "5037"),
+        line(
+            ui::AccessKind::Program,
+            "claude",
+            "",
+            "33005, 33639, 35885, 37687, 38561, 38987, 41381, 42725, 44365, 44711",
+        ),
+    ]));
+    match scene.trim_end_matches("-small") {
+        "protection-advice" => {
+            updates.set_system_state(ui::SourceState::Read);
+            updates.set_system_count(12);
+            updates.set_system_security(3);
+            updates.set_reboot(ui::RebootState::Awaited);
+            global.set_firewall(ui::FirewallShown::UfwOffExposed);
+            global.set_commands(ModelRc::new(VecModel::from(vec![
+                "sudo ufw allow ssh".into(),
+                "sudo ufw enable".into(),
+            ])));
+            global.set_accesses_read(true);
+            global.set_local_open(true);
+            global.set_from_network(lines(vec![
+                line(ui::AccessKind::Docker, "", "", "8080"),
+                line(ui::AccessKind::Service, "OpenBSD Secure Shell server", "ssh", "22"),
+                line(ui::AccessKind::Program, "python3", "Kitty", "8000"),
+                line(
+                    ui::AccessKind::Service,
+                    "Remote Desktop Sharing and Clipboard Synchronization Daemon for Virtual Machines and Containers",
+                    "desktop-sharing",
+                    "3389",
+                ),
+                line(ui::AccessKind::Service, "Samba SMB Daemon", "smbd", "139, 445"),
+                line(ui::AccessKind::Unknown, "", "", "5432"),
+            ]));
+        }
+        "protection-unknown" => {
+            updates.set_system_state(ui::SourceState::Failed);
+            updates.set_system_failure(ui::SourceFailure::Unanswered);
+            global.set_firewall(ui::FirewallShown::UfwUnread);
+            global.set_commands(ModelRc::new(VecModel::from(vec!["sudo ufw status".into()])));
+            global.set_local(lines(Vec::new()));
+        }
+        _ => {
+            updates.set_system_state(ui::SourceState::Read);
+            global.set_has_automatic(true);
+            global.set_automatic(ui::Moment {
+                day: ui::DayKind::Yesterday,
+                ..ui::Moment::default()
+            });
+            global.set_firewall(ui::FirewallShown::UfwOff);
+            global.set_accesses_read(true);
+        }
+    }
+}
+
 /// The Home page alerting about a disk, about two, or in a small window about
 /// one of a very long model.
 fn home_alerts(window: &ui::AppWindow, scene: &str, language: Language) {
@@ -2803,7 +2884,7 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
             app.global::<ui::OldVersions>().set_finding(true);
         }
         other => panic!(
-            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, disk-health, disk-health-states, disk-health-reading, disk-health-unreadable, disk-health-absent, disk-health-none, home-alert, home-alert-two, home-alert-small, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick, duplicates-start-kept, duplicates-start-kept-refused, duplicates-kept, duplicates-quick-kept, duplicates-kept-absent (each also -small)"
+            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, disk-health, disk-health-states, disk-health-reading, disk-health-unreadable, disk-health-absent, disk-health-none, home-alert, home-alert-two, home-alert-small, protection, protection-advice, protection-advice-small, protection-unknown, protection-reading, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick, duplicates-start-kept, duplicates-start-kept-refused, duplicates-kept, duplicates-quick-kept, duplicates-kept-absent (each also -small)"
         ),
     }
 }
@@ -2910,6 +2991,7 @@ fn main() {
             startup(&app, scene.trim_end_matches("-small"), language);
         }
         scene if scene.starts_with("disk-health") => disk_health(&app, scene),
+        scene if scene.starts_with("protection") => protection(&app, scene),
         "history" | "history-small" => history(&app, false, language),
         "history-update" => history_update(&app, language),
         "history-empty" => history(&app, true, language),

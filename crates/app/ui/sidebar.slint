@@ -3,7 +3,7 @@ import { ScrollView } from "std-widgets.slint";
 import { IconButton } from "widgets.slint";
 
 // The screens the sidebar leads to: only those that exist.
-export enum Page { home, cleaner, disk-usage, duplicates, large-files, disk-health, apps, updates, startup, history, settings, about }
+export enum Page { home, cleaner, disk-usage, duplicates, large-files, disk-health, apps, updates, startup, protection, history, settings, about }
 
 // The families of screens the sidebar groups under a title the user may
 // close (Rust keeps which are closed).
@@ -347,6 +347,16 @@ export component Sidebar inherits Rectangle {
                 }
 
                 if root.folded: FamilyDivider { }
+
+                NavItem {
+                    icon: @image-url("../assets/icons/shield.svg");
+                    label: @tr("Protection");
+                    folded: root.folded;
+                    active: root.page == Page.protection;
+                    clicked => {
+                        root.navigate(Page.protection);
+                    }
+                }
 
                 NavItem {
                     icon: @image-url("../assets/icons/history.svg");

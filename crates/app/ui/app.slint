@@ -21,6 +21,8 @@ import { DiskHealth, DiskHealthLine, DiskHealthReading, DiskReason, DiskState, D
 import { UpdatesPage } from "updates.slint";
 import { StartupPage } from "startup.slint";
 import { Startup, StartupLine, StartupReading, StartupRefusal, StartupService } from "startup-model.slint";
+import { ProtectionPage } from "protection.slint";
+import { AccessKind, AccessLine, FirewallShown, Protection } from "protection-model.slint";
 import { HistoryPage } from "history.slint";
 import { DeletionLog, History, HistoryAdmin, HistoryKind, HistoryReading, HistoryRow, HistoryStop, RemovedPart } from "history-model.slint";
 import { SnapLine, SourceFailure, SourceState, SystemLine, UpdateKind, Updates, UpdatesStep } from "updates-model.slint";
@@ -51,6 +53,7 @@ export {
     Theme,
     SnapLine, SourceFailure, SourceState, SystemLine, UpdateKind, Updates, UpdatesStep,
     Startup, StartupLine, StartupReading, StartupRefusal, StartupService,
+    AccessKind, AccessLine, FirewallShown, Protection,
     DeletionLog, History, HistoryAdmin, HistoryKind, HistoryReading, HistoryRow, HistoryStop, RemovedPart,
     AppData, AppDetail, AppLine, AppOrigin, AppSource, Apps, AppsFilter, AppsTab, CopyLine, ForgetOutcome, LeftoverLine, Leftovers, LeftoversBlock, OldOutcome, OldRoom, OldVersionLine, OldVersions, SourceShown, UninstallStep, UninstallWhy,
 }
@@ -171,6 +174,12 @@ export component AppWindow inherits Window {
             }
             if root.page == Page.startup: StartupPage {
                 vertical-stretch: 1;
+            }
+            if root.page == Page.protection: ProtectionPage {
+                vertical-stretch: 1;
+                open-updates => {
+                    root.page = Page.updates;
+                }
             }
             if root.page == Page.history: HistoryPage {
                 vertical-stretch: 1;

@@ -2773,3 +2773,101 @@ fn the_widget_is_unavailable_without_any_source() {
         "Okapi ne trouve pas de gestionnaire de mises à jour sur ce système."
     ));
 }
+
+/// The protection page of a window whose updates were read, its own card's
+/// words.
+fn on_protection(fake: &Arc<Fake>) -> ui::AppWindow {
+    let window = on_updates(fake);
+    read(&window);
+    button(&window, "Protection").invoke_accessible_default_action();
+    // Its own reading, on a thread.
+    read_until(&window, |window| {
+        !window.global::<ui::Protection>().get_reading()
+    });
+    window
+}
+
+fn updates_card(window: &ui::AppWindow) -> String {
+    crate::protection::tests::card(window, "UpdatesCard")
+}
+
+#[test]
+fn the_protection_page_reads_the_updates_again_when_old_or_asked() {
+    let fake = Arc::new(Fake::default());
+    let window = on_protection(&fake);
+    assert_eq!(fake.readings.load(Ordering::SeqCst), 1, "read just now");
+    assert_eq!(updates_card(&window), "Mises à jour, bon, À jour");
+    button(&window, "Vérifier à nouveau").invoke_accessible_default_action();
+    read(&window);
+    assert_eq!(fake.readings.load(Ordering::SeqCst), 2);
+    assert_eq!(fake.refreshes.load(Ordering::SeqCst), 0, "no download");
+    button(&window, "Accueil").invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    later(10 * 60);
+    let holds = [&fake.hold, &fake.hold_snaps].map(|held| {
+        let (go, hold) = mpsc::channel();
+        *held.lock().unwrap() = Some(hold);
+        go
+    });
+    button(&window, "Protection").invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    assert_eq!(updates_card(&window), "Mises à jour, bon, À jour");
+    assert_eq!(updates(&window).get_minutes(), 10, "said as old as it is");
+    for go in holds {
+        go.send(()).unwrap();
+    }
+    read(&window);
+    assert_eq!(fake.readings.load(Ordering::SeqCst), 3, "old");
+}
+
+/// The updates card says nothing while the search `hold_one` keeps from
+/// ending tells its other source: a restart read before would stand beside
+/// packages read now.
+fn says_nothing_half_read(hold_one: fn(&Fake) -> &Mutex<Option<mpsc::Receiver<()>>>) {
+    let fake = Arc::new(Fake::default());
+    let window = on_protection(&fake);
+    let (go, hold) = mpsc::channel();
+    *hold_one(&fake).lock().unwrap() = Some(hold);
+    button(&window, "Vérifier à nouveau").invoke_accessible_default_action();
+    read_until(&window, |window| !updates(window).get_previous_shown());
+    assert_eq!(updates(&window).get_step(), ui::UpdatesStep::Searching);
+    assert_eq!(updates_card(&window), "Mises à jour");
+    let again = button(&window, "Vérifier à nouveau");
+    assert_eq!(again.accessible_enabled(), Some(false));
+    go.send(()).unwrap();
+    read(&window);
+    assert_eq!(updates_card(&window), "Mises à jour, bon, À jour");
+}
+
+#[test]
+fn the_protection_page_says_nothing_of_the_system_read_alone() {
+    says_nothing_half_read(|fake| &fake.hold_snaps);
+}
+
+#[test]
+fn the_protection_page_says_nothing_of_the_snaps_read_alone() {
+    says_nothing_half_read(|fake| &fake.hold);
+}
+
+#[test]
+fn checking_again_during_an_installation_leaves_the_updates_to_it() {
+    let (go, hold) = mpsc::channel();
+    let fake = Arc::new(Fake {
+        system: eight,
+        said: vec![Updating::Status(8)],
+        hold_update: Mutex::new(Some(hold)),
+        ..Fake::default()
+    });
+    let window = on_protection(&fake);
+    updates(&window).invoke_update_system();
+    read_until(&window, |window| {
+        updates(window).get_install_phase() == ui::InstallPhase::Downloading
+    });
+    assert_eq!(updates_card(&window), "Mises à jour, Installation…");
+    button(&window, "Vérifier à nouveau").invoke_accessible_default_action();
+    assert!(window.global::<ui::Protection>().get_reading());
+    assert_eq!(fake.readings.load(Ordering::SeqCst), 1, "no search");
+    go.send(()).unwrap();
+    installed(&window);
+    assert_eq!(updates_card(&window), "Mises à jour, bon, À jour");
+}

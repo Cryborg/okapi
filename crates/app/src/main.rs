@@ -28,6 +28,7 @@ mod kept_selections;
 mod large_files;
 #[cfg(target_os = "linux")]
 mod portal;
+mod protection;
 mod receipt;
 mod results;
 mod saving;
@@ -46,6 +47,7 @@ use disk_usage::DiskUsageScreen;
 use duplicates::DuplicatesScreen;
 use history::HistoryScreen;
 use large_files::LargeFilesScreen;
+use protection::ProtectionScreen;
 use settings::SettingsScreen;
 use startup::StartupScreen;
 use updates::UpdatesScreen;
@@ -129,10 +131,7 @@ fn window(
         tracing::error!(%error, app_id = APP_ID, "application id not set");
     }
     select_language(language);
-    window.set_version(env!("CARGO_PKG_VERSION").into());
-    window.set_license_name(env!("CARGO_PKG_LICENSE").into());
-    window.set_repository(env!("CARGO_PKG_REPOSITORY").into());
-    window.set_license_paragraphs(ModelRc::from(Rc::new(VecModel::from(license_paragraphs()))));
+    say_okapi(&window);
     let settings = SettingsScreen::attach(&window, seams.settings.clone());
     // What the cleaner reads of the settings waits for the changes under
     // way, and is refused while one is stuck, or once after one failed: an
@@ -181,6 +180,8 @@ fn window(
     let history = HistoryScreen::attach(&window, seams.history.clone());
     let startup = StartupScreen::attach(&window, seams.startup.clone(), language);
     let updates = UpdatesScreen::attach(&window, seams.updates.clone(), history.clone());
+    let protection =
+        ProtectionScreen::attach(&window, seams.protection.clone(), &updates, language);
     // The same settings: never a leftover where the user excluded. Read in
     // the background, they leave a failure to be said to the cleaner.
     let apps = AppsScreen::attach(
@@ -219,6 +220,7 @@ fn window(
         disk_health: disk_health.clone(),
         apps: apps.clone(),
         startup: startup.clone(),
+        protection,
         history,
     };
     let dashboard = attach_home(&window, &screen, followers, home);
@@ -234,6 +236,14 @@ fn window(
         startup,
         updates,
     })
+}
+
+/// What `window` shows of Okapi itself.
+fn say_okapi(window: &AppWindow) {
+    window.set_version(env!("CARGO_PKG_VERSION").into());
+    window.set_license_name(env!("CARGO_PKG_LICENSE").into());
+    window.set_repository(env!("CARGO_PKG_REPOSITORY").into());
+    window.set_license_paragraphs(ModelRc::from(Rc::new(VecModel::from(license_paragraphs()))));
 }
 
 /// Tells `startup` each time `window` comes back to the front, which Slint
@@ -280,6 +290,7 @@ struct Followers {
     updates: UpdatesScreen,
     apps: AppsScreen,
     startup: StartupScreen,
+    protection: ProtectionScreen,
     history: HistoryScreen,
 }
 
@@ -304,6 +315,7 @@ fn attach_home(
         updates,
         apps,
         startup,
+        protection,
         history,
     } = followers;
     disk.read_volumes_from(Rc::new(move || volumes.volumes()));
@@ -327,6 +339,7 @@ fn attach_home(
         updates.page_shown(page);
         apps.page_shown(page);
         startup.page_shown(page);
+        protection.page_shown(page);
         history.page_shown(page);
     });
     let analyzing = screen.clone();
@@ -844,7 +857,13 @@ mod tests {
             .iter()
             .flat_map(|(title, screens)| screens.iter().map(|(_, page)| (*title, *page)))
             .collect();
-        let alone = [Page::Home, Page::History, Page::Settings, Page::About];
+        let alone = [
+            Page::Home,
+            Page::Protection,
+            Page::History,
+            Page::Settings,
+            Page::About,
+        ];
         for page in grouped
             .iter()
             .map(|(_, page)| *page)
@@ -954,7 +973,7 @@ mod tests {
             entries.push(title);
             entries.extend(screens.iter().map(|(label, _)| label));
         }
-        entries.push("Historique");
+        entries.extend(["Protection", "Historique"]);
         entries
     }
 
@@ -1328,7 +1347,7 @@ mod tests {
     }
 
     /// Texts the same in both languages.
-    const SAME_IN_ENGLISH: [&str; 31] = [
+    const SAME_IN_ENGLISH: [&str; 34] = [
         "Image",
         "Images",
         "Document",
@@ -1360,6 +1379,9 @@ mod tests {
         "Flatpak",
         "Source",
         "{}. {}",
+        "Protection",
+        "port {}",
+        "ports {}",
     ];
 
     #[test]
@@ -1480,6 +1502,14 @@ mod tests {
         "UninstallDetail",
         "UpdateDetail",
         "HistoryPage",
+        "CommandToCopy",
+        "ProtectionWords",
+        "TopicCard",
+        "UpdatesCard",
+        "FirewallCard",
+        "LocalFold",
+        "AccessCard",
+        "ProtectionPage",
     ];
 
     #[test]

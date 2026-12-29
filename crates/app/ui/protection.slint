@@ -1,0 +1,696 @@
+// The protection screen (docs/design/protection/project/Protection.dc.html):
+// the updates, the firewall and the programs the network reaches, a card
+// each. It reads, and changes nothing.
+import { Theme, Screen } from "theme.slint";
+import {
+    ActionButton, Badge, ButtonKind, Card, CommandToCopy, Detail, FocusRing, Icon, LoadingWheel, ScrolledList, SilentText, Title,
+} from "widgets.slint";
+import { DashboardWords } from "dashboard-widgets.slint";
+import { DayKind, Moment } from "dashboard-model.slint";
+import { UpdatesWords } from "updates.slint";
+import { InstallStep, RebootState, SourceState, Updates, UpdatesStep } from "updates-model.slint";
+import { AccessKind, AccessLine, FirewallShown, Protection } from "protection-model.slint";
+
+// What a card says before its words: a plain fact calls for none of the
+// others.
+enum CardState { none, waiting, good, look, unknown, fact }
+
+enum UpdatesVerdict {
+    waiting, installing, absent, failed, security, pending, held, snaps-failed, refresh-failed, old, undated, reboot, reboot-unknown, fine,
+}
+
+global ProtectionWords {
+    // The first that is true. What was not read is never fine; while a
+    // search tells its sources one by one, nothing is said of their mix.
+    pure public function updates() -> UpdatesVerdict {
+        if Updates.install-step != InstallStep.idle {
+            return UpdatesVerdict.installing;
+        }
+        if Updates.step == UpdatesStep.idle || (Updates.step == UpdatesStep.searching && !Updates.previous-shown) {
+            return UpdatesVerdict.waiting;
+        }
+        if Updates.system-state == SourceState.absent {
+            return UpdatesVerdict.absent;
+        }
+        if Updates.system-state == SourceState.failed {
+            return UpdatesVerdict.failed;
+        }
+        if Updates.system-security > 0 {
+            return UpdatesVerdict.security;
+        }
+        if waiting-count() > 0 {
+            return UpdatesVerdict.pending;
+        }
+        if Updates.system-held > 0 {
+            return UpdatesVerdict.held;
+        }
+        if Updates.snaps-state == SourceState.failed {
+            return UpdatesVerdict.snaps-failed;
+        }
+        if Updates.refresh-failed {
+            return UpdatesVerdict.refresh-failed;
+        }
+        if !UpdatesWords.up-to-date() {
+            return Updates.has-listed-at ? UpdatesVerdict.old : UpdatesVerdict.undated;
+        }
+        if Updates.reboot == RebootState.awaited {
+            return UpdatesVerdict.reboot;
+        }
+        Updates.reboot == RebootState.unknown ? UpdatesVerdict.reboot-unknown : UpdatesVerdict.fine
+    }
+
+    pure function waiting-count() -> int {
+        Updates.system-count + (Updates.snaps-state == SourceState.read ? Updates.snap-lines.length : 0)
+    }
+
+    pure public function updates-state(verdict: UpdatesVerdict) -> CardState {
+        if verdict == UpdatesVerdict.waiting || verdict == UpdatesVerdict.installing {
+            return CardState.waiting;
+        }
+        if verdict == UpdatesVerdict.security || verdict == UpdatesVerdict.reboot {
+            return CardState.look;
+        }
+        if verdict == UpdatesVerdict.pending || verdict == UpdatesVerdict.held {
+            return CardState.fact;
+        }
+        verdict == UpdatesVerdict.fine ? CardState.good : CardState.unknown
+    }
+
+    pure public function updates-fact(verdict: UpdatesVerdict) -> string {
+        if verdict == UpdatesVerdict.waiting {
+            return "";
+        }
+        if verdict == UpdatesVerdict.installing {
+            return @tr("Installation…");
+        }
+        if verdict == UpdatesVerdict.absent {
+            return @tr("PackageKit n'est pas installé");
+        }
+        if verdict == UpdatesVerdict.failed {
+            return UpdatesWords.failure(Updates.system-failure);
+        }
+        if verdict == UpdatesVerdict.security {
+            return @tr("Des mises à jour de sécurité attendent");
+        }
+        if verdict == UpdatesVerdict.pending {
+            return @tr("{n} mise à jour en attente" | "{n} mises à jour en attente" % waiting-count());
+        }
+        if verdict == UpdatesVerdict.held {
+            return @tr("{n} mise à jour retenue par le système" | "{n} mises à jour retenues par le système" % Updates.system-held);
+        }
+        if verdict == UpdatesVerdict.snaps-failed {
+            return UpdatesWords.failure(Updates.snaps-failure);
+        }
+        if verdict == UpdatesVerdict.refresh-failed {
+            return UpdatesWords.failure(Updates.refresh-failure);
+        }
+        if verdict == UpdatesVerdict.old {
+            return @tr("Dernière recherche le {}", DashboardWords.date(Updates.listed-at));
+        }
+        if verdict == UpdatesVerdict.undated {
+            return @tr("Date de la dernière recherche inconnue");
+        }
+        if verdict == UpdatesVerdict.reboot {
+            return @tr("Redémarrage nécessaire");
+        }
+        if verdict == UpdatesVerdict.reboot-unknown {
+            return @tr("Impossible de savoir si un redémarrage est nécessaire");
+        }
+        @tr("À jour")
+    }
+
+    // The updates screen has more to say, or to do.
+    pure public function leads-to-updates(verdict: UpdatesVerdict) -> bool {
+        verdict != UpdatesVerdict.waiting && verdict != UpdatesVerdict.reboot && verdict != UpdatesVerdict.reboot-unknown
+            && verdict != UpdatesVerdict.fine
+    }
+
+    // Beside what waits; alone, it is the card's own fact.
+    pure public function reboot-too(verdict: UpdatesVerdict) -> string {
+        Updates.reboot == RebootState.awaited && leads-to-updates(verdict) && verdict != UpdatesVerdict.installing
+            ? @tr("Redémarrage nécessaire") : ""
+    }
+
+    pure public function automatic() -> string {
+        if !Protection.has-automatic {
+            return "";
+        }
+        if Protection.automatic.day == DayKind.today {
+            return @tr("Installation automatique : dernier passage aujourd'hui");
+        }
+        if Protection.automatic.day == DayKind.yesterday {
+            return @tr("Installation automatique : dernier passage hier");
+        }
+        @tr("Installation automatique : dernier passage le {}", DashboardWords.date(Protection.automatic))
+    }
+
+    pure public function firewall-state(firewall: FirewallShown) -> CardState {
+        if firewall == FirewallShown.ufw-on {
+            return CardState.good;
+        }
+        if firewall == FirewallShown.ufw-open || firewall == FirewallShown.ufw-off-exposed {
+            return CardState.look;
+        }
+        if firewall == FirewallShown.firewalld || firewall == FirewallShown.firewalld-off
+            || firewall == FirewallShown.none-found || firewall == FirewallShown.ufw-off {
+            return CardState.fact;
+        }
+        CardState.unknown
+    }
+
+    pure public function firewall-fact(firewall: FirewallShown) -> string {
+        if firewall == FirewallShown.firewalld {
+            return @tr("firewalld actif");
+        }
+        if firewall == FirewallShown.ufw-on {
+            return @tr("ufw actif");
+        }
+        if firewall == FirewallShown.ufw-open {
+            return @tr("ufw actif, mais il laisse tout entrer");
+        }
+        if firewall == FirewallShown.ufw-unread {
+            return @tr("L'état d'ufw n'a pas pu être lu");
+        }
+        if firewall == FirewallShown.rules-unread {
+            return @tr("nftables est actif, seul l'administrateur peut lire ses règles");
+        }
+        if firewall == FirewallShown.none-found {
+            return @tr("Aucun pare-feu trouvé");
+        }
+        if firewall == FirewallShown.firewalld-off {
+            return @tr("firewalld arrêté");
+        }
+        if firewall == FirewallShown.ufw-off-unknown {
+            return @tr("ufw désactivé, les accès n'ont pas pu être lus");
+        }
+        if firewall == FirewallShown.ufw-off || firewall == FirewallShown.ufw-off-exposed {
+            return @tr("ufw désactivé");
+        }
+        @tr("L'état du pare-feu n'a pas pu être lu")
+    }
+
+    // Before ufw is turned on: what it will cut.
+    pure public function firewall-warning(firewall: FirewallShown) -> string {
+        firewall == FirewallShown.ufw-off-exposed
+            ? @tr("Une fois activé, il bloque les accès listés plus bas. Autorisez d'abord ceux dont vous avez besoin.") : ""
+    }
+
+    pure public function own-ssh-port() -> string {
+        Protection.own-ssh-port ? @tr("Autorisez d'abord le port de votre serveur SSH.") : ""
+    }
+
+    pure public function accesses-fact() -> string {
+        if !Protection.has-read {
+            return "";
+        }
+        if !Protection.accesses-read {
+            return @tr("La liste n'a pas pu être lue. Le détail est dans le journal.");
+        }
+        if Protection.from-network.length == 0 {
+            return @tr("Aucun programme joignable");
+        }
+        Protection.filtered ? @tr("Le pare-feu en bloque peut-être une partie.") : ""
+    }
+
+    pure public function name(line: AccessLine) -> string {
+        line.kind == AccessKind.docker ? "Docker" : line.kind == AccessKind.unknown ? @tr("Programme inconnu") : line.name
+    }
+
+    pure public function detail(line: AccessLine) -> string {
+        line.unfiltered ? @tr("ufw ne bloque pas cet accès") : line.detail
+    }
+
+    pure public function ports(line: AccessLine) -> string {
+        line.port-count == 1 ? @tr("port {}", line.ports) : @tr("ports {}", line.ports)
+    }
+
+    pure public function reach(from-network: bool) -> string {
+        from-network ? @tr("joignable depuis le réseau") : @tr("réservé à cet ordinateur")
+    }
+
+    pure public function state(state: CardState) -> string {
+        if state == CardState.good {
+            return @tr("Bon");
+        }
+        if state == CardState.look {
+            return @tr("À regarder");
+        }
+        state == CardState.unknown ? @tr("Inconnu") : ""
+    }
+
+    pure public function icon(state: CardState) -> image {
+        if state == CardState.good {
+            return @image-url("../assets/icons/circle-check.svg");
+        }
+        if state == CardState.look {
+            return @image-url("../assets/icons/eye.svg");
+        }
+        if state == CardState.unknown {
+            return @image-url("../assets/icons/circle-help.svg");
+        }
+        @image-url("../assets/icons/circle-dot.svg")
+    }
+
+    pure public function joined(before: string, after: string) -> string {
+        before == "" ? after : after == "" ? before : before + ", " + after
+    }
+
+    // The older of the cards' two readings.
+    pure public function when() -> string {
+        if !Protection.has-read || !Updates.has-read {
+            return "";
+        }
+        Updates.minutes >= Protection.minutes ? UpdatesWords.when() : UpdatesWords.ago(Protection.minutes, Protection.read-at)
+    }
+}
+
+// A card: what it is about, its state, then what it says.
+component TopicCard inherits Card {
+    in property <image> icon;
+    in property <string> title;
+    in property <CardState> state;
+    // All it says beside its title and its state, as it is read.
+    in property <string> spoken;
+    // What the wheel turns for.
+    in property <string> awaited: @tr("Lecture en cours");
+    accessible-role: groupbox;
+    accessible-label: ProtectionWords.joined(ProtectionWords.joined(root.title, ProtectionWords.state(root.state).to-lowercase()), root.spoken);
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding-top: Theme.protection-card-padding;
+            padding-left: Theme.spacing-l;
+            padding-right: Theme.spacing-l;
+            spacing: Theme.spacing-m;
+            height: Theme.protection-card-padding + Theme.badge-height;
+            Icon {
+                source: root.icon;
+                colorize: Theme.text-2;
+                width: Theme.icon;
+                height: Theme.icon;
+                cross-axis-self-alignment: center;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.title;
+                accessible-role: none;
+                color: Theme.text;
+                font-size: Theme.font-label;
+                font-weight: Theme.weight-semibold;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if root.state == CardState.good || root.state == CardState.look || root.state == CardState.unknown: Badge {
+                text: ProtectionWords.state(root.state);
+                icon: ProtectionWords.icon(root.state);
+                tone: root.state == CardState.good ? Theme.success : root.state == CardState.look ? Theme.warning : Theme.text-2;
+                tone-soft: root.state == CardState.good ? Theme.success-soft : root.state == CardState.look ? Theme.warning-soft : Theme.surface;
+                border-width: root.state == CardState.unknown ? Theme.border-width : 0;
+                border-color: Theme.border-strong;
+                horizontal-stretch: 0;
+            }
+            if root.state == CardState.fact: Rectangle {
+                width: Theme.badge-height;
+                height: Theme.badge-height;
+                border-radius: Theme.radius-pill;
+                border-width: Theme.border-width;
+                border-color: Theme.border;
+                background: Theme.surface-2;
+                Icon {
+                    source: ProtectionWords.icon(root.state);
+                    colorize: Theme.text-2;
+                    width: Theme.icon-badge;
+                    height: Theme.icon-badge;
+                }
+            }
+            if root.state == CardState.waiting: Rectangle {
+                width: Theme.badge-height;
+                height: Theme.badge-height;
+                accessible-role: AccessibleRole.text;
+                accessible-label: root.awaited;
+                LoadingWheel {
+                    turning: true;
+                    width: Theme.icon-small;
+                    height: Theme.icon-small;
+                }
+            }
+        }
+        @children
+    }
+}
+
+// What a card says under its title.
+component CardBody inherits HorizontalLayout {
+    padding-top: Theme.protection-under-title;
+    padding-left: Theme.protection-indent;
+    padding-right: Theme.spacing-l;
+    padding-bottom: Theme.protection-card-padding;
+    spacing: Theme.spacing-l;
+}
+
+component Fact inherits SilentText {
+    // Its line is kept while it is read.
+    min-height: Theme.protection-line-height;
+    color: Theme.text;
+    font-size: Theme.font-label;
+    wrap: word-wrap;
+}
+
+component Aside inherits SilentText {
+    color: Theme.text-2;
+    font-size: Theme.font-small;
+    wrap: word-wrap;
+}
+
+component UpdatesCard inherits TopicCard {
+    callback open-updates;
+    // The keyboard came to what lies there in the window.
+    callback reached(top: length, height: length);
+    property <UpdatesVerdict> verdict: ProtectionWords.updates();
+    property <string> fact: ProtectionWords.updates-fact(root.verdict);
+    property <string> reboot: ProtectionWords.reboot-too(root.verdict);
+    property <string> automatic: ProtectionWords.automatic();
+    title: @tr("Mises à jour");
+    icon: @image-url("../assets/icons/package.svg");
+    state: ProtectionWords.updates-state(root.verdict);
+    spoken: ProtectionWords.joined(ProtectionWords.joined(root.fact, root.reboot), root.automatic);
+    awaited: root.verdict == UpdatesVerdict.installing ? @tr("Installation en cours") : @tr("Lecture en cours");
+    CardBody {
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.spacing-xxs;
+            Fact {
+                text: root.fact;
+            }
+            if root.reboot != "": Fact {
+                text: root.reboot;
+            }
+            if root.automatic != "": Aside {
+                text: root.automatic;
+            }
+        }
+        if ProtectionWords.leads-to-updates(root.verdict): ActionButton {
+            text: @tr("Mises à jour");
+            spoken: @tr("Ouvrir les mises à jour");
+            compact: true;
+            horizontal-stretch: 0;
+            cross-axis-self-alignment: center;
+            clicked => {
+                root.open-updates();
+            }
+            changed focused => {
+                if self.focused {
+                    root.reached(self.absolute-position.y, self.height);
+                }
+            }
+        }
+    }
+}
+
+component FirewallCard inherits TopicCard {
+    callback reached(top: length, height: length);
+    property <string> fact: Protection.has-read ? ProtectionWords.firewall-fact(Protection.firewall) : "";
+    property <string> warning: Protection.has-read ? ProtectionWords.firewall-warning(Protection.firewall) : "";
+    property <string> own-port: ProtectionWords.own-ssh-port();
+    title: @tr("Pare-feu");
+    icon: @image-url("../assets/icons/brick-wall.svg");
+    state: Protection.has-read ? ProtectionWords.firewall-state(Protection.firewall) : CardState.waiting;
+    spoken: ProtectionWords.joined(ProtectionWords.joined(root.fact, root.warning), root.own-port);
+    CardBody {
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.spacing-xxs;
+            Fact {
+                text: root.fact;
+            }
+            if root.warning != "": Aside {
+                text: root.warning;
+            }
+            if root.own-port != "": VerticalLayout {
+                padding-top: Theme.protection-under-title;
+                Fact {
+                    text: root.own-port;
+                }
+            }
+            if Protection.commands.length > 0: VerticalLayout {
+                padding-top: Theme.protection-under-title;
+                spacing: Theme.protection-under-title;
+                for command[index] in Protection.commands: CommandToCopy {
+                    alignment: start;
+                    command: command;
+                    subject: command;
+                    copied => {
+                        Protection.command-copied(index);
+                    }
+                    reached => {
+                        root.reached(self.absolute-position.y, self.height);
+                    }
+                }
+            }
+        }
+    }
+}
+
+component AccessRow inherits Rectangle {
+    in property <AccessLine> line;
+    in property <bool> from-network;
+    property <string> detail: ProtectionWords.detail(line);
+    property <bool> cut: name.width < name.preferred-width || ports.width < ports.preferred-width;
+    height: Theme.protection-row-height;
+    accessible-role: list-item;
+    accessible-label: ProtectionWords.joined(ProtectionWords.joined(name.text, ports.text),
+        ProtectionWords.joined(ProtectionWords.reach(root.from-network), root.detail));
+    hover := TouchArea { }
+    Rectangle {
+        x: Theme.protection-indent;
+        y: 0;
+        width: parent.width - self.x;
+        height: Theme.border-width;
+        background: Theme.border;
+    }
+    HorizontalLayout {
+        padding-left: Theme.protection-indent;
+        padding-right: Theme.spacing-l;
+        spacing: Theme.spacing-s;
+        name := Text {
+            text: ProtectionWords.name(line);
+            accessible-role: none;
+            min-width: min(self.preferred-width, Theme.startup-name-min-width);
+            color: Theme.text;
+            font-size: Theme.font-label;
+            font-weight: Theme.weight-medium;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.detail != "": Text {
+            text: root.detail;
+            accessible-role: none;
+            color: Theme.text-2;
+            font-size: Theme.font-small;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        ports := Text {
+            text: ProtectionWords.ports(line);
+            accessible-role: none;
+            // A program may listen to dozens.
+            min-width: min(self.preferred-width, Theme.protection-ports-width);
+            max-width: self.min-width;
+            color: Theme.text;
+            font-size: Theme.font-small;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+    if root.cut && hover.has-hover: Tooltip {
+        text: @markdown("**\{name.text}**\n\n\{ports.text}");
+    }
+}
+
+// Opens and closes the programs kept to this computer.
+component LocalFold inherits Rectangle {
+    callback reached(top: length, height: length);
+    property <string> label: @tr("Réservés à cet ordinateur : {}", Protection.local.length);
+    function turn() {
+        Protection.local-open = !Protection.local-open;
+    }
+    height: Theme.protection-row-height;
+    border-bottom-left-radius: Protection.local-open ? 0 : Theme.radius-large;
+    border-bottom-right-radius: self.border-bottom-left-radius;
+    background: touch.has-hover ? Theme.surface-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-expandable: true;
+    accessible-expanded: Protection.local-open;
+    accessible-action-default => {
+        root.turn();
+    }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == Key.Return || event.text == Key.Space {
+                // A key held would open and close it over and over.
+                if !event.repeat {
+                    root.turn();
+                }
+                return accept;
+            }
+            reject
+        }
+        changed has-focus => {
+            if self.has-focus {
+                root.reached(root.absolute-position.y, root.height);
+            }
+        }
+    }
+    touch := TouchArea {
+        clicked => {
+            root.turn();
+        }
+    }
+    Rectangle {
+        y: 0;
+        height: Theme.border-width;
+        background: Theme.border;
+    }
+    FocusRing {
+        shown: keys.has-focus;
+        border-radius: Theme.radius-small;
+    }
+    HorizontalLayout {
+        padding-left: Theme.spacing-l;
+        padding-right: Theme.spacing-l;
+        spacing: Theme.spacing-m;
+        Rectangle {
+            width: Theme.icon;
+            Icon {
+                source: Protection.local-open ? @image-url("../assets/icons/chevron-down.svg") : @image-url("../assets/icons/chevron-right.svg");
+                colorize: Theme.text-2;
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.label;
+            accessible-role: none;
+            color: Theme.text;
+            font-size: Theme.font-label;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component AccessCard inherits TopicCard {
+    callback reached(top: length, height: length);
+    property <string> fact: ProtectionWords.accesses-fact();
+    title: @tr("Accès depuis le réseau");
+    icon: @image-url("../assets/icons/network.svg");
+    state: !Protection.has-read ? CardState.waiting : Protection.accesses-read ? CardState.none : CardState.unknown;
+    spoken: root.fact;
+    if root.fact != "" || !Protection.has-read: CardBody {
+        Fact {
+            horizontal-stretch: 1;
+            text: root.fact;
+        }
+    }
+    if Protection.from-network.length > 0: VerticalLayout {
+        padding-top: Theme.protection-under-title;
+        padding-bottom: Theme.protection-under-title;
+        padding-left: Theme.protection-indent;
+        padding-right: Theme.spacing-l;
+        Text {
+            text: @tr("Joignables depuis le réseau");
+            // Each of its lines says it.
+            accessible-role: none;
+            color: Theme.text-2;
+            font-size: Theme.font-caption;
+            font-weight: Theme.weight-medium;
+        }
+    }
+    for line in Protection.from-network: AccessRow {
+        line: line;
+        from-network: true;
+    }
+    if Protection.local.length > 0: LocalFold {
+        reached(top, height) => {
+            root.reached(top, height);
+        }
+    }
+    for line in Protection.local-open ? Protection.local : []: AccessRow {
+        line: line;
+    }
+}
+
+export component ProtectionPage inherits Rectangle {
+    callback open-updates;
+    property <length> cards-width: min(Theme.protection-width, root.width - 2 * Screen.page-margin);
+
+    VerticalLayout {
+        padding-top: Screen.page-margin;
+        spacing: Screen.narrow ? Theme.spacing-l : Theme.spacing-xl;
+        HorizontalLayout {
+            padding-left: Screen.page-margin;
+            padding-right: Screen.page-margin;
+            HorizontalLayout {
+                max-width: Theme.protection-width;
+                spacing: Theme.spacing-m;
+                Title {
+                    text: @tr("Protection");
+                    horizontal-stretch: 0;
+                }
+                Detail {
+                    horizontal-stretch: 1;
+                    text: ProtectionWords.when();
+                    vertical-alignment: center;
+                }
+                ActionButton {
+                    text: @tr("Vérifier à nouveau");
+                    icon: @image-url("../assets/icons/refresh-cw.svg");
+                    busy: Protection.reading || Updates.step == UpdatesStep.searching;
+                    horizontal-stretch: 0;
+                    clicked => {
+                        Protection.check-again();
+                    }
+                }
+            }
+        }
+        list := ScrolledList {
+            function bring(top: length, height: length) {
+                self.bring-into-view(top - cards.absolute-position.y, height);
+            }
+            vertical-stretch: 1;
+            label: @tr("Protection");
+            content-height: cards.preferred-height;
+            cards := VerticalLayout {
+                x: 0;
+                y: 0;
+                width: root.cards-width + 2 * Screen.page-margin;
+                padding-left: Screen.page-margin;
+                padding-right: Screen.page-margin;
+                padding-bottom: Screen.page-margin;
+                spacing: Theme.spacing-m;
+                alignment: start;
+                UpdatesCard {
+                    open-updates => {
+                        root.open-updates();
+                    }
+                    reached(top, height) => {
+                        list.bring(top, height);
+                    }
+                }
+                FirewallCard {
+                    reached(top, height) => {
+                        list.bring(top, height);
+                    }
+                }
+                AccessCard {
+                    reached(top, height) => {
+                        list.bring(top, height);
+                    }
+                }
+            }
+        }
+    }
+}

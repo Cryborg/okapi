@@ -5,7 +5,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme, Screen } from "theme.slint";
 import { Words } from "cleaner-model.slint";
 import { DashboardWords } from "dashboard-widgets.slint";
-import { DayKind } from "dashboard-model.slint";
+import { DayKind, Moment } from "dashboard-model.slint";
 import { ActionButton, Badge, Banner, ButtonKind, Card, Detail, FocusRing, Icon, Line, ModalFrame, ProgressBar, ReadIconNote, SilentDetail, StateIcon, TitleLine } from "widgets.slint";
 import { Updates, UpdatesStep, SourceState, SourceFailure, RebootState, UpdateKind, SystemLine, SnapLine, InstallStep, InstallTarget, InstallPhase, InstallEnd, InstallWhy } from "updates-model.slint";
 
@@ -38,10 +38,15 @@ export global UpdatesWords {
 
     // When the list was read: « il y a 2 min ».
     pure public function when() -> string {
-        if Updates.minutes < 1 {
+        ago(Updates.minutes, Updates.read-at)
+    }
+
+    // The instant `at`, `minutes` ago.
+    pure public function ago(minutes: int, at: Moment) -> string {
+        if minutes < 1 {
             return @tr("à l'instant");
         }
-        Updates.minutes < 60 ? @tr("il y a {} min", Updates.minutes) : DashboardWords.moment(Updates.read-at)
+        minutes < 60 ? @tr("il y a {} min", minutes) : DashboardWords.moment(at)
     }
 
     // What the screen sums up at its top: never a count that passes for all

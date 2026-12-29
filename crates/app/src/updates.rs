@@ -122,7 +122,7 @@ struct State {
     /// When the lists were downloaded, by apt's stamps or by Okapi itself
     /// (a download of its own that left no stamp is remembered).
     listed_at: Option<Timestamp>,
-    /// The page is shown: the moments are said again as the clock goes.
+    /// A page that says them is shown: the moments are said again as the clock goes.
     on_page: bool,
     system: Vec<SystemUpdate>,
     /// How the last reading of the system went: read, what an installation
@@ -231,10 +231,16 @@ impl UpdatesScreen {
         }
     }
 
-    /// Follows the page shown: on it, a search when none was made or the
-    /// last is old.
+    /// Searches again without waiting for the last to be old, the lists not
+    /// downloaded; refused as any search while one or an installation runs.
+    pub fn check_again(&self) {
+        self.search(false);
+    }
+
+    /// Follows the page shown: on it, or on the protection's, which shows
+    /// the same state, a search when none was made or the last is old.
     pub fn page_shown(&self, page: ui::Page) {
-        let on_page = page == ui::Page::Updates;
+        let on_page = matches!(page, ui::Page::Updates | ui::Page::Protection);
         self.0.borrow_mut().on_page = on_page;
         if !on_page {
             self.0.borrow().minutes_timer.stop();
@@ -245,7 +251,7 @@ impl UpdatesScreen {
 
     /// A search when none was made or the last is old, unless one runs or
     /// an installation does (which reads the list again itself); else the
-    /// moments said again. For this page, and for the Home page's widget.
+    /// moments said again. For its pages, and for the Home page's widget.
     pub fn read_if_due(&self) {
         let due = {
             let state = self.0.borrow();
@@ -256,11 +262,12 @@ impl UpdatesScreen {
                 })
         };
         tracing::debug!(due, last_read = ?self.0.borrow().read_at, "updates looked at");
+        // Even when due: the last one stays shown until the search answers.
+        self.show_moments();
         if due {
             self.search(false);
         } else {
-            self.show_moments();
-            // The minutes since are said on this page alone.
+            // The minutes since are said on its pages alone.
             if self.0.borrow().on_page {
                 self.watch_minutes();
             }

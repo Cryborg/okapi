@@ -353,12 +353,11 @@ fn cleaned_after(
     change(&fixture, &bin);
     let receipt = clean(&run, &report, &ids(&report));
     check(&fixture, &bin);
-    let results = receipt
-        .outcomes()
-        .iter()
-        .map(crate::CleanOutcome::result)
-        .collect();
-    (results, receipt.is_complete())
+    // By name: the scan offers them in the order the disk lists them.
+    let mut outcomes: Vec<_> = receipt.outcomes().iter().collect();
+    outcomes.sort_by_key(|outcome| outcome.path());
+    let results = outcomes.into_iter().map(crate::CleanOutcome::result);
+    (results.collect(), receipt.is_complete())
 }
 
 #[test]

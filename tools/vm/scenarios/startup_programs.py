@@ -80,6 +80,7 @@ def run(bench: Bench) -> None:
     bench.check(MOVED in startup.read(bench, COPY), "DEM-004: turned off again, the copy follows the system's file")
 
     startup.open_components(bench)
+    startup.reveal(bench, COMPONENT_TITLE)
     bench.ui.click(pattern=startup.pattern(COMPONENT_TITLE), role=startup.SWITCH)
     bench.ui.wait(f"Couper {COMPONENT_TITLE} ?")
     bench.screenshot("confirmation")
@@ -90,6 +91,7 @@ def run(bench: Bench) -> None:
     bench.ui.click(startup.TURN_OFF, role="button")
     startup.wait_turned(bench, COMPONENT_TITLE, on=False)
 
+    startup.reveal(bench, LINKED_TITLE)
     linked = bench.ui.node(LINKED_WORDS, role=startup.SWITCH)
     bench.check(not startup.can_turn(bench, LINKED_TITLE), "DEM-006: the switch of a link is greyed")
     before = startup.read(bench, target)

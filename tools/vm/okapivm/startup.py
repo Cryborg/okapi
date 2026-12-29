@@ -19,6 +19,7 @@ ENABLED = "enabled"
 COMPONENTS = "^Composants du système, "
 TURN_OFF = "Couper"
 COPY = "Copier"
+SERVICES = "Lancés avec l'ordinateur"
 # A service's line, its state last.
 SERVICE = ", (activé|coupé)$"
 SYSTEM_FOLDER = "/etc/xdg/autostart"
@@ -107,6 +108,12 @@ def wait_turned(bench: Bench, title: str, *, on: bool) -> None:
 
 def open_components(bench: Bench) -> None:
     bench.ui.click(pattern=COMPONENTS, role="button")
+
+
+def reveal(bench: Bench, title: str) -> dict:
+    """The switch of `title`, the page scrolled until it shows: the services
+    of the machine push the components below the window."""
+    return bench.ui.reveal(pattern=pattern(title), role=SWITCH, within=SERVICES)
 
 
 def read(bench: Bench, path: str, account: str | None = None) -> str:

@@ -2,7 +2,7 @@
 //! node keeps the total of its whole subtree, kept up to date as directories
 //! are read, so that a view of a directory costs only its children.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io;
 
 use okapi_platform::FileIdentity;
@@ -251,17 +251,53 @@ impl Tree {
         })
     }
 
+    /// The subdirectories of `id`.
+    fn children(&self, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+        self.node(id)
+            .into_iter()
+            .flat_map(|node| node.first_child..node.first_child.saturating_add(node.children))
+            .map(NodeId)
+    }
+
     /// The directory `id` and its subdirectories.
     pub(crate) fn view(&self, id: NodeId) -> Option<View> {
-        let node = self.node(id)?;
-        let first = node.first_child;
-        let children = (first..first.saturating_add(node.children))
-            .filter_map(|index| self.entry(NodeId(index)))
-            .collect();
         Some(View {
             directory: self.entry(id)?,
-            children,
+            children: self
+                .children(id)
+                .filter_map(|child| self.entry(child))
+                .collect(),
         })
+    }
+
+    /// The directories read, from the root (excluded), on the way `names`
+    /// tells: up to the last of them, or to the one above the first that is
+    /// not there or could not be read. `None` while one is still to be read.
+    pub(crate) fn follow<'names>(
+        &self,
+        names: impl IntoIterator<Item = &'names OsStr>,
+    ) -> Option<Vec<NodeId>> {
+        let mut followed = Vec::new();
+        let mut current = NodeId::ROOT;
+        for name in names {
+            if self.node(current)?.state == NodeState::Pending {
+                return None;
+            }
+            let next = self.children(current).find_map(|id| {
+                self.node(id)
+                    .filter(|node| node.name == name)
+                    .map(|node| (id, node.state))
+            });
+            match next {
+                Some((id, NodeState::Read)) => {
+                    followed.push(id);
+                    current = id;
+                }
+                Some((_, NodeState::Pending)) => return None,
+                Some(_) | None => break,
+            }
+        }
+        Some(followed)
     }
 
     /// The names and identities from the root (excluded) down to `id`, when
@@ -290,12 +326,8 @@ impl Tree {
 
     /// The names of the subdirectories of `id`.
     pub(crate) fn child_names(&self, id: NodeId) -> Vec<OsString> {
-        let Some(node) = self.node(id) else {
-            return Vec::new();
-        };
-        let first = node.first_child;
-        (first..first.saturating_add(node.children))
-            .filter_map(|index| self.node(NodeId(index)))
+        self.children(id)
+            .filter_map(|child| self.node(child))
             .map(|child| child.name.clone())
             .collect()
     }
@@ -480,5 +512,38 @@ mod tests {
         assert_eq!(lineage[1].1, FileIdentity::new(1, u64::from(b'b')));
         assert_eq!(tree.read_lineage(NodeId::ROOT), Some(Vec::new()));
         assert_eq!(tree.child_names(a), ["b"]);
+    }
+
+    #[test]
+    fn a_way_is_followed_once_read_up_to_the_last_folder_still_there() {
+        let mut tree = tree();
+        let follow = |tree: &Tree, names: &[&str]| tree.follow(names.iter().map(OsStr::new));
+        assert_eq!(follow(&tree, &[]), Some(Vec::new()));
+        assert_eq!(follow(&tree, &["a"]), None, "the root not read yet");
+        let [a, denied] = tree
+            .record(
+                NodeId::ROOT,
+                size(0, 0),
+                false,
+                vec![directory("a"), directory("denied")],
+            )
+            .try_into()
+            .unwrap();
+        assert_eq!(follow(&tree, &["a", "b"]), None, "a not read yet");
+        assert_eq!(follow(&tree, &["gone", "b"]), Some(Vec::new()));
+        let [b] = tree
+            .record(a, size(0, 0), false, vec![directory("b")])
+            .try_into()
+            .unwrap();
+        assert_eq!(follow(&tree, &["a", "b"]), None, "b not read yet");
+        assert_eq!(follow(&tree, &["a", "gone"]), Some(vec![a]));
+        tree.record(b, size(0, 0), false, Vec::new());
+        assert_eq!(follow(&tree, &["a", "b"]), Some(vec![a, b]));
+        assert_eq!(follow(&tree, &["a", "b", "gone"]), Some(vec![a, b]));
+        tree.fail(
+            denied,
+            NodeState::Unreadable(io::ErrorKind::PermissionDenied),
+        );
+        assert_eq!(follow(&tree, &["denied", "b"]), Some(Vec::new()));
     }
 }

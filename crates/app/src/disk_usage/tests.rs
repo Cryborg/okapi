@@ -336,12 +336,7 @@ fn folders_are_entered_and_left_with_their_files_and_the_trail() {
     analyzed(&window);
     disk(&window).invoke_enter(index_of(&window, "small"));
     read_until(&window, |window| names(window) == ["data"]);
-    let trail: Vec<String> = disk(&window)
-        .get_trail()
-        .iter()
-        .map(|name| name.to_string())
-        .collect();
-    assert_eq!(trail, ["", "small"]);
+    assert_eq!(trail(&window), ["", "small"]);
     disk(&window).invoke_up();
     read_until(&window, |window| names(window).len() == 3);
     let current = usize::try_from(disk(&window).get_current()).unwrap();
@@ -840,6 +835,113 @@ fn analyzed_again_the_home_folder_shows_what_it_holds_now() {
     // The focus the screen gave the list holds nothing.
     assert_eq!(names(&window), ["new", "large", "note", "small"]);
     assert_eq!(disk(&window).get_start_refused(), ui::DiskRefusal::None);
+}
+
+fn trail(window: &ui::AppWindow) -> Vec<String> {
+    disk(window)
+        .get_trail()
+        .iter()
+        .map(|name| name.to_string())
+        .collect()
+}
+
+/// Analyzed, then `large/inner` shown.
+fn inner_shown(window: &ui::AppWindow) {
+    analyzed(window);
+    disk(window).invoke_enter(index_of(window, "large"));
+    read_until(window, |window| names(window) == ["inner"]);
+    disk(window).invoke_enter(0);
+    read_until(window, |window| names(window) == ["data"]);
+}
+
+#[test]
+fn analyzed_again_the_folder_shown_is_reopened_as_it_is_now() {
+    let home = home();
+    let manager = Rc::default();
+    let (window, _sampler) = on_disk(seams(&home, &manager));
+    inner_shown(&window);
+    fs::write(home.path().join("large/inner/new"), noise(4_000_000)).unwrap();
+    disk(&window).invoke_again();
+    // As between two readings: the page told it runs, « Arrêter » shown
+    // takes the focus.
+    slint::platform::update_timers_and_animations();
+    button(&window, "Arrêter");
+    read_until(&window, |window| {
+        step(window) == ui::DiskStep::Result && names(window) == ["new", "data"]
+    });
+    assert_eq!(trail(&window), ["", "large", "inner"]);
+    assert_eq!(disk(&window).get_current(), 0);
+    // « Arrêter » gone, the list has the focus.
+    press(&window, slint::platform::Key::DownArrow);
+    assert_eq!(disk(&window).get_current(), 1);
+    press(&window, slint::platform::Key::Backspace);
+    read_until(&window, |window| names(window) == ["inner"]);
+}
+
+#[test]
+fn analyzed_again_a_folder_gone_gives_way_to_the_nearest_above_it() {
+    let home = home();
+    let manager = Rc::default();
+    let (window, _sampler) = on_disk(seams(&home, &manager));
+    inner_shown(&window);
+    fs::remove_dir_all(home.path().join("large/inner")).unwrap();
+    fs::write(home.path().join("large/left"), noise(10_000)).unwrap();
+    disk(&window).invoke_again();
+    read_until(&window, |window| {
+        step(window) == ui::DiskStep::Result && names(window) == ["left"]
+    });
+    assert_eq!(trail(&window), ["", "large"]);
+}
+
+#[test]
+fn an_analysis_chosen_on_the_start_shows_its_root() {
+    let home = home();
+    let manager = Rc::default();
+    let (window, _sampler) = on_disk(seams(&home, &manager));
+    inner_shown(&window);
+    disk(&window).invoke_again();
+    disk(&window).invoke_change();
+    analyzed(&window);
+    assert_eq!(trail(&window), [""]);
+}
+
+#[test]
+fn the_user_who_moves_first_is_left_where_they_are() {
+    let home = home();
+    let manager = Rc::default();
+    let (window, _sampler) = on_disk(seams(&home, &manager));
+    inner_shown(&window);
+    disk(&window).invoke_again();
+    disk(&window).invoke_list_focus(true);
+    read_until(&window, |window| {
+        step(window) == ui::DiskStep::Result && names(window).contains(&"note".to_owned())
+    });
+    assert_eq!(trail(&window), [""]);
+}
+
+#[test]
+fn a_folder_not_reopened_yet_stays_wanted_until_a_line_is_chosen() {
+    let home = home();
+    let manager = Rc::default();
+    let (window, screen) = screen_alone(seams(&home, &manager).disk);
+    let analyzed_at = |expected: &[&str]| {
+        read_until(&window, |window| {
+            step(window) == ui::DiskStep::Result && !names(window).is_empty()
+        });
+        assert_eq!(trail(&window), expected);
+    };
+    disk(&window).invoke_analyze_home();
+    analyzed_at(&[""]);
+    // As an analysis stopped before it read the folder leaves it.
+    let wanted = Some(root(&home).join("large"));
+    screen.0.borrow_mut().reopening.clone_from(&wanted);
+    disk(&window).invoke_again();
+    analyzed_at(&["", "large"]);
+    disk(&window).invoke_up();
+    screen.0.borrow_mut().reopening = wanted;
+    disk(&window).invoke_choose(index_of(&window, "large"));
+    disk(&window).invoke_again();
+    analyzed_at(&[""]);
 }
 
 #[test]

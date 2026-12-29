@@ -177,6 +177,9 @@ struct State {
     ended_at: Option<Timestamp>,
     settle_readings: u32,
     navigation: Navigation,
+    /// The folder shown before the same analysis was asked again, to show
+    /// once read, unless the user moves first.
+    reopening: Option<PathBuf>,
     trail: Trail,
     order: Order,
     /// The view last shown, to redo nothing when it did not change.
@@ -258,6 +261,7 @@ impl DiskUsageScreen {
             ended_at: None,
             settle_readings: 0,
             navigation: Navigation::default(),
+            reopening: None,
             trail: Trail::default(),
             order: Order::default(),
             last_view: None,
@@ -345,7 +349,13 @@ impl DiskUsageScreen {
     }
 
     fn list_focus(&self, focused: bool) {
-        self.0.borrow_mut().list_focused = focused;
+        {
+            let mut state = self.0.borrow_mut();
+            state.list_focused = focused;
+            if focused {
+                state.reopening = None;
+            }
+        }
         self.released();
     }
 
@@ -597,6 +607,7 @@ impl DiskUsageScreen {
             state.opening = Some(receiver);
             state.phase = Phase::Opening;
             state.navigation = Navigation::default();
+            state.reopening = None;
             state.order.reset();
             state.last_view = None;
             state.chosen = None;
@@ -703,10 +714,13 @@ impl DiskUsageScreen {
         let Some(scan) = scan else {
             return;
         };
-        let phase = self.0.borrow().phase;
-        if phase == Phase::Running
-            && let Some(outcome) = scan.wait(Duration::ZERO)
-        {
+        let running = self.0.borrow().phase == Phase::Running;
+        let outcome = running.then(|| scan.wait(Duration::ZERO)).flatten();
+        if running {
+            // Once its end is known: whole, it leaves no folder to wait for.
+            self.reopen(&scan);
+        }
+        if let Some(outcome) = outcome {
             let now = (self.0.borrow().seams.now)();
             {
                 let mut state = self.0.borrow_mut();
@@ -828,8 +842,22 @@ impl DiskUsageScreen {
         self.watch();
     }
 
-    /// The same again; a volume as it is now, its space read again.
+    /// The same again, the folder shown reopened; a volume as it is now,
+    /// its space read again.
     fn again(&self) {
+        let shown = {
+            let state = self.0.borrow();
+            // Stopped before it was reopened: still the one wanted.
+            state.reopening.clone().or_else(|| {
+                let scan = state.scan.as_ref()?;
+                scan.path(state.navigation.current())
+            })
+        };
+        self.start_again();
+        self.0.borrow_mut().reopening = shown;
+    }
+
+    fn start_again(&self) {
         let target = self.0.borrow().target.clone();
         let Some(target) = target else {
             return;
@@ -1324,6 +1352,7 @@ impl DiskUsageScreen {
         match self.shown_at(index) {
             Some(Shown::Others) => {
                 let mut state = self.0.borrow_mut();
+                state.reopening = None;
                 state.expanded = !state.expanded;
                 drop(state);
                 self.show_folder(true);
@@ -1349,7 +1378,33 @@ impl DiskUsageScreen {
         self.after_move(focus);
     }
 
+    /// Shows the folder shown before the same analysis was asked again, or
+    /// the nearest above it still there, in one move, once read.
+    fn reopen(&self, scan: &UsageScan) {
+        let Some(path) = self.0.borrow().reopening.clone() else {
+            return;
+        };
+        let Some(folders) = scan.follow(&path) else {
+            return;
+        };
+        {
+            let mut state = self.0.borrow_mut();
+            state.reopening = None;
+            let Some(reached) = folders.last() else {
+                return;
+            };
+            let reached = scan.path(*reached).unwrap_or_default();
+            tracing::info!(wanted = %path.display(), reached = %reached.display(), "folder shown before reopened");
+            for folder in folders {
+                state.navigation.descend(folder);
+            }
+            Self::forget_folder(&mut state);
+        }
+        self.after_move(Some(0));
+    }
+
     fn forget_folder(state: &mut State) {
+        state.reopening = None;
         state.order.reset();
         state.last_view = None;
         state.chosen = None;
@@ -1417,7 +1472,11 @@ impl DiskUsageScreen {
             }
             None => return,
         };
-        self.0.borrow_mut().chosen = Some(chosen);
+        {
+            let mut state = self.0.borrow_mut();
+            state.reopening = None;
+            state.chosen = Some(chosen);
+        }
         self.forget_open_call();
         let scan = self.0.borrow().scan.clone();
         if let Some(scan) = scan {

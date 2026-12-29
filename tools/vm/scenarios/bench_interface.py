@@ -1,8 +1,9 @@
 """Bench: what the scenarios share to drive the interface, each tried once.
 
-A node's states and place, a click at its pixels, text typed in a field,
-GNOME's password dialog cancelled, a key that closes the window and the exit
-code it leaves, the interface started in English, then one that cannot start.
+The interface on the accessibility bus whatever GNOME makes of its settings, a
+node's states and place, a click at its pixels, text typed in a field, GNOME's
+password dialog cancelled, a key that closes the window and the exit code it
+leaves, the interface started in English, then one that cannot start.
 """
 
 from __future__ import annotations
@@ -17,6 +18,15 @@ SEARCHED = "Mpv 2.0, ok?"
 FIELD = "entry"
 ENGLISH = {"LANG": "en_US.UTF-8", "LANGUAGE": "en"}
 NO_DISPLAY = {"WAYLAND_DISPLAY": "okapi-vm-none", "DISPLAY": ":99"}
+SCREEN_KEYBOARD = "org.gnome.desktop.a11y.applications screen-keyboard-enabled"
+
+
+def shown_once_settings_changed(bench: Bench) -> None:
+    # With the last accessibility setting off, gnome-settings-daemon turns
+    # `toolkit-accessibility` off too, unless the base image locks it.
+    for enabled in ("true", "false"):
+        bench.user(f"gsettings set {SCREEN_KEYBOARD} {enabled}")
+    bench.launch_app()
 
 
 def click_at_pixels(bench: Bench) -> None:
@@ -70,7 +80,7 @@ def failed_start(bench: Bench) -> None:
 
 
 def run(bench: Bench) -> None:
-    bench.launch_app()
+    shown_once_settings_changed(bench)
     click_at_pixels(bench)
     typing(bench)
     cancelled_password(bench)

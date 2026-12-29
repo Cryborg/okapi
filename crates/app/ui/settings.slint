@@ -647,6 +647,14 @@ component General inherits Card {
     }
 }
 
+// Why the last change was not written, wherever it is made.
+export component SaveRefusalBanner inherits Banner {
+    warning: true;
+    text: Preferences.save-refused == SaveRefusal.changed-elsewhere
+        ? @tr("Vos réglages ont été modifiés hors de cet écran : vos derniers changements n'ont pas été enregistrés, pour ne pas effacer ceux faits ailleurs. Refaites-les si besoin.")
+        : @tr("Ce réglage n'a pas pu être enregistré (le détail est dans le journal).");
+}
+
 export component SettingsPage inherits VerticalLayout {
     property <bool> enabled: Preferences.state == SettingsState.editable;
 
@@ -700,12 +708,7 @@ export component SettingsPage inherits VerticalLayout {
                     }
                 }
             }
-            if Preferences.save-refused != SaveRefusal.none: Banner {
-                warning: true;
-                text: Preferences.save-refused == SaveRefusal.changed-elsewhere
-                    ? @tr("Vos réglages ont été modifiés hors de cet écran : vos derniers changements n'ont pas été enregistrés, pour ne pas effacer ceux faits ailleurs. Refaites-les si besoin.")
-                    : @tr("Ce réglage n'a pas pu être enregistré (le détail est dans le journal).");
-            }
+            if Preferences.save-refused != SaveRefusal.none: SaveRefusalBanner { }
 
             // One under the other when the window has no room for both.
             FlexboxLayout {

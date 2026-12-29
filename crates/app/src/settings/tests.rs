@@ -31,6 +31,7 @@ pub fn nowhere() -> SettingsSeams {
         desktop_theme: Rc::new(|done| done(None)),
         examine: Arc::new(examine),
         examine_folder: Arc::new(examine_folder),
+        examine_reference: Arc::new(examine_reference),
     }
 }
 
@@ -63,6 +64,20 @@ fn dying(_: &Settings, _: &Settings, _: &Path) -> Written {
 }
 
 /// What the desktop asked for its theme answers, once told to.
+/// The settings below the home folder `home`, read and written for real,
+/// the folder chooser answering through `choose`.
+pub fn below(home: &Path, choose: ChooseFolder) -> SettingsSeams {
+    let directory = home.join(".config/okapi");
+    fs::create_dir_all(&directory).unwrap();
+    SettingsSeams {
+        directory: Some(directory),
+        home: Some(home.to_path_buf()),
+        save: stored,
+        choose_folder: choose,
+        ..nowhere()
+    }
+}
+
 type Answer = Box<dyn FnOnce(Option<Theme>)>;
 
 /// A home folder with Okapi's settings directory in it, and what the
@@ -151,6 +166,7 @@ impl Sandbox {
             }),
             examine: Arc::new(examine),
             examine_folder: Arc::new(examine_folder),
+            examine_reference: Arc::new(examine_reference),
         }
     }
 

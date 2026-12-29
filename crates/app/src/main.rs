@@ -170,10 +170,12 @@ fn window(
     let settled_read = Rc::clone(&seams.read);
     let exclusions: user_files::ReadExclusions =
         Rc::new(move || settled_read().map(|inputs| inputs.exclusions));
+    let settled_read = Rc::clone(&seams.read);
     let duplicates = DuplicatesScreen::attach(
         &window,
         seams.duplicates.clone(),
         Rc::clone(&exclusions),
+        Rc::new(move || settled_read().map(|inputs| inputs.reference_folders)),
         language,
     );
     let large_files =

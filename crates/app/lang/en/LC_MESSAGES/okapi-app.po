@@ -1932,11 +1932,11 @@ msgctxt "SettingsPage"
 msgid "Relire"
 msgstr "Read again"
 
-msgctxt "SettingsPage"
+msgctxt "SaveRefusalBanner"
 msgid "Ce réglage n'a pas pu être enregistré (le détail est dans le journal)."
 msgstr "This setting could not be saved (the details are in the log)."
 
-msgctxt "SettingsPage"
+msgctxt "SaveRefusalBanner"
 msgid "Vos réglages ont été modifiés hors de cet écran : vos derniers changements n'ont pas été enregistrés, pour ne pas effacer ceux faits ailleurs. Refaites-les si besoin."
 msgstr "Your settings were changed outside this screen: your last changes were not saved, so as not to erase the ones made elsewhere. Make them again if needed."
 
@@ -5064,3 +5064,67 @@ msgstr "Programs"
 msgctxt "StartupPage"
 msgid "Composants du système"
 msgstr "System components"
+
+msgctxt "Preferences"
+msgid "Choisir un dossier à toujours garder"
+msgstr "Choose a folder to always keep"
+
+msgctxt "DuplicateWords"
+msgid "Dans un dossier à toujours garder"
+msgstr "In a folder to always keep"
+
+msgctxt "ReceiptWords"
+msgid "Dans un dossier à toujours garder"
+msgstr "In a folder to always keep"
+
+msgctxt "RefusalBanner"
+msgid "Vous avez choisi de toujours garder tous ces dossiers. Il n'y a rien à trier."
+msgstr "You chose to always keep all these folders. There is nothing to sort."
+
+msgctxt "ReferenceLine"
+msgid "Introuvable"
+msgstr "Not found"
+
+msgctxt "ReferenceLine"
+msgid "{}, {}"
+msgstr "{}, {}"
+
+msgctxt "ReferenceLine"
+msgid "Retirer {} des dossiers à toujours garder"
+msgstr "Remove {} from the folders to always keep"
+
+msgctxt "ReferenceWords"
+msgid "Okapi ne peut pas vérifier les copies sur ce disque."
+msgstr "Okapi cannot check the copies on this disk."
+
+msgctxt "ReferenceWords"
+msgid "Okapi n'arrive pas à lire ce dossier."
+msgstr "Okapi cannot read this folder."
+
+msgctxt "ReferenceWords"
+msgid "Ce n'est pas un dossier."
+msgstr "This is not a folder."
+
+msgctxt "ReferenceWords"
+msgid "Déjà dans la liste."
+msgstr "Already in the list."
+
+msgctxt "ReferenceWords"
+msgid "Ce chemin a des caractères que les réglages ne savent pas écrire."
+msgstr "This path has characters the settings cannot hold."
+
+msgctxt "ReferenceWords"
+msgid "Le sélecteur de dossiers n'a pas pu s'ouvrir."
+msgstr "The folder chooser could not open."
+
+msgctxt "DuplicateStart"
+msgid "Dossiers à toujours garder"
+msgstr "Folders to always keep"
+
+msgctxt "DuplicateStart"
+msgid "Ajouter un dossier"
+msgstr "Add a folder"
+
+msgctxt "DuplicateResult"
+msgid "{} est introuvable. Si ce dossier a changé de place, ses fichiers ne sont plus protégés."
+msgstr "{} was not found. If this folder has moved, its files are no longer protected."

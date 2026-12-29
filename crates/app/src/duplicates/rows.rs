@@ -34,8 +34,8 @@ pub(crate) struct GroupChoice {
 }
 
 impl GroupChoice {
-    /// `group` as the rule checks it, unfolded.
-    pub(crate) fn ruled(group: &Group, folders: &[Folder], trash_device: Option<u64>) -> Self {
+    /// `group` unfolded, nothing of it checked.
+    pub(crate) fn unruled(group: &Group, folders: &[Folder], trash_device: Option<u64>) -> Self {
         let places = group
             .copies()
             .iter()
@@ -44,11 +44,16 @@ impl GroupChoice {
                 trashable: trashable(trash_device, copy.identity().device()),
             })
             .collect();
-        let mut held = Self {
+        Self {
             places,
-            chosen: Vec::new(),
+            chosen: vec![Chosen::default(); group.copies().len()],
             open: true,
-        };
+        }
+    }
+
+    /// `group` as the rule checks it, unfolded.
+    pub(crate) fn ruled(group: &Group, folders: &[Folder], trash_device: Option<u64>) -> Self {
+        let mut held = Self::unruled(group, folders, trash_device);
         held.chosen = choice::preselected(&held.facts(group), folders);
         held
     }
@@ -64,6 +69,7 @@ impl GroupChoice {
                 frees: copy.frees(),
                 trashable: place.trashable,
                 folder: place.folder,
+                reference: copy.reference(),
             })
             .collect()
     }
@@ -139,10 +145,12 @@ pub(crate) enum Line {
 }
 
 /// How the lines say what they show: the home folder, the names of the
-/// personal folders by rank, the characters a path may take, an instant.
+/// personal folders and of the folders always kept by rank, the characters
+/// a path may take, an instant.
 pub(crate) struct View<'a> {
     pub home: Option<&'a Path>,
     pub names: &'a [String],
+    pub references: &'a [String],
     pub room: usize,
     pub moment: &'a dyn Fn(SystemTime) -> ui::Moment,
 }
@@ -178,7 +186,7 @@ pub(crate) fn lines(
             let reason = facts
                 .get(index)
                 .and_then(|copy| choice::said_reason(copy, chosen));
-            let (why, why_first, why_second) = why_of(reason.as_ref(), view.names);
+            let (why, why_first, why_second) = why_of(reason.as_ref(), view.names, view.references);
             let full = from_home(copy.path(), view.home);
             rows.push(ui::DuplicateRow {
                 is_head: false,
@@ -195,7 +203,8 @@ pub(crate) fn lines(
                 modified: (view.moment)(copy.modified()),
                 checked: chosen.is_checked(),
                 checkable: choice::checkable(&facts, &held.chosen, index),
-                last: choice::is_last(&held.chosen, index),
+                last: copy.reference().is_none() && choice::is_last(&held.chosen, index),
+                reference: copy.reference().is_some(),
                 other_names: !copy.frees(),
                 why,
                 why_first: why_first.into(),
@@ -250,6 +259,7 @@ fn head_row(group: &Group, held: &GroupChoice, gain: u64) -> ui::DuplicateRow {
         checked: false,
         checkable: false,
         last: false,
+        reference: false,
         other_names: false,
         why: ui::KeptWhy::None,
         why_first: SharedString::new(),
@@ -257,12 +267,22 @@ fn head_row(group: &Group, held: &GroupChoice, gain: u64) -> ui::DuplicateRow {
     }
 }
 
-/// What a badge says of `reason`, with the names of the folders it names.
-pub(crate) fn why_of(reason: Option<&Reason>, names: &[String]) -> (ui::KeptWhy, String, String) {
+/// What a badge says of `reason`, with the names of the folders it names,
+/// among `names` or, always kept, `references`.
+pub(crate) fn why_of(
+    reason: Option<&Reason>,
+    names: &[String],
+    references: &[String],
+) -> (ui::KeptWhy, String, String) {
     let name = |rank: usize| names.get(rank).cloned().unwrap_or_default();
     let alone = |why| (why, String::new(), String::new());
     match reason {
         None => alone(ui::KeptWhy::None),
+        Some(Reason::Reference(rank)) => (
+            ui::KeptWhy::InFolder,
+            references.get(*rank).cloned().unwrap_or_default(),
+            String::new(),
+        ),
         Some(Reason::OtherNames) => alone(ui::KeptWhy::OtherNames),
         Some(Reason::Outside(ranks)) => (
             ui::KeptWhy::Outside,
@@ -289,10 +309,8 @@ pub(crate) fn receipt_why(reason: KeepReason) -> ui::ReceiptWhy {
         KeepReason::Refused(_) => ui::ReceiptWhy::Refused,
         KeepReason::Excluded => ui::ReceiptWhy::Excluded,
         KeepReason::UnsupportedSystem => ui::ReceiptWhy::Unsupported,
-        KeepReason::UnknownCopy
-        | KeepReason::LastCopy
-        | KeepReason::Reference
-        | KeepReason::OtherNames => {
+        KeepReason::Reference => ui::ReceiptWhy::Reference,
+        KeepReason::UnknownCopy | KeepReason::LastCopy | KeepReason::OtherNames => {
             tracing::error!(
                 reason = reason.key(),
                 "a copy the screen never asks for was asked for"
@@ -396,7 +414,7 @@ mod tests {
         ];
         let outside = Reason::Outside(vec![1, 2]);
         assert_eq!(
-            why_of(Some(&outside), &names),
+            why_of(Some(&outside), &names, &[]),
             (
                 ui::KeptWhy::Outside,
                 "Téléchargements".to_owned(),
@@ -404,8 +422,13 @@ mod tests {
             )
         );
         assert_eq!(
-            why_of(Some(&Reason::InFolder(0)), &names),
+            why_of(Some(&Reason::InFolder(0)), &names, &[]),
             (ui::KeptWhy::InFolder, "Documents".to_owned(), String::new())
+        );
+        let references = ["Archives".to_owned()];
+        assert_eq!(
+            why_of(Some(&Reason::Reference(0)), &names, &references),
+            (ui::KeptWhy::InFolder, "Archives".to_owned(), String::new())
         );
         for (reason, why) in [
             (Reason::OtherNames, ui::KeptWhy::OtherNames),
@@ -415,9 +438,9 @@ mod tests {
             (Reason::OutsidePersonal, ui::KeptWhy::OutsidePersonal),
             (Reason::OtherDevice, ui::KeptWhy::OtherDevice),
         ] {
-            assert_eq!(why_of(Some(&reason), &names).0, why, "{reason:?}");
+            assert_eq!(why_of(Some(&reason), &names, &[]).0, why, "{reason:?}");
         }
-        assert_eq!(why_of(None, &names).0, ui::KeptWhy::None);
+        assert_eq!(why_of(None, &names, &[]).0, ui::KeptWhy::None);
     }
 
     #[test]
@@ -437,7 +460,7 @@ mod tests {
             (KeepReason::UnsupportedSystem, ui::ReceiptWhy::Unsupported),
             (KeepReason::UnknownCopy, ui::ReceiptWhy::Okapi),
             (KeepReason::LastCopy, ui::ReceiptWhy::Okapi),
-            (KeepReason::Reference, ui::ReceiptWhy::Okapi),
+            (KeepReason::Reference, ui::ReceiptWhy::Reference),
             (KeepReason::OtherNames, ui::ReceiptWhy::Okapi),
         ] {
             assert_eq!(receipt_why(reason), why, "{reason:?}");

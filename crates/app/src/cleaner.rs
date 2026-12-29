@@ -58,6 +58,8 @@ pub struct Inputs {
     pub exclusions: Vec<PathBuf>,
     /// The folders the user chose to have emptied, as written.
     pub custom_folders: Vec<PathBuf>,
+    /// The folders whose files the duplicates always keep, as written.
+    pub reference_folders: Vec<PathBuf>,
     /// Every entry of a cleaning is kept in the history.
     pub deletion_log: bool,
     /// An analysis offers what needs the administrator.
@@ -225,6 +227,11 @@ fn read_system() -> Result<Inputs, Problem> {
         exclusions: settings.exclusions.into_iter().map(PathBuf::from).collect(),
         custom_folders: settings
             .custom_folders
+            .into_iter()
+            .map(PathBuf::from)
+            .collect(),
+        reference_folders: settings
+            .reference_folders
             .into_iter()
             .map(PathBuf::from)
             .collect(),
@@ -2293,6 +2300,7 @@ pub mod tests {
             min_age_minutes: None,
             exclusions: Vec::new(),
             custom_folders: Vec::new(),
+            reference_folders: Vec::new(),
             deletion_log: false,
             admin_operations: true,
             state_directory: None,
@@ -2990,6 +2998,7 @@ pub mod tests {
                 min_age_minutes: Some(0),
                 exclusions: Self::excluded(),
                 custom_folders: Vec::new(),
+                reference_folders: Vec::new(),
                 deletion_log: true,
                 admin_operations: true,
                 state_directory: state_directory.map(Path::to_path_buf),

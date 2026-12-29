@@ -18,7 +18,8 @@ export enum SettingsState {
 // What a path of a list is, read on the disk as it shows; until then, being
 // read. An exclusion: a folder, a file, an extension, absent, or invalid (it
 // stops every analysis). A folder to clean: a folder, absent, invalid (it
-// stops every analysis too), or why the analyses leave it alone.
+// stops every analysis too), or why the analyses leave it alone. A folder
+// always kept: a folder, absent, or why the duplicates cannot use it.
 export enum PathKind {
     folder, file, extension, absent, invalid, reading,
     link, not-folder, protected, personal, trash, trash-unknown, browser, not-owned, unsure,
@@ -28,6 +29,8 @@ export enum PathKind {
 export struct PathRow {
     // As written, a path below the home folder as `~/…`.
     text: string,
+    // The last part of the path.
+    name: string,
     kind: PathKind,
 }
 
@@ -43,8 +46,9 @@ export enum EntryError {
     unsure, unverifiable,
 }
 
-// The two lists of paths the settings hold.
-export enum PathList { exclusions, folders }
+// The lists of paths the settings hold: the folders always kept are chosen
+// on the start of the duplicates.
+export enum PathList { exclusions, folders, references }
 
 // Why the last change was not written.
 export enum SaveRefusal {
@@ -63,6 +67,8 @@ export global Preferences {
     in property <[PathRow]> exclusions;
     // The folders the user chose to have emptied.
     in property <[PathRow]> folders;
+    // The folders whose files the duplicates always keep.
+    in property <[PathRow]> references;
     // The ages offered, as `age` says them; the one chosen (-1: the file
     // holds another); the one the file holds, and the engine's default.
     in property <[string]> min-age-options;
@@ -82,11 +88,14 @@ export global Preferences {
     in-out property <EntryError> entry-error;
     in-out property <string> folder-entry;
     in-out property <EntryError> folder-entry-error;
-    // The folder chooser is open, for either list: one at a time.
+    // Why the last folder chosen to be always kept is not added.
+    in property <EntryError> reference-error;
+    // The folder chooser is open, for any list: one at a time.
     in property <bool> browsing;
     // The titles of the folder chooser, for each list, read by Rust.
     out property <string> chooser-title: @tr("Choisir un dossier à exclure");
     out property <string> folder-chooser-title: @tr("Choisir un dossier à nettoyer");
+    out property <string> reference-chooser-title: @tr("Choisir un dossier à toujours garder");
 
     callback add(PathList, string);
     callback remove(PathList, int);

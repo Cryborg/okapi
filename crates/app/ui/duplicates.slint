@@ -1,17 +1,20 @@
 // The duplicates screen (docs/design/maquette/project/Duplicates*.dc.html):
-// where to search, the search, its groups of copies and which go to the
-// trash, the confirmation, the receipt.
-import { ListView } from "std-widgets.slint";
+// where to search and the folders always kept, the search, its groups of
+// copies and which go to the trash, the confirmation, the receipt.
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, Screen } from "theme.slint";
 import { Words } from "cleaner-model.slint";
 import { DashboardWords } from "dashboard-widgets.slint";
 import {
     ActionButton, Badge, Banner, ButtonKind, Card, CheckMark, Detail, Footer, FocusRing, Icon,
-    ModalFrame, ProgressBar, SilentDetail, StateIcon, Title, TitleLine,
+    IconButton, IconNote, LoadingWheel, ModalFrame, ProgressBar, ReadIconNote, SilentDetail,
+    StateIcon, Title, TitleLine,
 } from "widgets.slint";
 import { DuplicateRow, Duplicates, KeptWhy, QuickRule, SearchStage } from "duplicates-model.slint";
 import { FoldersState, SearchPhase, ToolRefusal, ToolStep } from "user-files-model.slint";
 import { FolderPicker, KeptCard, RefusalBanner, ResultState } from "user-files.slint";
+import { EntryError, PathKind, PathList, PathRow, Preferences, SaveRefusal, SettingsState } from "settings-model.slint";
+import { SaveRefusalBanner } from "settings.slint";
 
 // What the screen says, the same for the eye and the ear.
 global DuplicateWords {
@@ -75,6 +78,9 @@ global DuplicateWords {
     pure public function locked(row: DuplicateRow) -> string {
         if row.checked || row.checkable {
             return "";
+        }
+        if row.reference {
+            return @tr("Dans un dossier à toujours garder");
         }
         return row.why == KeptWhy.other-device ? @tr("Pas de corbeille sur ce disque : Okapi ne supprime jamais sans corbeille")
             : row.other-names ? other-names()
@@ -155,62 +161,247 @@ component SearchStep inherits HorizontalLayout {
     }
 }
 
-// Where to search: the whole home folder, or some of its folders.
-component DuplicateStart inherits VerticalLayout {
-    padding: Screen.page-margin;
-    spacing: Theme.spacing-xl;
-    VerticalLayout {
-        spacing: Theme.spacing-xs;
-        TitleLine {
-            text: @tr("Doublons");
-            loading: Duplicates.folders-state == FoldersState.reading;
-            loading-text: @tr("Lecture de vos dossiers…");
-        }
-    }
-    if Duplicates.refused != ToolRefusal.none: RefusalBanner {
-        refused: Duplicates.refused;
-        interrupted: DuplicateWords.interrupted();
-    }
-    picker := FolderPicker {
-        folders-state: Duplicates.folders-state;
-        chosen: Duplicates.chosen-folders;
-        folders: Duplicates.folders;
-        whole-home: Duplicates.whole-home;
-        home-path: Duplicates.home-path;
-        toggle-folder(index) => {
-            Duplicates.toggle-folder(index);
-        }
-        toggle-home => {
-            Duplicates.whole-home = !Duplicates.whole-home;
-        }
-    }
+// A folder always kept: its path or why it cannot be used, and a cross to
+// take it out of the list.
+component ReferenceLine inherits Rectangle {
+    in property <PathRow> folder;
+    in property <bool> removable;
+    // A search was just refused for it: said again.
+    in property <bool> refused;
+    callback removed;
+    property <string> problem: root.folder.kind == PathKind.folder || root.folder.kind == PathKind.reading ? ""
+        : root.folder.kind == PathKind.absent ? @tr("Introuvable")
+        : root.folder.kind == PathKind.unsure ? ReferenceWords.unsure()
+        : root.folder.kind == PathKind.unreadable ? ReferenceWords.unreadable()
+        : ReferenceWords.not-folder();
+    height: Theme.results-row-height;
+    accessible-role: list-item;
+    accessible-label: @tr("{}, {}", root.folder.name, root.problem == "" ? root.folder.text : root.problem);
+    accessible-live-region: root.refused ? polite : off;
     HorizontalLayout {
-        spacing: Theme.spacing-s;
+        padding-left: Theme.spacing-l + Theme.picker-child-indent;
+        padding-right: Theme.reference-cross-margin;
+        spacing: Theme.spacing-m;
         Icon {
-            source: @image-url("../assets/icons/info.svg");
-            colorize: Theme.info;
-            width: Theme.icon-small;
-            height: Theme.icon-small;
+            source: @image-url("../assets/icons/folder.svg");
+            colorize: Theme.text-2;
+            cross-axis-self-alignment: center;
         }
-        Detail {
+        // Out of the layout: what each takes follows the line's width.
+        Rectangle {
             horizontal-stretch: 1;
-            text: @tr("Les dossiers cachés et les dossiers de projet ne sont pas parcourus. Les fichiers de moins de {} sont ignorés.", Words.size(Duplicates.min-size));
-            wrap: word-wrap;
+            Text {
+                x: 0;
+                width: end.x - Theme.spacing-l;
+                height: parent.height;
+                text: root.folder.name;
+                accessible-role: none;
+                color: Theme.text;
+                font-weight: Theme.weight-medium;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            end := HorizontalLayout {
+                x: parent.width - self.width;
+                width: min(self.preferred-width, Theme.reference-path-share * parent.width);
+                height: parent.height;
+                if root.problem != "": IconNote {
+                    icon: @image-url("../assets/icons/triangle-alert.svg");
+                    tone: Theme.warning;
+                    text: root.problem;
+                    cross-axis-self-alignment: center;
+                }
+                if root.folder.kind == PathKind.folder: SilentDetail {
+                    text: root.folder.text;
+                    vertical-alignment: center;
+                    wrap: no-wrap;
+                    overflow: elide;
+                }
+                if root.folder.kind == PathKind.reading: LoadingWheel {
+                    turning: true;
+                    cross-axis-self-alignment: center;
+                }
+            }
+        }
+        if root.removable: IconButton {
+            icon: @image-url("../assets/icons/x.svg");
+            label: @tr("Retirer {} des dossiers à toujours garder", root.folder.name);
+            cross-axis-self-alignment: center;
+            clicked => {
+                root.removed();
+            }
+        }
+    }
+}
+
+// Why a folder cannot be always kept, on its line as when it is chosen.
+global ReferenceWords {
+    pure public function unsure() -> string {
+        return @tr("Okapi ne peut pas vérifier les copies sur ce disque.");
+    }
+
+    pure public function unreadable() -> string {
+        return @tr("Okapi n'arrive pas à lire ce dossier.");
+    }
+
+    pure public function not-folder() -> string {
+        return @tr("Ce n'est pas un dossier.");
+    }
+
+    pure public function not-added(error: EntryError) -> string {
+        return error == EntryError.unsure ? unsure()
+            : error == EntryError.unreadable ? unreadable()
+            : error == EntryError.duplicate ? @tr("Déjà dans la liste.")
+            : error == EntryError.not-text ? @tr("Ce chemin a des caractères que les réglages ne savent pas écrire.")
+            : error == EntryError.chooser ? @tr("Le sélecteur de dossiers n'a pas pu s'ouvrir.")
+            : not-folder();
+    }
+}
+
+// Where to search: the whole home folder, or some of its folders; and the
+// folders always kept. The page scrolls, « Rechercher » stays under it.
+component DuplicateStart inherits VerticalLayout {
+    property <bool> editable: Preferences.state == SettingsState.editable;
+    property <bool> browsing: Preferences.browsing;
+    property <int> kept-before;
+
+    // Made each time the start shows: the folders always kept may have
+    // changed since, or a disk come back.
+    init => {
+        Preferences.reload();
+    }
+    // The folder added, or why it is not, ends the page.
+    changed browsing => {
+        if !self.browsing && (Preferences.references.length != self.kept-before || Preferences.reference-error != EntryError.none) {
+            view.content-y = min(0px, view.visible-height - view.content-height);
+        }
+    }
+
+    view := ScrollView {
+        vertical-stretch: 1;
+        content := VerticalLayout {
+            padding: Screen.page-margin;
+            padding-bottom: Theme.spacing-xs;
+            spacing: Theme.spacing-xl;
+            alignment: start;
+            VerticalLayout {
+                spacing: Theme.spacing-xs;
+                TitleLine {
+                    text: @tr("Doublons");
+                    loading: Duplicates.folders-state == FoldersState.reading;
+                    loading-text: @tr("Lecture de vos dossiers…");
+                }
+            }
+            if Preferences.save-refused != SaveRefusal.none: SaveRefusalBanner { }
+            // A folder always kept that cannot be used says why on its line.
+            if Duplicates.refused != ToolRefusal.none && Duplicates.refused != ToolRefusal.reference: RefusalBanner {
+                refused: Duplicates.refused;
+                interrupted: DuplicateWords.interrupted();
+            }
+            picker := FolderPicker {
+                folders-state: Duplicates.folders-state;
+                chosen: Duplicates.chosen-folders;
+                folders: Duplicates.folders;
+                whole-home: Duplicates.whole-home;
+                home-path: Duplicates.home-path;
+                toggle-folder(index) => {
+                    Duplicates.toggle-folder(index);
+                }
+                toggle-home => {
+                    Duplicates.whole-home = !Duplicates.whole-home;
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.spacing-s;
+                Icon {
+                    source: @image-url("../assets/icons/info.svg");
+                    colorize: Theme.info;
+                    width: Theme.icon-small;
+                    height: Theme.icon-small;
+                }
+                Detail {
+                    horizontal-stretch: 1;
+                    text: @tr("Les dossiers cachés et les dossiers de projet ne sont pas parcourus. Les fichiers de moins de {} sont ignorés.", Words.size(Duplicates.min-size));
+                    wrap: word-wrap;
+                }
+            }
+            kept := VerticalLayout {
+                spacing: Theme.spacing-l;
+                HorizontalLayout {
+                    spacing: Theme.spacing-l;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: @tr("Dossiers à toujours garder");
+                        color: Theme.text;
+                        font-size: Theme.font-heading;
+                        font-weight: Theme.weight-semibold;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    ActionButton {
+                        text: @tr("Ajouter un dossier");
+                        icon: @image-url("../assets/icons/folder.svg");
+                        enabled: root.editable && !root.browsing;
+                        clicked => {
+                            root.kept-before = Preferences.references.length;
+                            Preferences.browse(PathList.references);
+                        }
+                    }
+                }
+                if Preferences.references.length > 0: card := Card {
+                    clip: true;
+                    accessible-role: list;
+                    accessible-label: @tr("Dossiers à toujours garder");
+                    VerticalLayout {
+                        for folder[index] in Preferences.references: ReferenceLine {
+                            folder: folder;
+                            removable: root.editable;
+                            refused: Duplicates.refused == ToolRefusal.reference && Duplicates.refused-reference == index;
+                            init => {
+                                if self.refused {
+                                    let top = kept.y + card.y + index * Theme.results-row-height;
+                                    view.content-y = min(0px, max(-top, view.visible-height - top - self.height));
+                                }
+                            }
+                            removed => {
+                                Preferences.remove(PathList.references, index);
+                            }
+                            if index < Preferences.references.length - 1: Rectangle {
+                                y: parent.height - self.height;
+                                height: Theme.border-width;
+                                background: Theme.border;
+                            }
+                        }
+                    }
+                }
+                if Preferences.reference-error != EntryError.none: ReadIconNote {
+                    icon: @image-url("../assets/icons/triangle-alert.svg");
+                    tone: Theme.warning;
+                    text: ReferenceWords.not-added(Preferences.reference-error);
+                }
+            }
         }
     }
     Rectangle {
-        vertical-stretch: 1;
-    }
-    HorizontalLayout {
-        alignment: start;
-        ActionButton {
-            text: @tr("Rechercher");
-            icon: @image-url("../assets/icons/search.svg");
-            kind: ButtonKind.primary;
-            large: true;
-            enabled: picker.searchable;
-            clicked => {
-                Duplicates.search();
+        // Drawn while the page goes on underneath.
+        Rectangle {
+            y: 0;
+            height: Theme.border-width;
+            background: view.content-y > view.visible-height - view.content-height ? Theme.border : transparent;
+        }
+        HorizontalLayout {
+            padding: Screen.page-margin;
+            padding-top: Theme.spacing-l;
+            alignment: start;
+            ActionButton {
+                text: @tr("Rechercher");
+                icon: @image-url("../assets/icons/search.svg");
+                kind: ButtonKind.primary;
+                large: true;
+                enabled: picker.searchable;
+                clicked => {
+                    Duplicates.search();
+                }
             }
         }
     }
@@ -458,7 +649,8 @@ component TreeLine inherits Rectangle {
                     Duplicates.toggle(root.index);
                 }
             }
-            if DuplicateWords.locked(line) != "" && check-touch.has-hover: Tooltip {
+            // Always kept, the badge beside says it already.
+            if !line.reference && DuplicateWords.locked(line) != "" && check-touch.has-hover: Tooltip {
                 text: @markdown("\{DuplicateWords.locked(line)}");
             }
         }
@@ -700,8 +892,9 @@ component QuickMenu inherits PopupWindow {
         drop-shadow-offset-y: Theme.shadow-1-offset;
         VerticalLayout {
             padding: Theme.spacing-xs;
-            // What the rule checked already, above the other rules.
-            if !root.by-folder: VerticalLayout {
+            // What the rule checked already, above the other rules; nothing
+            // when a folder always kept was not found, as said above.
+            if !root.by-folder && Duplicates.absent-references.length == 0: VerticalLayout {
                 padding: Theme.spacing-s;
                 Detail {
                     width: Theme.quick-menu-note-width;
@@ -894,6 +1087,10 @@ component DuplicateResult inherits VerticalLayout {
         if Duplicates.refused != ToolRefusal.none: RefusalBanner {
             refused: Duplicates.refused;
             interrupted: DuplicateWords.interrupted();
+        }
+        for name in Duplicates.absent-references: Banner {
+            text: @tr("{} est introuvable. Si ce dossier a changé de place, ses fichiers ne sont plus protégés.", name);
+            warning: true;
         }
         if Duplicates.groups > 0: HorizontalLayout {
             spacing: Theme.spacing-m;

@@ -1,5 +1,6 @@
 //! The duplicates screen: where to search (the personal folders, or the
-//! whole home folder), the search (`okapi_tools::duplicates`) on threads of
+//! whole home folder) and the folders always kept (a list of the settings,
+//! `crate::settings`), the search (`okapi_tools::duplicates`) on threads of
 //! its own read on a timer, its groups and the copies the rules check
 //! (`choice`, `rows`), the confirmation, the move to the trash on a thread
 //! of its own, its receipt. A copy goes only by its identifier in the
@@ -31,7 +32,8 @@ use crate::file_manager::{Calls, OpenRequest};
 use crate::shown::{DEFAULT_ROOM, grouped, name_of, part, shown, size};
 use crate::ui;
 use crate::user_files::{
-    Asked, Folders, Known, OpenTrash, ReadExclusions, SearchSeams, exclusion_paths, resolve,
+    Asked, Folders, Known, OpenTrash, ReadExclusions, ReadPaths, SearchSeams, exclusion_paths,
+    resolve, settings_paths,
 };
 use choice::Quick;
 use rows::{GroupChoice, Line, View};
@@ -66,15 +68,36 @@ impl DuplicateSeams {
     }
 }
 
-/// Opens the search of `roots` on the start's thread: its exclusions
-/// resolved first, nothing read when one is refused.
+/// Why a search did not start.
+#[derive(Debug, Clone, Copy)]
+enum NotStarted {
+    Refused(ui::ToolRefusal),
+    /// This folder always kept, by its rank in the settings, cannot be used.
+    Reference(usize),
+}
+
+impl From<ui::ToolRefusal> for NotStarted {
+    fn from(refusal: ui::ToolRefusal) -> Self {
+        Self::Refused(refusal)
+    }
+}
+
+/// Opens the search of `roots` on the start's thread: its exclusions and
+/// the folders always kept resolved first, nothing read when one is
+/// refused.
 fn open_search(
     roots: &[PathBuf],
     exclusions: Vec<PathBuf>,
+    references: &[PathBuf],
     threads: &Threads,
-) -> Result<DuplicateSearch, ui::ToolRefusal> {
+) -> Result<DuplicateSearch, NotStarted> {
     let exclusions = resolve(exclusions)?;
-    let references = Vec::new();
+    let references = references
+        .iter()
+        .enumerate()
+        // Traced there.
+        .map(|(rank, path)| Reference::read(path).map_err(|_| NotStarted::Reference(rank)))
+        .collect::<Result<Vec<_>, _>>()?;
     let threads = threads(roots, &references);
     tracing::info!(threads = threads.get(), "duplicate search threads");
     let options = SearchOptions {
@@ -85,11 +108,13 @@ fn open_search(
     };
     DuplicateSearch::start(roots, options).map_err(|error| {
         tracing::warn!(%error, "duplicate search not opened");
-        match error {
+        NotStarted::Refused(match error {
             StartError::Search(SearchError::Thread(_)) => ui::ToolRefusal::Thread,
-            StartError::Search(SearchError::NoRoot | SearchError::Root { .. })
-            | StartError::OnlyReferences => ui::ToolRefusal::Folder,
-        }
+            StartError::Search(SearchError::NoRoot | SearchError::Root { .. }) => {
+                ui::ToolRefusal::Folder
+            }
+            StartError::OnlyReferences => ui::ToolRefusal::OnlyReferences,
+        })
     })
 }
 
@@ -125,7 +150,7 @@ enum Search {
     Idle,
     /// Its exclusions being resolved and its roots opened on a thread: the
     /// search to come, or why it did not start, traced there.
-    Opening(Receiver<Result<DuplicateSearch, ui::ToolRefusal>>),
+    Opening(Receiver<Result<DuplicateSearch, NotStarted>>),
     Running(Arc<DuplicateSearch>),
     /// Complete: its report shown.
     Shown(Arc<DuplicateSearch>),
@@ -142,6 +167,8 @@ struct State {
     window: slint::Weak<ui::AppWindow>,
     seams: DuplicateSeams,
     exclusions: ReadExclusions,
+    /// The folders always kept.
+    references: ReadPaths,
     language: Language,
     folders: Folders,
     asked: Option<Asked>,
@@ -162,6 +189,7 @@ struct State {
     row_model: Rc<VecModel<ui::DuplicateRow>>,
     quick_model: Rc<VecModel<SharedString>>,
     kept_model: Rc<VecModel<ui::KeptShown>>,
+    absent_model: Rc<VecModel<SharedString>>,
     timer: slint::Timer,
     minutes_timer: slint::Timer,
 }
@@ -193,6 +221,7 @@ impl DuplicatesScreen {
         window: &ui::AppWindow,
         seams: DuplicateSeams,
         exclusions: ReadExclusions,
+        references: ReadPaths,
         language: Language,
     ) -> Self {
         let state = State {
@@ -200,6 +229,7 @@ impl DuplicatesScreen {
             folders: Folders::new(&seams.search),
             seams,
             exclusions,
+            references,
             language,
             asked: None,
             search: Search::Idle,
@@ -215,6 +245,7 @@ impl DuplicatesScreen {
             row_model: Rc::new(VecModel::default()),
             quick_model: Rc::new(VecModel::default()),
             kept_model: Rc::new(VecModel::default()),
+            absent_model: Rc::new(VecModel::default()),
             timer: slint::Timer::default(),
             minutes_timer: slint::Timer::default(),
         };
@@ -223,6 +254,7 @@ impl DuplicatesScreen {
         duplicates.set_rows(ModelRc::from(Rc::clone(&state.row_model)));
         duplicates.set_quick_folders(ModelRc::from(Rc::clone(&state.quick_model)));
         duplicates.set_kept(ModelRc::from(Rc::clone(&state.kept_model)));
+        duplicates.set_absent_references(ModelRc::from(Rc::clone(&state.absent_model)));
         let screen = Self(Rc::new(RefCell::new(state)));
         let weak = Rc::downgrade(&screen.0);
         let on = move |action: fn(&Self)| {
@@ -380,12 +412,22 @@ impl DuplicatesScreen {
         exclusion_paths(&read, home)
     }
 
+    /// The folders always kept, read now in the settings; why they cannot
+    /// be.
+    fn reference_paths(&self) -> Result<Vec<PathBuf>, ui::ToolRefusal> {
+        let read = Rc::clone(&self.0.borrow().references);
+        settings_paths(&read)
+    }
+
     /// Starts searching on a thread of its own: resolving the exclusions and
-    /// opening the roots may wait on a filesystem that stopped answering.
-    /// Settings that cannot be read are said over a result, which stays, or
-    /// on the start.
+    /// the folders always kept, and opening the roots, may wait on a
+    /// filesystem that stopped answering. Settings that cannot be read are
+    /// said over a result, which stays, or on the start.
     fn start(&self, asked: Asked) {
-        let exclusions = match self.exclusion_paths(asked.known.home.as_deref()) {
+        let read = self
+            .exclusion_paths(asked.known.home.as_deref())
+            .and_then(|exclusions| Ok((exclusions, self.reference_paths()?)));
+        let (exclusions, references) = match read {
             Ok(paths) => paths,
             // Settings not read: a result stays, the refusal said over it;
             // elsewhere (a receipt, a search stopped) the start says it.
@@ -404,6 +446,7 @@ impl DuplicatesScreen {
         tracing::info!(
             roots = roots.len(),
             whole_home = asked.whole_home,
+            references = references.len(),
             "duplicate search asked"
         );
         let (sender, receiver) = mpsc::channel();
@@ -411,7 +454,7 @@ impl DuplicatesScreen {
             .name("okapi-duplicates-start".to_owned())
             .spawn(move || {
                 let opened = tracing::info_span!("duplicate_search")
-                    .in_scope(|| open_search(&roots, exclusions, &threads));
+                    .in_scope(|| open_search(&roots, exclusions, &references, &threads));
                 // Given up, or the screen gone: the search refused stops as
                 // it is dropped.
                 let _ = sender.send(opened);
@@ -473,7 +516,11 @@ impl DuplicatesScreen {
                 self.with_window(|duplicates| duplicates.set_phase(ui::SearchPhase::Running));
             }
             // Traced where it was met.
-            Some(Err(refusal)) => self.refuse_start(refusal),
+            Some(Err(NotStarted::Refused(refusal))) => self.refuse_start(refusal),
+            Some(Err(NotStarted::Reference(rank))) => {
+                self.with_window(|duplicates| duplicates.set_refused_reference(shown(rank)));
+                self.refuse_start(ui::ToolRefusal::Reference);
+            }
             None => {
                 tracing::error!("duplicate search start thread ended without word");
                 self.refuse_start(ui::ToolRefusal::Thread);
@@ -535,7 +582,9 @@ impl DuplicatesScreen {
         });
     }
 
-    /// The report shown, its copies checked by the rule.
+    /// The report shown, its copies checked by the rule; none is when a
+    /// folder always kept was not found: moved, its files would be taken for
+    /// any other's.
     fn show_result(&self, report: &DuplicateReport) {
         let (known, now, language) = {
             let state = self.0.borrow();
@@ -546,10 +595,21 @@ impl DuplicatesScreen {
                 .unwrap_or_default();
             (known, (state.seams.search.now)(), state.language)
         };
+        let absent: Vec<SharedString> = report
+            .references()
+            .iter()
+            .filter(|reference| reference.real().is_none())
+            .map(|reference| name_of(reference.path()).into())
+            .collect();
+        let hold = if absent.is_empty() {
+            GroupChoice::ruled
+        } else {
+            GroupChoice::unruled
+        };
         let groups: Vec<GroupChoice> = report
             .groups()
             .iter()
-            .map(|group| GroupChoice::ruled(group, &known.folders, known.trash_device))
+            .map(|group| hold(group, &known.folders, known.trash_device))
             .collect();
         let checked: usize = groups
             .iter()
@@ -590,6 +650,7 @@ impl DuplicatesScreen {
             kept = copies - checked,
             personal_known,
             outside_personal = outside,
+            absent_references = absent.len(),
             "duplicates shown, checked by the rule"
         );
         let names: Vec<SharedString> = quick
@@ -609,6 +670,7 @@ impl DuplicatesScreen {
             state.ended_at = Some(now);
         }
         crate::shown::show(&self.0.borrow().quick_model, names);
+        crate::shown::show(&self.0.borrow().absent_model, absent);
         let count = shown(report.groups().len());
         self.with_window(|duplicates| {
             duplicates.set_groups(count);
@@ -659,6 +721,11 @@ impl DuplicatesScreen {
             let state = self.0.borrow();
             let known = state.asked.as_ref().map(|asked| &asked.known);
             let names: Vec<String> = known.map(Known::names).unwrap_or_default();
+            let references: Vec<String> = report
+                .references()
+                .iter()
+                .map(|reference| name_of(reference.path()))
+                .collect();
             // One instant for every line: none says today, another
             // yesterday.
             let now = (state.seams.search.now)();
@@ -667,6 +734,7 @@ impl DuplicatesScreen {
             let view = View {
                 home: known.and_then(|known| known.home.as_deref()),
                 names: &names,
+                references: &references,
                 room: state.room,
                 moment: &moment,
             };
@@ -731,7 +799,7 @@ impl DuplicatesScreen {
             tracing::debug!(
                 group,
                 copy,
-                "copy not checkable: the last one left, of other names, or on another disk"
+                "copy not checkable: the last one left, always kept, of other names, or on another disk"
             );
             return;
         }

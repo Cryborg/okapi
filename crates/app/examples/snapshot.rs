@@ -1819,6 +1819,7 @@ fn settings(window: &ui::AppWindow) {
     let path = |text: &str, kind| ui::PathRow {
         text: text.into(),
         kind,
+        ..ui::PathRow::default()
     };
     preferences.set_exclusions(ModelRc::new(VecModel::from(vec![
         path("~/Projets/garder", ui::PathKind::Folder),
@@ -1851,10 +1852,12 @@ fn settings_trash(window: &ui::AppWindow) {
         ui::PathRow {
             text: "~/.local/share/Trash/files".into(),
             kind: ui::PathKind::Trash,
+            ..ui::PathRow::default()
         },
         ui::PathRow {
             text: "~/Projets/okapi/target".into(),
             kind: ui::PathKind::TrashUnknown,
+            ..ui::PathRow::default()
         },
     ])));
     preferences.set_folder_entry("~/.local/share".into());
@@ -1869,6 +1872,7 @@ fn settings_browser(window: &ui::AppWindow) {
     preferences.set_folders(ModelRc::new(VecModel::from(vec![ui::PathRow {
         text: "~/.cache/google-chrome".into(),
         kind: ui::PathKind::Browser,
+        ..ui::PathRow::default()
     }])));
     preferences.set_folder_entry("~/.mozilla/firefox".into());
     preferences.set_folder_entry_error(ui::EntryError::Browser);
@@ -2237,6 +2241,14 @@ enum DuplicateScene {
     Confirm,
     // The quick selections' menu open over the groups.
     Quick,
+    // Folders always kept: where to search, one of them not found; a group
+    // one of them keeps; the menu over it; that folder not found.
+    StartKept,
+    // One that cannot be used, and one just refused.
+    StartKeptRefused,
+    Kept,
+    QuickKept,
+    KeptAbsent,
 }
 
 impl DuplicateScene {
@@ -2248,6 +2260,11 @@ impl DuplicateScene {
             "duplicates-empty" => Self::Empty,
             "duplicates-confirm" => Self::Confirm,
             "duplicates-quick" => Self::Quick,
+            "duplicates-start-kept" => Self::StartKept,
+            "duplicates-start-kept-refused" => Self::StartKeptRefused,
+            "duplicates-kept" => Self::Kept,
+            "duplicates-quick-kept" => Self::QuickKept,
+            "duplicates-kept-absent" => Self::KeptAbsent,
             _ => return None,
         })
     }
@@ -2325,6 +2342,95 @@ fn personal_folders(language: Language, unchecked: &[usize]) -> Vec<ui::Personal
         .collect()
 }
 
+/// The folders always kept the start shows: one read, one not found, and
+/// one on a disk Okapi refuses when `refused`, as the last one chosen.
+fn folders_always_kept(window: &ui::AppWindow, language: Language, refused: bool) {
+    let backup = said(language, "Sauvegarde photos", "Photo backup");
+    let folder = |path: &str, kind| ui::PathRow {
+        text: path.into(),
+        name: path.rsplit('/').next().unwrap().into(),
+        kind,
+    };
+    let mut folders = vec![
+        folder("/media/franck/Archives", ui::PathKind::Folder),
+        folder(&format!("/media/franck/{backup}"), ui::PathKind::Absent),
+    ];
+    if refused {
+        folders.push(folder("/media/franck/USB", ui::PathKind::Unsure));
+        folders.push(folder("/media/franck/NAS", ui::PathKind::Reading));
+    }
+    let preferences = window.global::<ui::Preferences>();
+    preferences.set_state(ui::SettingsState::Editable);
+    preferences.set_references(ModelRc::new(VecModel::from(folders)));
+    if refused {
+        preferences.set_reference_error(ui::EntryError::Unsure);
+        window
+            .global::<ui::Duplicates>()
+            .set_refused(ui::ToolRefusal::OnlyReferences);
+    }
+}
+
+/// A group of three, the first copy in a folder always kept; or none of it
+/// checked, that folder not found.
+fn duplicate_kept_rows(language: Language, absent: bool) -> Vec<ui::DuplicateRow> {
+    let pictures = said(language, "~/Images", "~/Pictures");
+    let first = if absent {
+        pictures
+    } else {
+        "/media/franck/Archives"
+    };
+    let folders = [
+        (first, (30, 7, 2025)),
+        (
+            said(language, "~/Téléchargements", "~/Downloads"),
+            (2, 8, 2025),
+        ),
+        (
+            said(language, "~/Vidéos/2025", "~/Videos/2025"),
+            (2, 8, 2025),
+        ),
+    ];
+    let gain = size(4, 8, ui::SizeUnit::Gigabyte);
+    let mut rows = vec![duplicate_head(
+        "vacances-2025.mp4",
+        3,
+        gain,
+        true,
+        if absent { 0 } else { 2 },
+    )];
+    rows.extend(folders.map(|(folder, date)| {
+        let copy = format!("{folder}/vacances-2025.mp4");
+        ui::DuplicateRow {
+            checked: !absent,
+            ..duplicate_copy(0, &copy, date, ui::KeptWhy::None)
+        }
+    }));
+    if !absent {
+        let kept = &mut rows[1];
+        kept.why = ui::KeptWhy::InFolder;
+        kept.why_first = "Archives".into();
+        kept.reference = true;
+        kept.checked = false;
+        kept.checkable = false;
+    }
+    rows
+}
+
+/// The result of [`duplicate_kept_rows`].
+fn duplicate_kept_result(duplicates: &ui::Duplicates<'_>, absent: bool, language: Language) {
+    let gain = size(4, 8, ui::SizeUnit::Gigabyte);
+    let rows = duplicate_kept_rows(language, absent);
+    duplicates.set_rows(ModelRc::new(VecModel::from(rows)));
+    duplicates.set_groups(1);
+    duplicates.set_duplicated(gain.clone());
+    duplicates.set_chosen_size(if absent { ui::Size::default() } else { gain });
+    duplicates.set_chosen_files(if absent { 0 } else { 2 });
+    duplicates.set_chosen_groups(i32::from(!absent));
+    if absent {
+        duplicates.set_absent_references(ModelRc::new(VecModel::from(vec!["Archives".into()])));
+    }
+}
+
 /// The duplicates screen at `scene`.
 fn duplicates(window: &ui::AppWindow, scene: DuplicateScene, language: Language) {
     use ui::SizeUnit::Gigabyte;
@@ -2343,7 +2449,14 @@ fn duplicates(window: &ui::AppWindow, scene: DuplicateScene, language: Language)
     duplicates.set_minutes(2);
     duplicates.set_rule_said(true);
     duplicates.set_folder_names(said(language, PERSONAL_NAMES.0, PERSONAL_NAMES.1).into());
-    if matches!(scene, DuplicateScene::Start | DuplicateScene::StartHome) {
+    let kept_refused = scene == DuplicateScene::StartKeptRefused;
+    if kept_refused || scene == DuplicateScene::StartKept {
+        folders_always_kept(window, language, kept_refused);
+    }
+    if matches!(scene, DuplicateScene::Start | DuplicateScene::StartHome)
+        || kept_refused
+        || scene == DuplicateScene::StartKept
+    {
         // Two of the folders left out: the home folder's box is partly
         // checked.
         let folders = personal_folders(language, &[2, 5]);
@@ -2387,7 +2500,13 @@ fn duplicates(window: &ui::AppWindow, scene: DuplicateScene, language: Language)
     duplicates.set_chosen_files(3);
     duplicates.set_chosen_groups(2);
     duplicates.set_confirming(scene == DuplicateScene::Confirm);
-    if scene == DuplicateScene::Quick {
+    if matches!(
+        scene,
+        DuplicateScene::Kept | DuplicateScene::QuickKept | DuplicateScene::KeptAbsent
+    ) {
+        duplicate_kept_result(&duplicates, scene == DuplicateScene::KeptAbsent, language);
+    }
+    if matches!(scene, DuplicateScene::Quick | DuplicateScene::QuickKept) {
         // Opened as by its button, once the page is laid out at its size.
         window
             .window()
@@ -2516,7 +2635,7 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
             app.global::<ui::OldVersions>().set_finding(true);
         }
         other => panic!(
-            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick (each also -small)"
+            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick, duplicates-start-kept, duplicates-start-kept-refused, duplicates-kept, duplicates-quick-kept, duplicates-kept-absent (each also -small)"
         ),
     }
 }

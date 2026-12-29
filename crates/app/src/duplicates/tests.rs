@@ -13,7 +13,9 @@ use std::time::Instant;
 use jiff::tz::TimeZone;
 use okapi_engine::Exclusions;
 use okapi_platform::{PersonalFolder, Trash};
+use okapi_store::Settings;
 
+use i_slint_backend_testing::{ElementHandle, ElementRoot as _};
 use okapi_platform::PersonalKind;
 use slint::Model as _;
 
@@ -23,6 +25,7 @@ use crate::cleaner::tests::{
 };
 use crate::cleaner::{Problem, Seams};
 use crate::dashboard::tests::inert;
+use crate::settings::Chosen;
 use crate::user_files::ReadFolders;
 
 /// How long a test waits for the screen: a fault fails, it never hangs.
@@ -1259,4 +1262,252 @@ fn no_duplicate_keeps_the_page_wide_and_its_icon_centred() {
     // Back to the folders, no search started.
     elsewhere.invoke_accessible_default_action();
     assert_eq!(duplicates(&window).get_step(), ui::ToolStep::Start);
+}
+
+/// The folder the chooser gives next.
+type NextChosen = Rc<RefCell<Option<Chosen>>>;
+
+/// Seams of a screen on `sandbox` whose settings are read and written for
+/// real, `references` always kept.
+fn seams_keeping(sandbox: &Sandbox, references: &[&Path], chosen: &NextChosen) -> Seams {
+    let chosen = Rc::clone(chosen);
+    let settings = crate::settings::tests::below(
+        &sandbox.root(),
+        Rc::new(move |_, done| done(chosen.take().expect("a folder chooser asked once"))),
+    );
+    let directory = settings.directory.clone().unwrap();
+    if !references.is_empty() {
+        let list = references
+            .iter()
+            .map(|path| format!("{:?}", path.to_str().unwrap()))
+            .collect::<Vec<_>>()
+            .join(", ");
+        fs::write(
+            Settings::path(&directory),
+            format!(r#"{{"version": 1, "referenceFolders": [{list}]}}"#),
+        )
+        .unwrap();
+    }
+    Seams {
+        read: Rc::new(move || {
+            let settings = Settings::load(&directory).unwrap();
+            Ok(crate::cleaner::Inputs {
+                reference_folders: settings
+                    .reference_folders
+                    .into_iter()
+                    .map(PathBuf::from)
+                    .collect(),
+                ..defaults()
+            })
+        }),
+        settings,
+        ..seams(sandbox, &Rc::default(), &no_exclusion(), None)
+    }
+}
+
+/// The lines of the folders always kept, once read: their names, and what
+/// each is.
+fn references(window: &ui::AppWindow) -> Vec<(String, ui::PathKind)> {
+    let lines = || {
+        window
+            .global::<ui::Preferences>()
+            .get_references()
+            .iter()
+            .map(|row| (row.name.to_string(), row.kind))
+            .collect::<Vec<_>>()
+    };
+    read_until(window, |_| {
+        lines()
+            .iter()
+            .all(|(_, kind)| *kind != ui::PathKind::Reading)
+    });
+    lines()
+}
+
+#[test]
+fn a_folder_always_kept_is_added_found_again_and_taken_out() {
+    let sandbox = Sandbox::new();
+    let archives = sandbox.root().join("Archives");
+    fs::create_dir(&archives).unwrap();
+    let chosen = NextChosen::default();
+    let window = on_duplicates(seams_keeping(&sandbox, &[], &chosen));
+    assert_eq!(references(&window), []);
+    chosen.replace(Some(Chosen::Folder(archives.clone())));
+    button(&window, "Ajouter un dossier").invoke_accessible_default_action();
+    let expected = [("Archives".to_owned(), ui::PathKind::Folder)];
+    assert_eq!(references(&window), expected);
+    assert!(shows(&window, "Archives, ~/Archives"));
+    for (next, said) in [
+        (Chosen::Folder(archives), "Déjà dans la liste."),
+        (
+            Chosen::Unavailable,
+            "Le sélecteur de dossiers n'a pas pu s'ouvrir.",
+        ),
+        (
+            Chosen::Folder(sandbox.write("note.txt", 1, 1)),
+            "Ce n'est pas un dossier.",
+        ),
+    ] {
+        chosen.replace(Some(next));
+        button(&window, "Ajouter un dossier").invoke_accessible_default_action();
+        slint::platform::update_timers_and_animations();
+        assert!(shows(&window, said), "{said}");
+        assert_eq!(references(&window), expected, "nothing added");
+    }
+    // Another window, as after a new start: on a thread of its own, which
+    // holds one only.
+    drop(window);
+    std::thread::scope(|scope| {
+        let started = scope.spawn(|| {
+            let window = on_duplicates(seams_keeping(&sandbox, &[], &NextChosen::default()));
+            assert_eq!(references(&window), expected);
+            button(&window, "Retirer Archives des dossiers à toujours garder")
+                .invoke_accessible_default_action();
+            assert_eq!(references(&window), []);
+        });
+        started.join().unwrap();
+    });
+}
+
+#[test]
+fn a_copy_always_kept_stays_alone_and_every_other_goes_to_the_trash() {
+    let sandbox = Sandbox::new();
+    let archives = sandbox.root().join("Archives");
+    let kept = sandbox.write("Archives/a.mov", 6, 9);
+    let documents = sandbox.write("Documents/a.mov", 6, 1);
+    let downloaded = sandbox.write("Téléchargements/a.mov", 6, 5);
+    // Alone beside the folder always kept: checked too.
+    sandbox.write("Archives/b.mov", 7, 1);
+    let alone = sandbox.write("Documents/b.mov", 7, 1);
+    let window = on_duplicates(seams_keeping(
+        &sandbox,
+        &[&archives],
+        &NextChosen::default(),
+    ));
+    searched(&window);
+    assert_eq!(duplicates(&window).get_absent_references().row_count(), 0);
+    let (at, row) = copy_row(&window, "Archives/a.mov");
+    assert!(row.reference && !row.checked && !row.checkable && !row.last);
+    assert_eq!(
+        (row.why, row.why_first.as_str()),
+        (ui::KeptWhy::InFolder, "Archives")
+    );
+    let locked: Vec<Option<bool>> = window
+        .root_element()
+        .query_descendants()
+        .find_all()
+        .into_iter()
+        .filter(|element| {
+            element
+                .accessible_description()
+                .is_some_and(|said| said == "Dans un dossier à toujours garder")
+        })
+        .map(|element| element.accessible_enabled())
+        .collect();
+    assert_eq!(locked, [Some(false), Some(false)], "one of each group");
+    duplicates(&window).invoke_toggle(index(at));
+    assert!(!copy_row(&window, "Archives/a.mov").1.checked);
+    assert_eq!(duplicates(&window).get_chosen_files(), 3);
+    confirmed(&window);
+    read_until(&window, |window| {
+        duplicates(window).get_step() == ui::ToolStep::Receipt
+    });
+    assert_eq!(duplicates(&window).get_moved_files(), 3);
+    assert!(kept.exists());
+    assert!(!documents.exists() && !downloaded.exists() && !alone.exists());
+}
+
+#[test]
+fn an_absent_folder_always_kept_is_said_and_nothing_is_checked_beforehand() {
+    let sandbox = Sandbox::new();
+    sandbox.write("Téléchargements/a.mov", 6, 1);
+    sandbox.write("Documents/a.mov", 6, 5);
+    let archives = sandbox.root().join("Archives");
+    let window = on_duplicates(seams_keeping(
+        &sandbox,
+        &[&archives],
+        &NextChosen::default(),
+    ));
+    assert_eq!(
+        references(&window),
+        [("Archives".to_owned(), ui::PathKind::Absent)]
+    );
+    assert!(shows(&window, "Archives, Introuvable"));
+    let banner = "Archives est introuvable. Si ce dossier a changé de place, ses fichiers ne sont plus protégés.";
+    searched(&window);
+    for _ in 0..2 {
+        assert!(shows(&window, banner));
+        assert_eq!(duplicates(&window).get_chosen_files(), 0);
+        assert!(
+            rows(&window)
+                .iter()
+                .all(|row| !row.checked && row.why == ui::KeptWhy::None)
+        );
+        duplicates(&window).invoke_again();
+        read_until(&window, |window| {
+            duplicates(window).get_step() == ui::ToolStep::Result
+        });
+    }
+    quick_menu_opened(&window);
+    assert!(
+        !labels_read(&window)
+            .iter()
+            .any(|label| label.starts_with("Déjà coché")),
+        "nothing is"
+    );
+    // Found again, the copies are checked by the rule, and nothing is said.
+    fs::create_dir(&archives).unwrap();
+    searched(&window);
+    assert!(!shows(&window, banner));
+    assert_eq!(duplicates(&window).get_chosen_files(), 1);
+}
+
+#[test]
+fn a_folder_always_kept_that_cannot_be_used_starts_no_search_and_its_line_is_shown() {
+    let sandbox = Sandbox::new();
+    let folders: Vec<PathBuf> = (0..12)
+        .map(|rank| sandbox.root().join(format!("Archives{rank}")))
+        .collect();
+    for folder in &folders {
+        fs::create_dir(folder).unwrap();
+    }
+    let mut kept: Vec<&Path> = folders.iter().map(PathBuf::as_path).collect();
+    let file = sandbox.write("plain", 1, 1);
+    kept.push(&file);
+    let window = on_duplicates(seams_keeping(&sandbox, &kept, &NextChosen::default()));
+    references(&window);
+    let line = "plain, Ce n'est pas un dossier.";
+    assert!(!shows(&window, line), "below what the window shows");
+    duplicates(&window).invoke_search();
+    read_until(&window, |window| {
+        duplicates(window).get_refused() == ui::ToolRefusal::Reference
+    });
+    slint::platform::update_timers_and_animations();
+    assert_eq!(duplicates(&window).get_step(), ui::ToolStep::Start);
+    assert_eq!(duplicates(&window).get_refused_reference(), 12);
+    assert_eq!(references(&window).len(), kept.len());
+    let line = ElementHandle::find_by_accessible_label(&window, line)
+        .next()
+        .expect("brought into view");
+    assert!(
+        line.absolute_position().y + line.size().height
+            <= button(&window, "Rechercher").absolute_position().y,
+        "whole"
+    );
+}
+
+#[test]
+fn only_folders_always_kept_start_no_search_and_say_so() {
+    let sandbox = Sandbox::new();
+    let root = sandbox.root();
+    let window = on_duplicates(seams_keeping(&sandbox, &[&root], &NextChosen::default()));
+    duplicates(&window).invoke_search();
+    read_until(&window, |window| {
+        duplicates(window).get_refused() == ui::ToolRefusal::OnlyReferences
+    });
+    assert_eq!(duplicates(&window).get_step(), ui::ToolStep::Start);
+    assert!(shows(
+        &window,
+        "Vous avez choisi de toujours garder tous ces dossiers. Il n'y a rien à trier."
+    ));
 }

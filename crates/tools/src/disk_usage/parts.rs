@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use okapi_platform::{Device, Mount, mount_of};
+use okapi_platform::{Device, Mount, MountClass, mount_of};
 
 /// Where snapper keeps its snapshots: mounted from a subvolume of their own,
 /// each would count the whole system once more.
@@ -31,6 +31,15 @@ fn seen(mounts: &[Mount]) -> BTreeMap<&Path, &Mount> {
         .collect()
 }
 
+/// Whether `mount` is of the disk of `start`. openSUSE's kernel gives each
+/// btrfs subvolume a device of its own there: only their source is the same.
+fn is_on_the_disk_of(start: &Mount, mount: &Mount) -> bool {
+    mount.device == start.device
+        || start.class == MountClass::Block
+            && mount.filesystem == start.filesystem
+            && mount.source == start.source
+}
+
 fn is_below(point: &Path, folder: &Path) -> bool {
     point.starts_with(folder) && point != folder
 }
@@ -48,7 +57,7 @@ pub(super) fn parts_below(folder: &Path, mounts: &[Mount]) -> Parts {
         .collect();
     let on_other_disk = |mount: &Mount| {
         below.iter().any(|holder| {
-            holder.device != start.device && mount.mount_point.starts_with(&holder.mount_point)
+            !is_on_the_disk_of(start, holder) && mount.mount_point.starts_with(&holder.mount_point)
         })
     };
     let mut candidates: Vec<&Mount> = below
@@ -103,12 +112,9 @@ pub(super) fn still_below(parts: &Parts, folder: &Path, mounts: &[Mount]) -> Par
 
 #[cfg(test)]
 mod tests {
-    use okapi_platform::MountClass;
-
     use super::*;
 
     const DISK: u32 = 1;
-    const OTHER_DISK: u32 = 2;
 
     fn mount(minor: u32, root: &str, point: &str) -> Mount {
         Mount {
@@ -119,6 +125,13 @@ mod tests {
             filesystem: "btrfs".to_owned(),
             source: "/dev/sda".to_owned(),
             class: MountClass::Block,
+        }
+    }
+
+    fn other_disk(root: &str, point: &str) -> Mount {
+        Mount {
+            source: "/dev/sdb".to_owned(),
+            ..mount(2, root, point)
         }
     }
 
@@ -147,20 +160,61 @@ mod tests {
     }
 
     #[test]
-    fn those_of_opensuse_are_entered_but_the_snapshots() {
-        let system = "/@/.snapshots/1/snapshot";
+    fn those_of_opensuse_each_under_its_own_device_are_entered_but_the_snapshots() {
         assert_eq!(
-            entered(
+            entered_among(
                 "/",
                 &[
-                    (system, "/"),
-                    ("/@/.snapshots", "/.snapshots"),
-                    ("/@/var", "/var"),
-                    ("/@/home", "/home"),
-                    ("/@/usr/local", "/usr/local"),
+                    mount(42, "/@/.snapshots/1/snapshot", "/"),
+                    mount(40, "/@/.snapshots", "/.snapshots"),
+                    mount(43, "/@/var", "/var"),
+                    mount(51, "/@/home", "/home"),
+                    mount(51, "/@/home/ana/photos", "/export"),
+                    mount(44, "/@/usr/local", "/usr/local"),
                 ]
             ),
             ["/home", "/usr/local", "/var"]
+        );
+    }
+
+    #[test]
+    fn a_source_tells_a_disk_only_with_its_filesystem_and_when_it_is_one() {
+        let sourced = |minor, root, point, filesystem: &str, source: &str, class| Mount {
+            filesystem: filesystem.to_owned(),
+            source: source.to_owned(),
+            class,
+            ..mount(minor, root, point)
+        };
+        let disk = |minor, root, point, filesystem| {
+            sourced(
+                minor,
+                root,
+                point,
+                filesystem,
+                "/dev/sda",
+                MountClass::Block,
+            )
+        };
+        let memory =
+            |minor, root, point| sourced(minor, root, point, "tmpfs", "tmpfs", MountClass::Virtual);
+        assert_eq!(
+            entered_among(
+                "/",
+                &[
+                    disk(1, "/@", "/", "btrfs"),
+                    disk(2, "/data", "/data", "ext4")
+                ]
+            ),
+            Vec::<String>::new(),
+            "another filesystem, read from a disk of the same name"
+        );
+        assert_eq!(
+            entered_among(
+                "/run",
+                &[memory(1, "/a", "/run"), memory(2, "/b", "/run/b")]
+            ),
+            Vec::<String>::new(),
+            "every tmpfs has the same source"
         );
     }
 
@@ -234,7 +288,7 @@ mod tests {
                 "/",
                 &[
                     mount(DISK, "/@", "/"),
-                    mount(OTHER_DISK, "/", "/media/usb"),
+                    other_disk("/", "/media/usb"),
                     mount(DISK, "/@home", "/media/usb/home"),
                     mount(DISK, "/@home", "/srv/long/way/home"),
                 ]
@@ -248,7 +302,7 @@ mod tests {
     fn the_last_mount_at_a_path_is_the_one_seen() {
         let system = mount(DISK, "/@", "/");
         let home = mount(DISK, "/@home", "/home");
-        let other = mount(OTHER_DISK, "/", "/home");
+        let other = other_disk("/", "/home");
         let hidden = [system.clone(), home.clone(), other.clone()];
         assert_eq!(entered_among("/", &hidden), Vec::<String>::new());
         assert_eq!(entered_among("/", &[system, other, home]), ["/home"]);

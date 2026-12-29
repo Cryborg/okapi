@@ -379,7 +379,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 
 | Id | Vérifie | Montage en VM | Scénario | VM |
 |---|---|---|---|---|
-| SAN-001 | Disque sain : « Rien à signaler » | disques SATA et NVMe de QEMU | `disk_health` | oui |
+| SAN-001 | Disque sain : « Rien à signaler » | relevé sain simulé (SATA), disque NVMe de QEMU | `disk_health` | oui |
 | SAN-002 | Disque qui ne donne pas son état : « Inconnu », jamais « Rien à signaler » | disque principal, virtio | `disk_health` | oui |
 | SAN-003 | « À surveiller » : données illisibles (SATA), température (NVMe) | `udisksctl smart-simulate` ; avertissement posé dans QEMU | `disk_health` | oui |
 | SAN-004 | « Panne possible » : panne annoncée (SATA), réserve épuisée (NVMe) | idem | `disk_health` | oui |

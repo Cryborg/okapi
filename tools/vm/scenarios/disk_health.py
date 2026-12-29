@@ -1,7 +1,7 @@
 """« Santé des disques »: each disk under the state udisks2 gives reason for.
 
 The machine has three disks: the main one, virtio, has no health to give; the
-SATA and the NVMe ones are fine, then made to fail, the first from a reading
+SATA and the NVMe ones are fine, then made to fail, the first from readings
 udisks2 is told to use, the second by QEMU. The Home page then alerts about
 both, and hides one for good once told to. Okapi sends udisks2 its two
 readings and nothing else, and keeps out of its journal what names a disk.
@@ -27,6 +27,19 @@ def check_said(bench: Bench, check: str, model: str, state: str, *words: str) ->
     bench.check(all(word in said for word in words), f"{check}: {said!r}")
 
 
+def check_sent(bench: Bench) -> None:
+    """What one opening of the page sends udisks2. Okapi leaves the bus after
+    each reading: its calls are those of whoever is gone, or its own process,
+    while nothing here asks udisks2."""
+    before = len(common.bus_calls(bench, system=True))
+    disk_health.reopen(bench)
+    disk_health.wait_said(bench, config.NVME_MODEL, disk_health.FAILING)
+    others = common.bus_names(bench, system=True) - common.bus_names(bench, common.app_pid(bench), system=True)
+    calls = [call for call in common.bus_calls(bench, system=True)[before:] if call.sender not in others]
+    sent = {(call.interface, call.member) for call in calls}
+    bench.check(sent == SENT, f"SAN-005: udisks2 is sent the two readings and nothing else ({sorted(sent)})")
+
+
 def hide_an_alert(bench: Bench, failing: str, hidden: str) -> None:
     """Hides the alert about the disk `hidden`, and opens Okapi again: only that about `failing` is back."""
     common.open_screen(bench, "Accueil")
@@ -47,13 +60,16 @@ def hide_an_alert(bench: Bench, failing: str, hidden: str) -> None:
 
 def run(bench: Bench) -> None:
     sata, nvme = config.SATA_MODEL, config.NVME_MODEL
+    disk_health.read_sata_as_a_desktop(bench)
+    disk_health.simulate_sata(bench)
+    disk_health.warn_of_nvme(bench, 0)
     common.watch_bus(bench, f"destination='{disk_health.UDISKS}'", system=True)
     bench.launch_app()
 
     common.open_screen(bench, disk_health.PAGE)
     check_said(bench, "SAN-001", nvme, disk_health.FINE)
     check_said(bench, "SAN-001", sata, disk_health.FINE)
-    check_said(bench, "SAN-002", "vda", disk_health.UNKNOWN)
+    check_said(bench, "SAN-002", config.VIRTIO_MODEL, disk_health.UNKNOWN)
     bench.screenshot("sains")
 
     disk_health.simulate_sata(bench, pending=3)
@@ -70,11 +86,7 @@ def run(bench: Bench) -> None:
     check_said(bench, "SAN-004", nvme, disk_health.FAILING, "Sauvegardez vos données")
     bench.screenshot("panne-possible")
 
-    # Asked before Okapi is opened again under another name.
-    okapi = common.bus_names(bench, common.app_pid(bench), system=True)
-    calls = [call for call in common.bus_calls(bench, system=True) if call.sender in okapi]
-    sent = {(call.interface, call.member) for call in calls}
-    bench.check(sent == SENT, f"SAN-005: udisks2 is sent the two readings and nothing else ({sorted(sent)})")
+    check_sent(bench)
 
     hide_an_alert(bench, failing=sata, hidden=nvme)
 

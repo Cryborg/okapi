@@ -785,9 +785,9 @@ def app_pid(bench: Bench) -> int:
                                       "--value"])).strip())
 
 
-def bus_names(bench: Bench, pid: int, *, system: bool = False) -> set[str]:
-    """The unique names a process holds on a bus now."""
+def bus_names(bench: Bench, pid: int | None = None, *, system: bool = False) -> set[str]:
+    """The unique names a process holds on a bus now, or every process."""
     account, scope = (ROOT, "--system") if system else (bench.accounts.admin.name, "--user")
     listing = bench.run_as(account, shlex.join(["busctl", scope, "list", "--unique", "--no-legend"]))
     return {words[0] for words in (line.split() for line in listing.splitlines())
-            if len(words) > 1 and words[1] == str(pid)}
+            if len(words) > 1 and (pid is None or words[1] == str(pid))}

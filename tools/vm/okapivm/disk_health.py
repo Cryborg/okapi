@@ -62,6 +62,14 @@ def smart_blob(*, healthy: bool, reallocated: int, pending: int) -> bytes:
     return b"".join(tag + struct.pack(">I", len(chunk)) + bytes(chunk) for tag, chunk in chunks)
 
 
+def read_sata_as_a_desktop(bench: Bench) -> None:
+    """The base is a server's image, whose sg3-utils-udev, absent from a
+    desktop, keeps udev from telling that a SATA disk has SMART."""
+    bench.root("ln -s /dev/null /etc/udev/rules.d/55-scsi-sg3_id.rules && udevadm control --reload")
+    bench.root(shlex.join(["udevadm", "trigger", "--settle", SATA_DEVICE]))
+    bench.root(shlex.join(["systemctl", "restart", "udisks2"]))
+
+
 def simulate_sata(bench: Bench, *, healthy: bool = True, reallocated: int = 0, pending: int = 0) -> None:
     """Has udisks2 read the SATA disk's health from a file made here."""
     blob = smart_blob(healthy=healthy, reallocated=reallocated, pending=pending)

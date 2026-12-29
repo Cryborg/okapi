@@ -437,6 +437,7 @@ fn main() -> ExitCode {
     // Last, as it may take minutes: the session closing meanwhile must not
     // lose what the lines above write.
     updates.shut_down();
+    apps.wait_for_old_versions();
     tracing::info!("app closed");
     code
 }

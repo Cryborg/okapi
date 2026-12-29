@@ -460,8 +460,7 @@ pub(crate) fn exclusion_paths(
 /// The window closes: the work on `what` heard on `moving` is waited for a
 /// little, and what it said given. A move to the trash is renames, ended in
 /// that time (a cut one leaves at most a `.trashinfo` without its file, or a
-/// file in the trash not read again); old versions removed by their daemons
-/// may not be, and what goes after is not in the history.
+/// file in the trash not read again).
 pub(crate) fn wait_at_closing<T>(moving: &Receiver<T>, what: &str) -> Option<T> {
     let started = Instant::now();
     match moving.recv_timeout(CLOSING_WAIT) {

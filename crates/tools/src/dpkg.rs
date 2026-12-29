@@ -1,5 +1,9 @@
-//! What dpkg's own files say of dpkg (`/var/lib/dpkg`), read and never
-//! written: whether it is writing, or was cut short.
+//! What dpkg's own files say (`/var/lib/dpkg`), read and never written:
+//! whether it is writing, or was cut short; its packages ([`database`]), and
+//! those the distribution came with ([`base`]).
+
+pub mod base;
+pub mod database;
 
 use std::fs;
 use std::io;

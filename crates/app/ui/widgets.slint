@@ -806,3 +806,90 @@ export component ModalFrame inherits PopupWindow {
         }
     }
 }
+
+// A command the user runs in a terminal: selectable, and copied by its
+// button; never run (invariant 4).
+export component CommandToCopy inherits HorizontalLayout {
+    in property <string> command;
+    // What it is for: it tells two of them apart for a screen reader.
+    in property <string> subject;
+    // Beyond it, the end of the command is cut; it is copied whole.
+    in property <length> widest: Theme.unbounded;
+    callback copied;
+    // The keyboard came to it.
+    callback reached;
+    spacing: Theme.spacing-s;
+    Rectangle {
+        min-width: min(field.preferred-width, root.widest);
+        max-width: self.min-width;
+        height: max(field.preferred-height, Theme.control-height-compact);
+        clip: true;
+        background: Theme.surface-2;
+        border-width: Theme.border-width;
+        border-color: Theme.border;
+        border-radius: Theme.radius-small;
+        cross-axis-self-alignment: center;
+        field := HorizontalLayout {
+            x: 0;
+            width: self.preferred-width;
+            padding-top: Theme.spacing-xxs;
+            padding-bottom: Theme.spacing-xxs;
+            padding-left: Theme.spacing-s;
+            padding-right: Theme.spacing-s;
+            command-text := TextInput {
+                // Set back by `edited`, the text is bound no more: the
+                // command follows its line by hand (a sort moves another
+                // one onto it).
+                property <string> command: root.command;
+                changed command => {
+                    self.text = self.command;
+                }
+                text: self.command;
+                read-only: true;
+                single-line: true;
+                color: Theme.text;
+                font-size: Theme.font-small;
+                selection-background-color: Theme.accent-soft;
+                selection-foreground-color: Theme.text;
+                vertical-alignment: center;
+                accessible-label: @tr("Commande à copier");
+                accessible-description: root.subject;
+                // Read-only, it still takes the middle click's paste (Slint
+                // 1.18): the command comes back.
+                edited => {
+                    self.text = self.command;
+                }
+                changed has-focus => {
+                    if self.has-focus {
+                        root.reached();
+                    }
+                }
+            }
+        }
+        FocusRing {
+            shown: command-text.has-focus;
+            border-radius: Theme.radius-small;
+        }
+    }
+    ActionButton {
+        text: @tr("Copier");
+        kind: ButtonKind.ghost;
+        compact: true;
+        accessible-description: root.subject;
+        horizontal-stretch: 0;
+        cross-axis-self-alignment: center;
+        clicked => {
+            // A paste in the field is undone by its `edited`: it holds the
+            // command.
+            command-text.select-all();
+            command-text.copy();
+            command-text.clear-selection();
+            root.copied();
+        }
+        changed focused => {
+            if self.focused {
+                root.reached();
+            }
+        }
+    }
+}

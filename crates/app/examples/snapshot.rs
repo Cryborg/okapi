@@ -546,6 +546,9 @@ fn startup(window: &ui::AppWindow, scene: &str, language: Language) {
             },
         ])));
     }
+    if scene.starts_with("startup-services") {
+        global.set_services(ModelRc::new(VecModel::from(startup_services())));
+    }
     global.set_components(ModelRc::new(VecModel::from(
         [
             "Agenda",
@@ -564,6 +567,44 @@ fn startup(window: &ui::AppWindow, scene: &str, language: Language) {
         global.set_refused_title("Solaar".into());
         global.set_refusal(ui::StartupRefusal::DiskFull);
     }
+}
+
+/// The services of the machine the specification was measured on, one of
+/// them off, and one without a package nor a known memory.
+fn startup_services() -> Vec<ui::StartupService> {
+    let service = |title: &str, origin: &str, name: &str, megabytes: i32| ui::StartupService {
+        title: title.into(),
+        origin: origin.into(),
+        memory: ui::Size {
+            whole: megabytes,
+            unit: ui::SizeUnit::Megabyte,
+            ..ui::Size::default()
+        },
+        has_memory: megabytes > 0,
+        enabled: true,
+        command: format!("sudo systemctl disable {name}.service").into(),
+    };
+    vec![
+        service("MySQL Community Server", "mysql-server", "mysql", 473),
+        service(
+            "nvidia-powerd service",
+            "nvidia-kernel-common-595",
+            "nvidia-powerd",
+            4,
+        ),
+        service("Ollama Service", "ollama", "ollama", 0),
+        ui::StartupService {
+            enabled: false,
+            command: "sudo systemctl enable smbd.service".into(),
+            ..service("Samba SMB Daemon", "samba", "smbd", 0)
+        },
+        service(
+            "Web Services Dynamic Discovery host daemon",
+            "wsdd-server",
+            "a-service-whose-name-takes-more-than-its-field",
+            20,
+        ),
+    ]
 }
 
 /// The operations the History screen shows, newest first.

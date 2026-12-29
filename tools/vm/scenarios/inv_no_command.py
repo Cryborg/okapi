@@ -1,13 +1,13 @@
 """Invariant 4: Okapi runs no command but pkexec on its helper, and the helper none.
 
 auditd records every `execve` of the machine while the interface scans,
-copies the uv and pnpm commands the user runs by hand, gets the rights,
+copies the commands the user runs by hand (uv's, pnpm's, a service's), gets the rights,
 cleans the crash reports, vacuums systemd's journal and has Slint's logo
 clicked, then while the CLI cleans. Okapi's processes, followed from their own
 start through their children, run pkexec with its fixed arguments and the
 helper, nothing else, the window's frame and the logo's link included
 (INV-401); the helper starts nothing, the journal vacuumed without any
-`journalctl` (INV-402); uv and pnpm are never run (INV-403).
+`journalctl` (INV-402); the commands copied are never run (INV-403).
 """
 
 from __future__ import annotations
@@ -16,7 +16,7 @@ import re
 import shlex
 from dataclasses import dataclass
 
-from okapivm import cleaner, common, config
+from okapivm import cleaner, common, config, startup
 from okapivm.bench import Bench
 
 TAGS = ["invariants", "admin", "helper", "audit"]
@@ -32,6 +32,8 @@ PKEXEC_ARGUMENTS = [PKEXEC, "--disable-internal-agent", config.helper_paths().he
 OKAPI_PROGRAMS = {f"{config.GUEST_BINARIES}/okapi-app", f"{config.GUEST_BINARIES}/okapi"}
 NEVER_RUN = {"journalctl", "uv", "pnpm"}
 BY_HAND = {"uv cache prune", "pnpm store prune"}
+SERVICE = "okapi-vm-service"
+SERVICE_TITLE = "Serveur"
 GROUPS = [cleaner.CRASH_REPORTS, cleaner.JOURNAL_LOGS]
 JOURNAL = "/var/log/journal"
 # What the base image leaves to clean, excluded so that the groups this scenario
@@ -128,6 +130,8 @@ def run(bench: Bench) -> None:
     bench.advance_clock(AGING_SECONDS)
     bench.root(shlex.join(["auditctl", "-a", "always,exit", "-F", "arch=b64", "-S", "execve,execveat",
                            "-k", AUDIT_KEY]))
+    unit = f"[Unit]\nDescription={SERVICE_TITLE}\n[Install]\nWantedBy=multi-user.target\n"
+    bench.root(common.write_files({f"/etc/systemd/system/{SERVICE}.service": unit}))
     offset = int(bench.root(shlex.join(["stat", "--format=%s", AUDIT_LOG])))
 
     cleaner.scan(bench)
@@ -135,13 +139,18 @@ def run(bench: Bench) -> None:
     copied = set()
     for index in range(len(BY_HAND)):
         bench.ui.click("Copier", role="button", index=index)
-        copied.add(bench.user("WAYLAND_DISPLAY=wayland-0 wl-paste --no-newline", check=False).strip())
+        copied.add(startup.clipboard(bench))
     bench.check(copied == BY_HAND, f"INV-403: « Copier » puts the commands to run by hand in the clipboard ({copied})")
     bench.ui.click("Déplier Système", role="button")
     cleaner.obtain_rights(bench)
     cleaner.check_groups(bench, *GROUPS)
     cleaner.clean(bench)
     bench.screenshot("recu")
+    common.open_screen(bench, startup.PAGE)
+    bench.ui.wait(pattern=f"^{SERVICE_TITLE}, ")
+    command = startup.copied_command(bench, SERVICE_TITLE)
+    bench.check(command == f"sudo systemctl enable {SERVICE}.service",
+                f"INV-403: a service's command is put in the clipboard ({command!r})")
     common.open_screen(bench, "À propos")
     bench.click_at(*bench.ui.center(bench.ui.node("#MadeWithSlint")))
     bench.screenshot("a-propos")
@@ -185,5 +194,7 @@ def run(bench: Bench) -> None:
     bench.log(f"last receipt: {receipt}")
 
     others = [record for record in run_below if record not in pkexecs and record not in helpers]
+    enabled = bench.root(shlex.join(["systemctl", "is-enabled", SERVICE]), check=False).strip()
+    bench.check(enabled == "disabled", f"INV-403: the service is left as it was ({enabled})")
     bench.check(not others, "INV-401: nothing else is run below Okapi, neither by the window's frame nor by "
                             f"Slint's logo ({[str(record) for record in others]})")

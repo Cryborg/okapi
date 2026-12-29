@@ -239,7 +239,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 |---|---|---|---|---|
 | INV-401 | Okapi ne lance aucune commande hormis pkexec sur le helper, programme et arguments fixes | `auditd` (ou `bpftrace` sur `execve`) pendant un scénario complet du nettoyeur → seuls `pkexec --disable-internal-agent /usr/libexec/okapi/okapi-helper` et le helper | `inv_no_command` | oui (`auditd` à provisionner) |
 | INV-402 | Le helper ne lance rien, même pour le vacuum (aucun `journalctl`) | même trace pendant ADM-015 | `inv_no_command` | oui |
-| INV-403 | uv, pnpm : rien lancé | même trace pendant RGL-018 | `inv_no_command` | oui |
+| INV-403 | uv, pnpm, `systemctl` d'un service : rien lancé | même trace pendant RGL-018 et la copie de la commande d'un service | `inv_no_command` | oui |
 | INV-404 | Docker ne reçoit que `POST /build/prune` figé ; l'analyse ne s'y connecte pas | voir DCK-002, DCK-003 | `docker_prune` | oui |
 | INV-405 | systemd de la session : seulement `ListUnitsByPatterns` et `KillUnit(scope, "all", 15 puis 9)` d'un scope de l'appli à désinstaller | `dbus-monitor --session` pendant APP-009 → appels exacts | `apps_close_scopes` | oui |
 | INV-406 | Jamais un scope où tournent Okapi ou un ancêtre : Okapi lancé depuis le scope d'un gnome-terminal qu'on désinstalle | lancer Okapi depuis gnome-terminal (même scope), demander de désinstaller un `.deb` factice dont le lanceur est celui du terminal → rien fermé, message | `apps_close_scopes` | oui |
@@ -454,6 +454,9 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | DEM-007 | Écriture refusée : bandeau, interrupteur laissé allumé | `chmod a-w ~/.config/autostart` | `startup_programs` | oui |
 | DEM-008 | Un snap qui déclare `autostart` : listé, coupé, puis remis, et snapd suit | snap d'essai sur `core24` (réseau) | `startup_snap` | oui |
 | DEM-009 | Le snap mis à jour une fois coupé reste coupé | version 2.0 installée par-dessus | `startup_snap` | oui |
+| DEM-010 | « Lancés avec l'ordinateur » ne montre aucun service d'Ubuntu, et un service ajouté y est avec son paquet et sa mémoire | seuls les paquets ajoutés par le banc, puis `mysql-server` installé | `startup_services` | oui |
+| DEM-011 | La commande copiée le coupe : la ligne le dit au retour de la fenêtre, il ne tourne plus après un redémarrage, ni après la réinstallation du paquet | `wl-paste`, commande lancée depuis un terminal ouvert par-dessus, `reboot` | `startup_services` | oui |
+| DEM-012 | L'autre commande le remet : il tourne après un redémarrage | `reboot` | `startup_services` | oui |
 
 ### DCK : Docker
 
@@ -544,13 +547,13 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 | RST | 8 | 0 |
 | OLD | 7 | 0 |
 | MAJ | 13 | 2 |
-| DEM | 9 | 0 |
+| DEM | 12 | 0 |
 | DCK | 7 | 0 |
 | CLI | 17 | 0 |
 | LNG | 6 | 0 |
 | CLV | 9 | 0 |
 | PKG | 4 | 0 |
-| **Total** | **339** | **12** |
+| **Total** | **342** | **12** |
 
 INV se répartit en 8 (invariant 1), 9 (2), 10 (3), 8 (4), 6 (5), 8 (6), 18 (7).
 
@@ -572,6 +575,6 @@ Chaque lot est un ensemble de scénarios qu'une session écrit seule, en une jou
 | L10 `accueil-reglages-historique` | ACC, RGG, HIS | 8 : `home_layout`, `home_recoverable`, `home_monitor`, `settings_basics`, `settings_exclusions`, `settings_custom_folders`, `settings_files`, `history_view` | ACC (sauf 018), RGG, HIS, INV-607, 608 | BIB-01, 03, 06, 11 ; `nfs-kernel-server` pour ACC-014 (facultatif) |
 | L11 `cli-docker-disque` | CLI, DCK, DSK | 6 : `cli_scan`, `cli_clean`, `cli_options`, `cli_exit_codes`, `docker_prune`, `disk_usage_browse` | CLI, DCK, DSK, INV-107, 404 | BIB-05, 09 (groupe docker) ; Docker est déjà dans l'image |
 | L12 `navigation-langue-clavier` | NAV, LNG, CLV | 6 : `nav_sidebar`, `nav_closing`, `lang_english`, `keyboard_modals`, `keyboard_tour`, `keyboard_orca` | NAV (sauf 011), LNG, CLV | BIB-01, 02, 04 ; le pilote doit accepter les noms anglais (il cherche par nom affiché : rien à changer) ; CLV-001 passe par les modales des autres écrans, ouvertes par ses propres préparations |
-| L13 `demarrage` | DEM | 2 : `startup_programs`, `startup_snap` | DEM | le réseau pour `startup_snap` (base `core24`) |
+| L13 `demarrage` | DEM | 3 : `startup_programs`, `startup_snap`, `startup_services` | DEM | le réseau pour `startup_snap` (base `core24`) et `startup_services` (`mysql-server`) |
 
 Ordre conseillé : la bibliothèque (BIB-01 à 06) d'abord, car presque tous les lots en ont besoin ; puis L01 et L02, qui fixent la manière d'écrire un scénario du nettoyeur ; les autres en parallèle. L07 et L08 attendent la même image de base (flatpak) : la préparer une seule fois avant de les lancer. Chaque scénario se lance seul (`okapi-vm run <nom>`) ; les entrées d'un même scénario se suivent sur la même VM, donc une entrée qui casse l'état d'une autre (`chmod 000`, démon arrêté) passe en dernier ou rétablit l'état.

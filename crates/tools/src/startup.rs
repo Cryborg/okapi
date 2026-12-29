@@ -2,15 +2,18 @@
 //! freedesktop's specification, the user's and the system's, and from those
 //! the snaps keep in their own folders, and turned off or on by the key
 //! `Hidden` of the user's file. Nothing is run, nothing is deleted, and a
-//! file of the system is never written: the user's copy wins over it.
+//! file of the system is never written: the user's copy wins over it. The
+//! services started with the computer are only listed ([`services`]).
 
 mod edit;
 mod files;
 mod judgement;
+pub mod services;
 mod session;
 mod snaps;
 #[cfg(test)]
 mod tests;
+mod unit;
 
 use std::collections::BTreeMap;
 use std::io;
@@ -22,6 +25,7 @@ use okapi_rules::Language;
 use thiserror::Error;
 
 use judgement::Refusal;
+use services::ServicePlaces;
 pub use snaps::SnapPlaces;
 
 /// How an `autostart` file ends.
@@ -42,6 +46,7 @@ pub struct Places {
     /// The folders of `PATH`, where a program named without one is.
     pub programs: Vec<PathBuf>,
     pub language: Language,
+    pub services: ServicePlaces,
 }
 
 impl Places {
@@ -58,6 +63,7 @@ impl Places {
                 .map(|path| std::env::split_paths(&path).collect())
                 .unwrap_or_default(),
             language,
+            services: ServicePlaces::system(),
         })
     }
 }
@@ -238,18 +244,20 @@ pub fn set(places: &Places, name: &EntryName, enabled: bool) -> Result<(), SetEr
     done.map(|_| ())
 }
 
-/// The names of `autostart` files among `names`, in order; one that is not
-/// UTF-8 is left out and traced.
+/// The names of `autostart` files among `names`, in order.
 fn desktop_files(names: Vec<std::ffi::OsString>) -> std::collections::BTreeSet<String> {
-    names
-        .into_iter()
-        .filter_map(|name| {
-            name.into_string()
-                .inspect_err(|name| tracing::debug!(?name, "a name not in UTF-8 left out"))
-                .ok()
-        })
+    text_names(names)
         .filter(|name| name.ends_with(DESKTOP_SUFFIX))
         .collect()
+}
+
+/// `names` as text; one that is not UTF-8 is left out and traced.
+fn text_names(names: Vec<std::ffi::OsString>) -> impl Iterator<Item = String> {
+    names.into_iter().filter_map(|name| {
+        name.into_string()
+            .inspect_err(|name| tracing::debug!(?name, "a name not in UTF-8 left out"))
+            .ok()
+    })
 }
 
 /// The names in the folder at `path`, none when there is no such folder.

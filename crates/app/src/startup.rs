@@ -5,6 +5,10 @@
 //! line turns once its file is written, and is left as it was with the
 //! reason said otherwise. The list is read again after the last of them: a
 //! reading still under way by then may tell what was before, and is dropped.
+//!
+//! With them, the services started with the computer, which Okapi never
+//! turns: each shows the command that does, to copy. The list is read again
+//! as the window comes back to the front, from the terminal it was run in.
 
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -17,11 +21,12 @@ use std::time::{Duration, Instant};
 
 use okapi_rules::Language;
 use okapi_tools::apps::icons::{self, IconPixels, IconRoots};
+use okapi_tools::startup::services::{self, Service, ServicePlaces};
 use okapi_tools::startup::{self, EntryKind, EntryName, Places, SetError, StartupEntry};
-use slint::{ComponentHandle as _, ModelRc, VecModel};
+use slint::{ComponentHandle as _, Model as _, ModelRc, VecModel};
 
 use crate::saving::LAST_WRITE_WAIT;
-use crate::shown::show;
+use crate::shown::{show, size};
 use crate::sorting::by_name;
 use crate::ui;
 
@@ -33,6 +38,9 @@ const ANSWER_EVERY: Duration = Duration::from_millis(50);
 /// The programs listed; `None` when they cannot be read, which the engine
 /// traces.
 type List = Arc<dyn Fn(&Places) -> Option<Vec<StartupEntry>> + Send + Sync>;
+/// The services listed, none when they cannot be told, which the engine
+/// traces.
+type Services = Arc<dyn Fn(&ServicePlaces) -> Vec<Service> + Send + Sync>;
 type Set = Arc<dyn Fn(&Places, &EntryName, bool) -> Result<(), SetError> + Send + Sync>;
 
 /// What the screen reads and writes of the machine: the session's, or a
@@ -41,6 +49,7 @@ type Set = Arc<dyn Fn(&Places, &EntryName, bool) -> Result<(), SetError> + Send 
 pub struct StartupSeams {
     pub places: Rc<dyn Fn(Language) -> Option<Places>>,
     pub list: List,
+    pub services: Services,
     pub set: Set,
     pub icons: IconRoots,
 }
@@ -58,6 +67,7 @@ impl StartupSeams {
         Self {
             places: Rc::new(Places::session),
             list: Arc::new(|places| startup::list(places).ok()),
+            services: Arc::new(|places| services::list(places).unwrap_or_default()),
             set: Arc::new(startup::set),
             icons: IconRoots::system(),
         }
@@ -65,7 +75,13 @@ impl StartupSeams {
 }
 
 /// A program read, and its icon when it has one.
-type Read = (StartupEntry, Option<IconPixels>);
+type Program = (StartupEntry, Option<IconPixels>);
+
+/// What a reading of the machine gave.
+struct Read {
+    programs: Vec<Program>,
+    services: Vec<Service>,
+}
 
 /// A program of the list, as the engine names it and as it is shown.
 struct Line {
@@ -74,7 +90,7 @@ struct Line {
 }
 
 impl Line {
-    fn of((entry, icon): Read) -> Self {
+    fn of((entry, icon): Program) -> Self {
         Self {
             shown: ui::StartupLine {
                 title: entry.title.into(),
@@ -87,6 +103,29 @@ impl Line {
             },
             name: entry.name,
         }
+    }
+}
+
+/// The command that turns `service` the other way, shown to copy and never
+/// run (invariant 4): only the service's name comes from the system, and
+/// [`services::ServiceName`] holds no other character than a command's own.
+fn command(service: &Service) -> String {
+    let verb = if service.enabled { "disable" } else { "enable" };
+    format!("sudo systemctl {verb} {}", service.name.as_str())
+}
+
+fn service_line(service: Service) -> ui::StartupService {
+    ui::StartupService {
+        command: command(&service).into(),
+        origin: service
+            .package
+            .as_deref()
+            .unwrap_or(service.name.short())
+            .into(),
+        has_memory: service.memory.is_some(),
+        memory: size(service.memory.unwrap_or_default()),
+        enabled: service.enabled,
+        title: service.title.into(),
     }
 }
 
@@ -103,7 +142,7 @@ struct State {
     seams: StartupSeams,
     places: Option<Places>,
     on_page: bool,
-    reading: Option<Receiver<Option<Vec<Read>>>>,
+    reading: Option<Receiver<Option<Read>>>,
     /// The reading under way may tell what was before a turn, or was asked
     /// again.
     stale: bool,
@@ -116,6 +155,7 @@ struct State {
     components: Vec<Line>,
     programs_model: Rc<VecModel<ui::StartupLine>>,
     components_model: Rc<VecModel<ui::StartupLine>>,
+    services_model: Rc<VecModel<ui::StartupService>>,
     timer: slint::Timer,
 }
 
@@ -165,11 +205,13 @@ impl StartupScreen {
             components: Vec::new(),
             programs_model: Rc::new(VecModel::default()),
             components_model: Rc::new(VecModel::default()),
+            services_model: Rc::new(VecModel::default()),
             timer: slint::Timer::default(),
         };
         let global = window.global::<ui::Startup>();
         global.set_programs(ModelRc::from(Rc::clone(&state.programs_model)));
         global.set_components(ModelRc::from(Rc::clone(&state.components_model)));
+        global.set_services(ModelRc::from(Rc::clone(&state.services_model)));
         let screen = Self(Rc::new(RefCell::new(state)));
         let weak = Rc::downgrade(&screen.0);
         let on = move |action: fn(&Self)| {
@@ -189,6 +231,12 @@ impl StartupScreen {
                 Self(state).toggle(component, index);
             }
         });
+        let weak = Rc::downgrade(&screen.0);
+        global.on_command_copied(move |index| {
+            if let Some(state) = weak.upgrade() {
+                Self(state).command_copied(index);
+            }
+        });
         screen
     }
 
@@ -201,6 +249,28 @@ impl StartupScreen {
             self.read();
         } else {
             self.say_refused(None);
+        }
+    }
+
+    /// The window came back to the front: a command copied may have been run
+    /// meanwhile.
+    pub fn window_back(&self) {
+        if self.0.borrow().on_page {
+            self.read();
+        }
+    }
+
+    /// Traces that the command of the service at `index` was copied: asked
+    /// only, Slint does not say whether the system's clipboard got it.
+    fn command_copied(&self, index: i32) {
+        let state = self.0.borrow();
+        let copied = usize::try_from(index)
+            .ok()
+            .and_then(|index| state.services_model.row_data(index));
+        if let Some(service) = copied {
+            tracing::info!(command = %service.command, "copy of a service's command asked");
+        } else {
+            tracing::warn!(index, "a command copied from no service shown");
         }
     }
 
@@ -242,6 +312,7 @@ impl StartupScreen {
             return false;
         };
         let list = Arc::clone(&state.seams.list);
+        let services = Arc::clone(&state.seams.services);
         let roots = state.seams.icons.clone();
         let (sender, receiver) = mpsc::channel();
         let span = tracing::info_span!("startup_screen");
@@ -249,7 +320,10 @@ impl StartupScreen {
             .name(READER_NAME.to_owned())
             .spawn(move || {
                 let _span = span.entered();
-                let read = list(&places).map(|entries| with_icons(entries, &roots));
+                let read = list(&places).map(|entries| Read {
+                    programs: with_icons(entries, &roots),
+                    services: by_title(services(&places.services)),
+                });
                 if sender.send(read).is_err() {
                     tracing::debug!("programs of the session read for a screen gone");
                 }
@@ -313,7 +387,7 @@ impl StartupScreen {
         }
     }
 
-    fn take_reading(&self, read: Option<Vec<Read>>) {
+    fn take_reading(&self, read: Option<Read>) {
         let outdated = {
             let mut state = self.0.borrow_mut();
             state.reading = None;
@@ -331,8 +405,10 @@ impl StartupScreen {
         };
         {
             let mut state = self.0.borrow_mut();
-            let (components, programs): (Vec<_>, Vec<_>) = read
-                .unwrap_or_default()
+            let (programs, services) = read
+                .map(|read| (read.programs, read.services))
+                .unwrap_or_default();
+            let (components, programs): (Vec<_>, Vec<_>) = programs
                 .into_iter()
                 .partition(|(entry, _)| entry.kind == EntryKind::SystemComponent);
             state.components = components.into_iter().map(Line::of).collect();
@@ -340,10 +416,15 @@ impl StartupScreen {
             tracing::debug!(
                 programs = state.programs.len(),
                 components = state.components.len(),
+                services = services.len(),
                 ?outcome,
                 "programs of the session shown"
             );
             state.show_lines();
+            show(
+                &state.services_model,
+                services.into_iter().map(service_line).collect(),
+            );
         }
         self.with_global(|global| global.set_reading(outcome));
     }
@@ -526,7 +607,7 @@ impl StartupScreen {
 
 /// `entries` from A by their titles, each with its icon when it has one that
 /// can be drawn.
-fn with_icons(mut entries: Vec<StartupEntry>, roots: &IconRoots) -> Vec<Read> {
+fn with_icons(mut entries: Vec<StartupEntry>, roots: &IconRoots) -> Vec<Program> {
     entries.sort_by(|left, right| by_name(&left.title, &right.title));
     entries
         .into_iter()
@@ -540,6 +621,11 @@ fn with_icons(mut entries: Vec<StartupEntry>, roots: &IconRoots) -> Vec<Read> {
             (entry, icon)
         })
         .collect()
+}
+
+fn by_title(mut services: Vec<Service>) -> Vec<Service> {
+    services.sort_by(|left, right| by_name(&left.title, &right.title));
+    services
 }
 
 fn refusal(error: &SetError) -> ui::StartupRefusal {

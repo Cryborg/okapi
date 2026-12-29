@@ -33,6 +33,13 @@ impl Session {
             desktops: desktops.iter().map(|&name| name.to_owned()).collect(),
             programs: vec![below("bin")],
             language: Language::French,
+            services: ServicePlaces {
+                configured: below("etc"),
+                given: below("usr"),
+                dpkg: below("dpkg"),
+                running: below("cgroup"),
+                distribution: None,
+            },
         };
         Self { root, places }
     }

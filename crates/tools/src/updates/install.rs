@@ -17,7 +17,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
-use crate::packages::dpkg;
+use crate::dpkg;
 use crate::packages::packagekit::{
     self, Package, PackageId, PackageKitError, Updated, Updating, error_code, info, status,
 };

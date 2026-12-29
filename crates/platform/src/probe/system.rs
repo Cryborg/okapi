@@ -155,10 +155,26 @@ pub(crate) fn parse_uptime(text: &str) -> io::Result<Duration> {
 /// [`io::ErrorKind::Unsupported`] outside Linux.
 #[cfg(target_os = "linux")]
 pub fn distribution() -> io::Result<Option<String>> {
+    os_release("PRETTY_NAME")
+}
+
+/// The identifier of the distribution (`ubuntu`), `None` when it does not
+/// tell one.
+///
+/// # Errors
+///
+/// As [`distribution`].
+#[cfg(target_os = "linux")]
+pub fn distribution_id() -> io::Result<Option<String>> {
+    os_release("ID")
+}
+
+#[cfg(target_os = "linux")]
+fn os_release(key: &str) -> io::Result<Option<String>> {
     let mut last_error = io::Error::from(io::ErrorKind::NotFound);
     for path in OS_RELEASE {
         match read_capped(Path::new(path), SMALL_FILE_LIMIT) {
-            Ok(text) => return Ok(parse_pretty_name(&text)),
+            Ok(text) => return Ok(parse_os_release(&text, key)),
             Err(error) => last_error = error,
         }
     }
@@ -175,11 +191,22 @@ pub fn distribution() -> io::Result<Option<String>> {
     super::unsupported()
 }
 
-/// `PRETTY_NAME` of an `os-release` text, its quotes and escapes removed.
-pub(crate) fn parse_pretty_name(text: &str) -> Option<String> {
+/// The identifier of the distribution: unknown here.
+///
+/// # Errors
+///
+/// [`io::ErrorKind::Unsupported`].
+#[cfg(not(target_os = "linux"))]
+pub fn distribution_id() -> io::Result<Option<String>> {
+    super::unsupported()
+}
+
+/// The value of `key` in an `os-release` text, its quotes and escapes
+/// removed.
+pub(crate) fn parse_os_release(text: &str, key: &str) -> Option<String> {
     let value = text
         .lines()
-        .find_map(|line| line.trim().strip_prefix("PRETTY_NAME="))?;
+        .find_map(|line| line.trim().strip_prefix(key)?.strip_prefix('='))?;
     let unquoted = value
         .strip_prefix('"')
         .and_then(|inner| inner.strip_suffix('"'))
@@ -329,23 +356,31 @@ mod tests {
     #[test]
     fn the_distribution_name_loses_its_quotes_and_escapes() {
         assert_eq!(
-            parse_pretty_name("NAME=\"Ubuntu\"\nPRETTY_NAME=\"Ubuntu 26.04.1 LTS\"\n").as_deref(),
+            parse_os_release(
+                "NAME=\"Ubuntu\"\nPRETTY_NAME=\"Ubuntu 26.04.1 LTS\"\n",
+                "PRETTY_NAME"
+            )
+            .as_deref(),
             Some("Ubuntu 26.04.1 LTS")
         );
         assert_eq!(
-            parse_pretty_name("PRETTY_NAME='Arch Linux'").as_deref(),
+            parse_os_release("PRETTY_NAME='Arch Linux'", "PRETTY_NAME").as_deref(),
             Some("Arch Linux")
         );
         assert_eq!(
-            parse_pretty_name(r#"PRETTY_NAME="Say \"hi\" \$HOME""#).as_deref(),
+            parse_os_release(r#"PRETTY_NAME="Say \"hi\" \$HOME""#, "PRETTY_NAME").as_deref(),
             Some(r#"Say "hi" $HOME"#)
         );
         assert_eq!(
-            parse_pretty_name("PRETTY_NAME=Gentoo").as_deref(),
+            parse_os_release("PRETTY_NAME=Gentoo", "PRETTY_NAME").as_deref(),
             Some("Gentoo")
         );
-        assert_eq!(parse_pretty_name("NAME=Ubuntu\n"), None);
-        assert_eq!(parse_pretty_name("PRETTY_NAME=\"\""), None);
+        assert_eq!(parse_os_release("NAME=Ubuntu\n", "PRETTY_NAME"), None);
+        assert_eq!(
+            parse_os_release("VERSION_ID=\"26.04\"\nID=ubuntu\nID_LIKE=debian\n", "ID").as_deref(),
+            Some("ubuntu")
+        );
+        assert_eq!(parse_os_release("PRETTY_NAME=\"\"", "PRETTY_NAME"), None);
     }
 
     #[cfg(target_os = "linux")]

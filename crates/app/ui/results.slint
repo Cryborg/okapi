@@ -3,7 +3,7 @@
 import { ScrollView } from "std-widgets.slint";
 import { Theme, Screen } from "theme.slint";
 import {
-    ActionButton, Banner, ButtonKind, Badge, Card, CheckMark, Detail, Footer, FocusRing, Icon,
+    ActionButton, Banner, ButtonKind, Badge, Card, CheckMark, CommandToCopy, Detail, Footer, FocusRing, Icon,
     IconButton, IconNote, Line, ModalFrame, SilentDetail, SilentLine, SortHeader, Title,
 } from "widgets.slint";
 import {
@@ -345,78 +345,15 @@ component ResultLine inherits VerticalLayout {
                         if line.badge == ResultBadge.admin && root.noted: SilentDetail {
                             text: root.note;
                         }
-                        // The command the user runs by hand: selectable,
-                        // and copied by its button; never run (invariant 4).
-                        if line.command != "": HorizontalLayout {
+                        if line.command != "": CommandToCopy {
                             alignment: start;
-                            spacing: Theme.spacing-s;
-                            Rectangle {
-                                background: Theme.surface-2;
-                                border-width: Theme.border-width;
-                                border-color: Theme.border;
-                                border-radius: Theme.radius-small;
-                                HorizontalLayout {
-                                    padding-top: Theme.spacing-xxs;
-                                    padding-bottom: Theme.spacing-xxs;
-                                    padding-left: Theme.spacing-s;
-                                    padding-right: Theme.spacing-s;
-                                    command-text := TextInput {
-                                        // Set back by `edited`, the text is
-                                        // bound no more: the command follows
-                                        // the line by hand (a sort moves
-                                        // another group onto it).
-                                        property <string> command: line.command;
-                                        changed command => {
-                                            self.text = self.command;
-                                        }
-                                        text: self.command;
-                                        read-only: true;
-                                        single-line: true;
-                                        color: Theme.text;
-                                        font-size: Theme.font-small;
-                                        selection-background-color: Theme.accent-soft;
-                                        selection-foreground-color: Theme.text;
-                                        vertical-alignment: center;
-                                        accessible-label: @tr("Commande à copier");
-                                        accessible-description: root.name;
-                                        // Read-only, it still takes the
-                                        // middle click's paste (Slint
-                                        // 1.18): the command comes back.
-                                        edited => {
-                                            self.text = self.command;
-                                        }
-                                        changed has-focus => {
-                                            if self.has-focus {
-                                                root.focused(root.y, root.height);
-                                            }
-                                        }
-                                    }
-                                }
-                                FocusRing {
-                                    shown: command-text.has-focus;
-                                    border-radius: Theme.radius-small;
-                                }
+                            command: line.command;
+                            subject: root.name;
+                            copied => {
+                                Cleaner.command-copied(root.index);
                             }
-                            ActionButton {
-                                text: @tr("Copier");
-                                kind: ButtonKind.ghost;
-                                compact: true;
-                                // Two lines have such a button: their names
-                                // tell them apart.
-                                accessible-description: root.name;
-                                clicked => {
-                                    // A paste in the field is undone by its
-                                    // `edited`: it holds the line's command.
-                                    command-text.select-all();
-                                    command-text.copy();
-                                    command-text.clear-selection();
-                                    Cleaner.command-copied(root.index);
-                                }
-                                changed focused => {
-                                    if self.focused {
-                                        root.focused(root.y, root.height);
-                                    }
-                                }
+                            reached => {
+                                root.focused(root.y, root.height);
                             }
                         }
                         // Below the name, never beside it: a long name keeps

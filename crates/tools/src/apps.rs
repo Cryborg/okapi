@@ -4,7 +4,6 @@
 //! command; their icons turned into pixels with bounds ([`icons`]); their
 //! folders measured without following a link ([`measure`]).
 
-pub mod dpkg;
 pub mod flatpak;
 pub mod icons;
 pub mod leftovers;
@@ -27,6 +26,7 @@ use std::sync::mpsc::Sender;
 
 use okapi_rules::Language;
 
+use crate::dpkg::{self, database};
 use icons::{IconPixels, IconRoots};
 use measure::Measured;
 
@@ -343,8 +343,8 @@ impl DebPlaces {
     #[must_use]
     pub fn system() -> Self {
         Self {
-            dpkg: PathBuf::from(crate::packages::dpkg::DPKG_DIRECTORY),
-            extended_states: PathBuf::from(dpkg::EXTENDED_STATES),
+            dpkg: PathBuf::from(dpkg::DPKG_DIRECTORY),
+            extended_states: PathBuf::from(database::EXTENDED_STATES),
             root: PathBuf::from("/"),
         }
     }
@@ -352,9 +352,9 @@ impl DebPlaces {
 
 /// What dpkg and apt say now.
 struct DebState {
-    status: dpkg::Status,
+    status: database::Status,
     /// Which came as dependencies: `None` when apt cannot say.
-    automatic: Option<dpkg::Automatic>,
+    automatic: Option<database::Automatic>,
     /// The launchers of each package, by its list's name.
     launchers: Vec<(String, PathBuf)>,
     unreadable_lists: usize,
@@ -363,7 +363,7 @@ struct DebState {
 /// What dpkg and apt say now, or what the source is when they cannot be
 /// read.
 fn deb_state(places: &DebPlaces) -> Result<DebState, SourceReading> {
-    match crate::packages::dpkg::pending_updates(&places.dpkg) {
+    match dpkg::pending_updates(&places.dpkg) {
         Ok(0) => {}
         Ok(pending) => {
             tracing::info!(pending, "dpkg is writing: packages read later");
@@ -379,7 +379,7 @@ fn deb_state(places: &DebPlaces) -> Result<DebState, SourceReading> {
         }
     }
     let status = match std::fs::read_to_string(places.dpkg.join("status")) {
-        Ok(text) => dpkg::parse_status(&text),
+        Ok(text) => database::parse_status(&text),
         Err(error) => {
             tracing::warn!(%error, "dpkg status unreadable");
             return Err(SourceReading::Failed(error.to_string()));
@@ -388,17 +388,17 @@ fn deb_state(places: &DebPlaces) -> Result<DebState, SourceReading> {
     // Unknown, the origin is never said; absent, nothing came as a
     // dependency.
     let automatic = match std::fs::read_to_string(&places.extended_states) {
-        Ok(text) => Some(dpkg::parse_automatic(&text)),
+        Ok(text) => Some(database::parse_automatic(&text)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             tracing::info!("no apt extended states: every package asked for");
-            Some(dpkg::Automatic::default())
+            Some(database::Automatic::default())
         }
         Err(error) => {
             tracing::warn!(%error, "apt's extended states unreadable: origins unknown");
             None
         }
     };
-    let (launchers, unreadable_lists) = dpkg::launchers(&places.dpkg).map_err(|error| {
+    let (launchers, unreadable_lists) = database::launchers(&places.dpkg).map_err(|error| {
         tracing::warn!(%error, "dpkg lists unreadable");
         SourceReading::Failed(error.to_string())
     })?;

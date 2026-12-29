@@ -18,7 +18,7 @@ use std::time::{Duration, SystemTime};
 
 use okapi_rules::Variable;
 use okapi_store::SeenApps;
-use okapi_tools::apps::dpkg;
+use okapi_tools::dpkg::database;
 
 /// How long a folder must have been left alone to be proposed, in days.
 const LEFT_ALONE_DAYS: u64 = 90;
@@ -115,7 +115,7 @@ fn days(since: SystemTime, now: SystemTime) -> u64 {
 
 /// Who left something, by the name it is known by (lower case): the deb
 /// packages removed (dpkg's log, `rc`) and those Okapi saw.
-fn former_owners(status: &dpkg::Status) -> BTreeMap<String, BTreeSet<String>> {
+fn former_owners(status: &database::Status) -> BTreeMap<String, BTreeSet<String>> {
     let mut owners: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut own = |name: &str, package: &str| {
         owners
@@ -126,7 +126,7 @@ fn former_owners(status: &dpkg::Status) -> BTreeMap<String, BTreeSet<String>> {
     for log in DPKG_LOGS {
         match okapi_platform::read_regular_capped(Path::new(log), LOG_LIMIT) {
             Ok(bytes) => {
-                for package in dpkg::parse_removals(&String::from_utf8_lossy(&bytes)) {
+                for package in database::parse_removals(&String::from_utf8_lossy(&bytes)) {
                     own(&package, &package);
                 }
             }
@@ -209,9 +209,8 @@ fn main() {
     let now = SystemTime::now();
     let variables = okapi_platform::template_variables().unwrap();
     let cache = variables.value_of(Variable::Cache).unwrap().to_path_buf();
-    let status = dpkg::parse_status(
-        &fs::read_to_string(Path::new(okapi_tools::packages::dpkg::DPKG_DIRECTORY).join("status"))
-            .unwrap(),
+    let status = database::parse_status(
+        &fs::read_to_string(Path::new(okapi_tools::dpkg::DPKG_DIRECTORY).join("status")).unwrap(),
     );
     let installed: BTreeSet<String> = status
         .installed

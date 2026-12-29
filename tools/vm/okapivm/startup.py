@@ -9,7 +9,7 @@ import shlex
 import time
 
 from . import common
-from .bench import ROOT, Bench, ScenarioFailure
+from .bench import ROOT, SSH_READY_TIMEOUT_SECONDS, WAYLAND_DISPLAY, Bench, ScenarioFailure
 
 PAGE = "Démarrage"
 # How AT-SPI names a switch, and says it on.
@@ -18,6 +18,9 @@ CHECKED = "pressed"
 ENABLED = "enabled"
 COMPONENTS = "^Composants du système, "
 TURN_OFF = "Couper"
+COPY = "Copier"
+# A service's line, its state last.
+SERVICE = ", (activé|coupé)$"
 SYSTEM_FOLDER = "/etc/xdg/autostart"
 USER_FOLDER = "~/.config/autostart"
 PROGRAMS = "/usr/local/bin"
@@ -114,3 +117,35 @@ def read(bench: Bench, path: str, account: str | None = None) -> str:
 
 def system_file(bench: Bench, name: str) -> str:
     return bench.run_as(ROOT, shlex.join(["cat", f"{SYSTEM_FOLDER}/{name}.desktop"]))
+
+
+def services(bench: Bench) -> list[str]:
+    """The lines of « Lancés avec l'ordinateur », as the screen reader says them."""
+    return [node["name"] for node in bench.ui.find(pattern=SERVICE)]
+
+
+def copied_command(bench: Bench, title: str) -> str:
+    """The command of the service `title`, taken by its button."""
+    titles = [line.split(", ", 1)[0] for line in services(bench)]
+    bench.ui.click(COPY, role="button", index=titles.index(title))
+    return clipboard(bench)
+
+
+def clipboard(bench: Bench) -> str:
+    return bench.user(shlex.join(["env", f"WAYLAND_DISPLAY={WAYLAND_DISPLAY}", "wl-paste", "--no-newline"]),
+                      check=False).strip()
+
+
+def reboot(bench: Bench) -> None:
+    """Restarts the machine, until GNOME is up again."""
+    read_boot = "cat /proc/sys/kernel/random/boot_id"
+    before = bench.root(read_boot)
+    # The connection may end before its answer.
+    bench.root("systemctl reboot", check=False)
+    deadline = time.monotonic() + SSH_READY_TIMEOUT_SECONDS
+    while bench.root(read_boot, check=False) in ("", before):
+        if time.monotonic() > deadline:
+            raise ScenarioFailure(f"the machine did not restart within {SSH_READY_TIMEOUT_SECONDS} s")
+        time.sleep(POLL_SECONDS)
+    bench.log("the machine restarted")
+    bench.wait_for_desktop()

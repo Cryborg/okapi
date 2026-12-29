@@ -536,11 +536,11 @@ msgctxt "ResultLine"
 msgid "À faire vous-même : la commande ci-dessous, dans un terminal."
 msgstr "Yours to do: the command below, in a terminal."
 
-msgctxt "ResultLine"
+msgctxt "CommandToCopy"
 msgid "Commande à copier"
 msgstr "Command to copy"
 
-msgctxt "ResultLine"
+msgctxt "CommandToCopy"
 msgid "Copier"
 msgstr "Copy"
 
@@ -5038,8 +5038,28 @@ msgid "Démarrage"
 msgstr "Startup"
 
 msgctxt "StartupPage"
-msgid "Un changement s'applique à la prochaine ouverture de session."
-msgstr "A change applies the next time you log in."
+msgid "Un changement s'applique au prochain démarrage de l'ordinateur."
+msgstr "A change applies the next time the computer starts."
+
+msgctxt "StartupPage"
+msgid "Lancés avec l'ordinateur"
+msgstr "Started with the computer"
+
+msgctxt "ServicesTitle"
+msgid "Lancés avec l'ordinateur"
+msgstr "Started with the computer"
+
+msgctxt "StartupWords"
+msgid "{}, {} en mémoire"
+msgstr "{}, {} in memory"
+
+msgctxt "ServiceRow"
+msgid "{}, {}, activé"
+msgstr "{}, {}, on"
+
+msgctxt "ServiceRow"
+msgid "{}, {}, coupé"
+msgstr "{}, {}, off"
 
 msgctxt "StartupPage"
 msgid "Lecture des programmes lancés à l'ouverture de session…"

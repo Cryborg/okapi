@@ -654,8 +654,8 @@ mod system {
 
     /// Packages removed whose settings stay, as dpkg says.
     fn residual() -> Option<usize> {
-        let dpkg = Path::new(okapi_tools::packages::dpkg::DPKG_DIRECTORY);
-        match okapi_tools::packages::dpkg::pending_updates(dpkg) {
+        let dpkg = Path::new(okapi_tools::dpkg::DPKG_DIRECTORY);
+        match okapi_tools::dpkg::pending_updates(dpkg) {
             Ok(0) => {}
             Ok(pending) => {
                 tracing::info!(pending, "dpkg busy: its settings left not counted");
@@ -669,7 +669,11 @@ mod system {
         std::fs::read_to_string(dpkg.join("status"))
             .inspect_err(|error| tracing::warn!(%error, "dpkg's status unreadable"))
             .ok()
-            .map(|text| okapi_tools::apps::dpkg::parse_status(&text).residual.len())
+            .map(|text| {
+                okapi_tools::dpkg::database::parse_status(&text)
+                    .residual
+                    .len()
+            })
     }
 
     pub(crate) fn analyse(exclusions: Result<Vec<PathBuf>, Blocked>) -> Analysis {

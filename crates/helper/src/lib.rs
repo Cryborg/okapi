@@ -48,10 +48,10 @@ pub use vacuum::{
 
 /// The version of the request and of the answer; a helper of another version
 /// refuses the request (`unsupportedVersion`), which the interface says as the
-/// older of the two to install again ([`OutOfDate`]). Raised too when the same request is answered
-/// otherwise (what the helper's rules offer changes): a helper installed
-/// before would remove what this one keeps, or refuse what this one is
-/// asked for.
+/// older of the two to install again ([`OutOfDate`]). Raised too when the same
+/// request is answered otherwise (what the helper's rules offer changes): a
+/// helper installed before would remove what this one keeps, or refuse what
+/// this one is asked for.
 pub const PROTOCOL_VERSION: u32 = 5;
 
 /// How the helper ends.

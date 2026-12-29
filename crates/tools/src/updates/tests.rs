@@ -24,6 +24,7 @@ struct Fake {
     system: fn() -> Result<Vec<Package>, PackageKitError>,
     installed: fn(&[&str]) -> Result<Vec<Package>, PackageKitError>,
     stamp: fn() -> io::Result<Option<SystemTime>>,
+    fixes: fn(&[&str]) -> io::Result<Vec<SecurityFix>>,
     snaps: fn() -> Result<Vec<Refresh>, SnapdError>,
     in_use: fn() -> Result<Vec<InUse>, SnapdError>,
     schedule: fn() -> Result<Schedule, SnapdError>,
@@ -45,6 +46,7 @@ impl Default for Fake {
             system: || Ok(Vec::new()),
             installed: |_| Ok(Vec::new()),
             stamp: || Ok(None),
+            fixes: |_| Ok(Vec::new()),
             snaps: || Ok(Vec::new()),
             in_use: || Ok(Vec::new()),
             schedule: || Ok(Schedule::default()),
@@ -107,6 +109,9 @@ impl Sources for Fake {
     }
     fn lists_downloaded_at(&self) -> io::Result<Option<SystemTime>> {
         (self.stamp)()
+    }
+    fn security_fixes(&self, names: &[&str]) -> io::Result<Vec<SecurityFix>> {
+        (self.fixes)(names)
     }
     fn snaps(&self) -> Result<Vec<Refresh>, SnapdError> {
         (self.snaps)()
@@ -209,6 +214,103 @@ fn security_comes_first_held_back_last_by_name() {
     let names: Vec<&str> = updates.iter().map(|update| update.name.as_str()).collect();
     assert_eq!(names, ["low", "new", "plain"]);
     assert!(updates.iter().all(|update| update.kind == Kind::Other));
+}
+
+/// Updates to 2.0-1ubuntu1 that PackageKit calls ordinary, but `aardvark`
+/// (held back), `zlib1g` (of security already) and `late`, whose installed
+/// version is not said.
+#[expect(clippy::unnecessary_wraps, reason = "the shape of a source")]
+fn copied() -> Result<Vec<Package>, PackageKitError> {
+    let mut packages: Vec<Package> = ["same", "hidden", "fixed", "ahead", "other-arch", "late"]
+        .map(|name| package(INFO_BUGFIX, name))
+        .into();
+    packages.push(package(info::BLOCKED, "aardvark"));
+    packages.push(package(info::SECURITY, "zlib1g"));
+    Ok(packages)
+}
+
+/// Each at 1.0 but `fixed` (1.5) and `late`, not said.
+#[expect(clippy::unnecessary_wraps, reason = "the shape of a source")]
+fn copied_installed(names: &[&str]) -> Result<Vec<Package>, PackageKitError> {
+    Ok(names
+        .iter()
+        .filter(|name| **name != "late")
+        .map(|name| Package {
+            info: info::INSTALLED,
+            id: format!(
+                "{name};{};amd64;installed",
+                if *name == "fixed" { "1.5" } else { "1.0" }
+            ),
+            summary: String::new(),
+        })
+        .collect())
+}
+
+fn kinds(fake: &Fake) -> Vec<(String, Kind)> {
+    let Outcome::Read(updates) = read_system(fake, false, &quiet).updates else {
+        panic!("read");
+    };
+    updates
+        .into_iter()
+        .map(|update| (update.name, update.kind))
+        .collect()
+}
+
+#[test]
+fn an_update_that_brings_a_fix_is_of_security_whatever_packagekit_says() {
+    // Catches Ubuntu's fixes copied to `-updates` not counted, one hidden
+    // by a newer version, and one installed already or not yet offered
+    // counted.
+    let fake = Fake {
+        system: copied,
+        installed: copied_installed,
+        fixes: |names| {
+            assert_eq!(names.len(), 6, "neither the held back nor the known one");
+            let fix = |name: &str, version: &str, arch: &str| SecurityFix {
+                name: name.into(),
+                version: version.into(),
+                arch: arch.into(),
+            };
+            Ok(vec![
+                fix("same", "2.0-1ubuntu1", "amd64"),
+                fix("hidden", "1.5", "amd64"),
+                fix("fixed", "1.5", "amd64"),
+                fix("ahead", "2.0-1ubuntu2", "amd64"),
+                fix("other-arch", "2.0-1ubuntu1", "i386"),
+                fix("late", "1.5", "amd64"),
+                fix("aardvark", "2.0-1ubuntu1", "amd64"),
+            ])
+        },
+        ..Fake::default()
+    };
+    let expected = [
+        ("hidden", Kind::Security),
+        ("same", Kind::Security),
+        ("zlib1g", Kind::Security),
+        ("ahead", Kind::Other),
+        ("fixed", Kind::Other),
+        ("late", Kind::Other),
+        ("other-arch", Kind::Other),
+        ("aardvark", Kind::Blocked),
+    ];
+    assert_eq!(
+        kinds(&fake),
+        expected.map(|(name, kind)| (name.to_owned(), kind))
+    );
+}
+
+#[test]
+fn security_lists_unreadable_leave_the_kinds_packagekit_says() {
+    let fake = Fake {
+        system: copied,
+        installed: copied_installed,
+        fixes: |_| Err(io::ErrorKind::PermissionDenied.into()),
+        ..Fake::default()
+    };
+    let kinds = kinds(&fake);
+    assert_eq!(kinds.len(), 8);
+    let security = |(name, kind): &(String, Kind)| (*kind == Kind::Security) == (name == "zlib1g");
+    assert!(kinds.iter().all(security), "{kinds:?}");
 }
 
 #[test]

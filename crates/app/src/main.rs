@@ -9,6 +9,7 @@ use std::time::Duration;
 use okapi_rules::{Language, SESSION_VARIABLES};
 use okapi_store::journal;
 use okapi_tools::monitor::{Command, Sampler};
+use slint::winit_030::{EventResult, WinitWindowAccessor as _, winit};
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
 mod apps;
@@ -210,6 +211,7 @@ fn window(
         let scale = window.as_ref().map(|window| window.window().scale_factor());
         tracing::debug!(chosen_folded, narrow, ?size, ?scale, "sidebar shown");
     });
+    tell_when_back(&window, startup.clone());
     let followers = Followers {
         disk,
         duplicates: duplicates.clone(),
@@ -230,6 +232,17 @@ fn window(
         large_files,
         startup,
     })
+}
+
+/// Tells `startup` each time `window` comes back to the front, which Slint
+/// says to the element with the focus alone.
+fn tell_when_back(window: &AppWindow, startup: StartupScreen) {
+    window.window().on_winit_window_event(move |_, event| {
+        if matches!(event, winit::event::WindowEvent::Focused(true)) {
+            startup.window_back();
+        }
+        EventResult::Propagate
+    });
 }
 
 /// Closes `window` once what must be written is: the cleaner's history line

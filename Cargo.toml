@@ -42,7 +42,7 @@ resvg = { version = "0.48.1", default-features = false }
 # brings already.
 icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 # Without the system tray it would bring; the compatibility feature is required.
-slint = { version = "=1.18.1", default-features = false, features = ["std", "backend-default", "renderer-femtovg", "renderer-software", "accessibility", "compat-1-2"] }
+slint = { version = "=1.18.1", default-features = false, features = ["std", "backend-default", "renderer-femtovg", "renderer-software", "accessibility", "compat-1-2", "unstable-winit-030"] }
 # The testing backend follows no semver: the three move together, exactly,
 # with the copy of the winit backend (`[patch.crates-io]` below).
 slint-build = "=1.18.1"

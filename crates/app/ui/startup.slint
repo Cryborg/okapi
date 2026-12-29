@@ -1,17 +1,23 @@
 // The startup screen (docs/design/maquette/project/Startup.dc.html): the
-// programs started with the session, each with its switch, then those the
-// system gives, folded, which ask before they are turned off.
+// programs started with the session, each with its switch, the services
+// started with the computer, each with the command that turns it, then the
+// programs the system gives, folded, which ask before they are turned off.
 import { ScrollView } from "std-widgets.slint";
 import { Theme, Screen } from "theme.slint";
 import {
-    ActionButton, Badge, Banner, ButtonKind, Card, Detail, FocusRing, Icon, LoadingWheel, ModalFrame, NameTip, SwitchTrack, Title,
+    ActionButton, Badge, Banner, ButtonKind, Card, CommandToCopy, Detail, FocusRing, Icon, LoadingWheel, ModalFrame, NameTip, SwitchTrack, Title,
 } from "widgets.slint";
 import { AppIcon } from "apps.slint";
-import { Startup, StartupLine, StartupReading, StartupRefusal } from "startup-model.slint";
+import { Words } from "cleaner-model.slint";
+import { Startup, StartupLine, StartupReading, StartupRefusal, StartupService } from "startup-model.slint";
 
 global StartupWords {
     pure public function description(line: StartupLine) -> string {
         line.editable ? line.description : @tr("Inscrit par un lien : Okapi ne le modifie pas")
+    }
+
+    pure public function service(line: StartupService) -> string {
+        line.has-memory ? @tr("{}, {} en mémoire", line.origin, Words.size(line.memory)) : line.origin
     }
 
     pure function reason(refusal: StartupRefusal) -> string {
@@ -197,6 +203,90 @@ component StartupRow inherits Rectangle {
     }
 }
 
+component ServicesTitle inherits Rectangle {
+    height: Theme.app-sum-height;
+    HorizontalLayout {
+        padding-left: Theme.spacing-l;
+        padding-right: Theme.spacing-l;
+        Text {
+            text: @tr("Lancés avec l'ordinateur");
+            accessible-role: none;
+            color: Theme.text;
+            font-size: Theme.font-label;
+            font-weight: Theme.weight-medium;
+            vertical-alignment: center;
+        }
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: Theme.border-width;
+        background: Theme.border;
+    }
+}
+
+component ServiceRow inherits Rectangle {
+    in property <StartupService> line;
+    in property <bool> last;
+    callback copied;
+
+    property <string> description: StartupWords.service(line);
+    property <bool> cut: name.width < name.preferred-width || about.width < about.preferred-width;
+
+    height: Theme.app-row-height;
+    accessible-role: list-item;
+    accessible-label: line.enabled ? @tr("{}, {}, activé", line.title, self.description)
+        : @tr("{}, {}, coupé", line.title, self.description);
+    hover := TouchArea { }
+    if !root.last: Rectangle {
+        y: parent.height - self.height;
+        height: Theme.border-width;
+        background: Theme.border;
+    }
+    HorizontalLayout {
+        padding-left: Theme.spacing-l;
+        padding-right: Theme.spacing-l;
+        spacing: Theme.spacing-m;
+        AppIcon {
+            opacity: line.enabled ? 1 : Theme.startup-off;
+            cross-axis-self-alignment: center;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            min-width: Theme.startup-name-min-width;
+            alignment: center;
+            spacing: Theme.spacing-xxs;
+            name := Text {
+                text: line.title;
+                accessible-role: none;
+                color: line.enabled ? Theme.text : Theme.text-2;
+                font-size: Theme.font-label;
+                font-weight: Theme.weight-medium;
+                overflow: elide;
+            }
+            about := Text {
+                text: root.description;
+                accessible-role: none;
+                color: Theme.text-2;
+                font-size: Theme.font-small;
+                overflow: elide;
+            }
+        }
+        CommandToCopy {
+            command: line.command;
+            subject: line.title;
+            widest: Theme.startup-command-width;
+            horizontal-stretch: 0;
+            cross-axis-self-alignment: center;
+            copied => {
+                root.copied();
+            }
+        }
+    }
+    if root.cut && hover.has-hover: Tooltip {
+        text: @markdown("**\{line.title}**\n\n\{root.description}");
+    }
+}
+
 component ComponentsTitle inherits Rectangle {
     in property <int> rank;
     function turn() {
@@ -375,7 +465,7 @@ export component StartupPage inherits Rectangle {
                 text: @tr("Démarrage");
             }
             if Startup.reading != StartupReading.unreadable: Detail {
-                text: @tr("Un changement s'applique à la prochaine ouverture de session.");
+                text: @tr("Un changement s'applique au prochain démarrage de l'ordinateur.");
                 wrap: word-wrap;
             }
         }
@@ -415,7 +505,7 @@ export component StartupPage inherits Rectangle {
                             }
                         }
                     }
-                    if Startup.reading == StartupReading.read && Startup.programs.length == 0: StateCard {
+                    if Startup.reading == StartupReading.read && Startup.programs.length == 0 && Startup.services.length == 0: StateCard {
                         icon: @image-url("../assets/icons/rocket.svg");
                         text: @tr("Aucun programme ne se lance à l'ouverture de session");
                     }
@@ -426,8 +516,10 @@ export component StartupPage inherits Rectangle {
                         }
                         // Where the components start, then the line the tip
                         // is for.
-                        property <length> components-top: Startup.programs.length == 0 ? 0px
+                        property <length> services-top: Startup.programs.length == 0 ? 0px
                             : Startup.programs.length * Theme.app-row-height + Theme.spacing-l;
+                        property <length> components-top: self.services-top + (Startup.services.length == 0 ? 0px
+                            : Theme.app-sum-height + Startup.services.length * Theme.app-row-height + Theme.spacing-l);
                         property <length> tipped-top: Stops.tipped < Startup.programs.length ? Stops.tipped * Theme.app-row-height
                             : self.components-top + Theme.app-sum-height + Theme.border-width
                                 + (Stops.tipped - Startup.programs.length - 1) * Theme.app-row-height;
@@ -443,6 +535,20 @@ export component StartupPage inherits Rectangle {
                                         last: index == Startup.programs.length - 1;
                                         toggled => {
                                             Startup.toggle(false, index);
+                                        }
+                                    }
+                                }
+                            }
+                            if Startup.services.length > 0: Card {
+                                accessible-role: list;
+                                accessible-label: @tr("Lancés avec l'ordinateur");
+                                VerticalLayout {
+                                    ServicesTitle { }
+                                    for line[index] in Startup.services: ServiceRow {
+                                        line: line;
+                                        last: index == Startup.services.length - 1;
+                                        copied => {
+                                            Startup.command-copied(index);
                                         }
                                     }
                                 }

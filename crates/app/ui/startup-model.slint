@@ -1,4 +1,5 @@
 // What the startup screen shows, set by Rust (`src/startup.rs`).
+import { Size } from "cleaner-model.slint";
 
 export enum StartupReading { reading, read, unreadable }
 
@@ -17,9 +18,22 @@ export struct StartupLine {
     busy: bool,
 }
 
+// A service started with the computer, which Okapi does not turn itself.
+export struct StartupService {
+    title: string,
+    // Its package, else its own name.
+    origin: string,
+    memory: Size,
+    has-memory: bool,
+    enabled: bool,
+    // What turns it off, or back on, in a terminal.
+    command: string,
+}
+
 export global Startup {
     in property <StartupReading> reading;
     in property <[StartupLine]> programs;
+    in property <[StartupService]> services;
     in property <[StartupLine]> components;
     in-out property <bool> components-open;
     // What was left as it was, and what was asked of it.
@@ -34,4 +48,7 @@ export global Startup {
     callback confirm();
     callback cancel();
     callback retry();
+    // The command of the service at this index was copied (asked: the system
+    // does not say whether it was).
+    callback command-copied(index: int);
 }

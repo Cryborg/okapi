@@ -6,7 +6,6 @@ use std::sync::mpsc::Sender;
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use okapi_tools::startup::services::ServicePlaces;
-use slint::Model as _;
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 
 use super::*;
@@ -18,6 +17,7 @@ pub fn nowhere() -> StartupSeams {
         places: Rc::new(|_| None),
         list: Arc::new(|_| None),
         set: Arc::new(|_, _, _| Err(SetError::Changed)),
+        services: Arc::new(|_| Vec::new()),
         icons: IconRoots {
             themes: Vec::new(),
             pixmaps: Vec::new(),
@@ -89,9 +89,33 @@ impl Session {
         StartupSeams {
             places: Rc::new(move |_| Some(places.clone())),
             list: Arc::new(|places| startup::list(places).ok()),
+            services: Arc::new(|places| services::list(places).unwrap_or_default()),
             set: Arc::new(startup::set),
             ..nowhere()
         }
+    }
+
+    /// A service no package gave, off.
+    fn service(&self, name: &str, title: &str) {
+        for folder in ["etc", "dpkg/updates", "dpkg/info"] {
+            fs::create_dir_all(self.path(folder)).unwrap();
+        }
+        fs::write(self.path("dpkg/status"), "").unwrap();
+        fs::write(
+            self.path(&format!("etc/{name}.service")),
+            format!("[Unit]\nDescription={title}\n[Install]\nWantedBy=a.target\n"),
+        )
+        .unwrap();
+    }
+
+    fn enable(&self, name: &str) {
+        let folder = self.path("etc/a.target.wants");
+        fs::create_dir_all(&folder).unwrap();
+        symlink(
+            format!("../{name}.service"),
+            folder.join(format!("{name}.service")),
+        )
+        .unwrap();
     }
 
     /// Whether the program titled `title` starts, as its files say it.
@@ -642,4 +666,116 @@ fn the_turns_asked_are_written_before_the_window_goes() {
     go.send(()).unwrap();
     screen.shut_down();
     assert!(!session.starts("Solaar") && !session.starts("Zoom"));
+}
+
+/// The commands to copy, each with what it is for.
+fn commands(window: &ui::AppWindow) -> Vec<(String, String)> {
+    ElementHandle::find_by_accessible_label(window, "Commande à copier")
+        .map(|field| {
+            (
+                field.accessible_description().unwrap().to_string(),
+                field.accessible_value().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+fn service_rows(window: &ui::AppWindow) -> Vec<String> {
+    ElementHandle::find_by_element_type_name(window, "ServiceRow")
+        .map(|row| row.accessible_label().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn a_service_shows_the_command_that_turns_it_the_other_way() {
+    let session = Session::new();
+    session.service("smbd", "Samba");
+    session.service("mysql", "MySQL");
+    session.enable("mysql");
+    fs::create_dir_all(session.path("cgroup/mysql.service")).unwrap();
+    fs::write(
+        session.path("cgroup/mysql.service/memory.stat"),
+        "anon 473000000\n",
+    )
+    .unwrap();
+    let (window, _screen) = shown_startup(session.seams());
+    assert_eq!(
+        service_rows(&window),
+        [
+            "MySQL, mysql, 473,0 Mo en mémoire, activé",
+            "Samba, smbd, coupé"
+        ]
+    );
+    assert_eq!(
+        commands(&window),
+        [
+            (
+                "MySQL".to_owned(),
+                "sudo systemctl disable mysql.service".to_owned()
+            ),
+            (
+                "Samba".to_owned(),
+                "sudo systemctl enable smbd.service".to_owned()
+            ),
+        ]
+    );
+}
+
+#[test]
+fn the_services_are_read_again_as_the_window_comes_back() {
+    let session = Session::new();
+    session.service("mysql", "MySQL");
+    session.enable("mysql");
+    let (window, screen) = shown_startup(session.seams());
+    fs::remove_file(session.path("etc/a.target.wants/mysql.service")).unwrap();
+    screen.window_back();
+    settled(&window, &screen);
+    assert_eq!(service_rows(&window), ["MySQL, mysql, coupé"]);
+    // Away from the page, nothing is read.
+    screen.page_shown(ui::Page::Home);
+    screen.window_back();
+    assert!(screen.0.borrow().reading.is_none());
+}
+
+#[test]
+fn there_is_no_section_without_a_service() {
+    let session = Session::new();
+    let (window, _screen) = shown_startup(session.seams());
+    assert_eq!(
+        ElementHandle::find_by_accessible_label(&window, "Lancés avec l'ordinateur").count(),
+        0
+    );
+}
+
+#[test]
+fn a_service_alone_is_no_empty_list() {
+    let session = Session::new();
+    for folder in ["user", "system"] {
+        fs::remove_dir_all(session.path(folder)).unwrap();
+        fs::create_dir(session.path(folder)).unwrap();
+    }
+    session.service("mysql", "MySQL");
+    let (window, _screen) = shown_startup(session.seams());
+    assert_eq!(programs(&window), Vec::<String>::new());
+    assert_eq!(service_rows(&window).len(), 1);
+    assert!(!shows(
+        &window,
+        "Aucun programme ne se lance à l'ouverture de session"
+    ));
+}
+
+#[test]
+fn long_names_leave_the_command_and_its_button_within_the_card() {
+    let session = Session::new();
+    session.service(&"a-long-name".repeat(8), &"Un long titre ".repeat(12));
+    let (window, _screen) = shown_startup(session.seams());
+    window.window().set_size(slint::PhysicalSize::new(960, 640));
+    slint::platform::update_timers_and_animations();
+    let row = ElementHandle::find_by_element_type_name(&window, "ServiceRow")
+        .next()
+        .unwrap();
+    let copy = button(&window, "Copier");
+    let right = |element: &ElementHandle| element.absolute_position().x + element.size().width;
+    assert!(right(&copy) <= right(&row));
+    assert!(right(&row) <= 960.0);
 }

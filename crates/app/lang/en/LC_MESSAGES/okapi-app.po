@@ -2193,6 +2193,10 @@ msgid "Redémarrage attendu"
 msgstr "Restart awaited"
 
 msgctxt "UpdatesPage"
+msgid "Impossible de vérifier si un redémarrage est nécessaire."
+msgstr "Could not check whether a restart is needed."
+
+msgctxt "UpdatesPage"
 msgid "Un redémarrage termine des mises à jour déjà installées."
 msgstr "A restart completes updates already installed."
 
@@ -4017,6 +4021,14 @@ msgstr "{} {}: not installed"
 msgctxt "UpdateDetail"
 msgid "Le système a demandé un redémarrage pour la terminer."
 msgstr "The system asked for a restart to finish it."
+
+msgctxt "UpdateDetail"
+msgid "Paquets retirés : {}"
+msgstr "Packages removed: {}"
+
+msgctxt "UpdateDetail"
+msgid "Paquets ajoutés : {}"
+msgstr "Packages added: {}"
 
 msgctxt "UpdateDetail"
 msgid "Demandées :"

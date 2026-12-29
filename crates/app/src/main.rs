@@ -175,14 +175,15 @@ fn window(
     );
     let large_files =
         LargeFilesScreen::attach(&window, seams.large_files.clone(), exclusions, language);
-    let updates = UpdatesScreen::attach(&window, seams.updates.clone());
     let history = HistoryScreen::attach(&window, seams.history.clone());
+    let updates = UpdatesScreen::attach(&window, seams.updates.clone(), history.clone());
     // The same settings: never a leftover where the user excluded. Read in
     // the background, they leave a failure to be said to the cleaner.
     let apps = AppsScreen::attach(
         &window,
         seams.apps.clone(),
         Rc::new(move || read_settled(false).map(|inputs| inputs.exclusions)),
+        history.clone(),
         language,
     );
     let screen = CleanerScreen::attach(&window, seams, language);
@@ -306,7 +307,7 @@ fn attach_home(
         CleanerEvent::AnalysisDone(summary) => heard.analysis_done(summary),
         CleanerEvent::CleaningDone { freed, at } => {
             heard.cleaning_done(freed, at);
-            history_told.cleaning_done();
+            history_told.line_written();
         }
     }));
     dashboard

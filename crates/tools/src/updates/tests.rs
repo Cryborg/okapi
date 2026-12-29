@@ -481,7 +481,7 @@ fn each_snap_knows_the_version_it_replaces() {
         .collect();
     assert_eq!(
         installed,
-        [("snap-store", Some("41.3")), ("zoom-client", None)],
+        [("zoom-client", None), ("snap-store", Some("41.3"))],
         "a version not said is none"
     );
 }
@@ -536,7 +536,7 @@ fn snaps_are_titled_by_title_or_name_and_vouched_for_by_the_store() {
         .collect();
     // Each field where it belongs.
     assert_eq!(
-        snaps.updates[0],
+        snaps.updates[1],
         SnapUpdate {
             name: "snap-store".into(),
             title: "App Center".into(),
@@ -550,10 +550,10 @@ fn snaps_are_titled_by_title_or_name_and_vouched_for_by_the_store() {
     assert_eq!(
         shown,
         [
+            ("Zoom", "zoom-client", false),
             ("App Center", "snap-store", true),
             ("bare", "bare", true),
             ("core22", "core22", false),
-            ("Zoom", "zoom-client", false),
         ]
     );
     assert_eq!(
@@ -733,7 +733,7 @@ fn each_error_is_told_in_the_words_of_its_cause() {
 }
 
 #[test]
-fn a_restart_awaited_is_told_and_its_check_failing_is_none() {
+fn a_restart_awaited_is_told_apart_from_none_and_from_its_check_failing() {
     let fake = Fake {
         reboot: || {
             Ok(Some(RebootRequired {
@@ -744,7 +744,7 @@ fn a_restart_awaited_is_told_and_its_check_failing_is_none() {
     };
     assert_eq!(
         read_reboot(&fake),
-        Some(RebootRequired {
+        Reboot::Awaited(RebootRequired {
             packages: Some(vec!["libc6".into()])
         })
     );
@@ -752,7 +752,8 @@ fn a_restart_awaited_is_told_and_its_check_failing_is_none() {
         reboot: || Err(io::ErrorKind::PermissionDenied.into()),
         ..Fake::default()
     };
-    assert_eq!(read_reboot(&fake), None);
+    assert_eq!(read_reboot(&fake), Reboot::Unknown);
+    assert_eq!(read_reboot(&Fake::default()), Reboot::NotAwaited);
 }
 
 #[test]

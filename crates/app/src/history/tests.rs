@@ -227,7 +227,7 @@ fn the_chosen_operation_stays_chosen_when_the_history_is_read_again() {
     let history = window.global::<ui::History>();
     history.invoke_choose(1);
     record(directory.path(), &cleaning(before(1), 1, None));
-    screen.cleaning_done();
+    screen.line_written();
     watch_until(&window, |window| rows(window).len() == 4);
     assert_eq!(
         history.get_chosen(),
@@ -237,7 +237,7 @@ fn the_chosen_operation_stays_chosen_when_the_history_is_read_again() {
     // Not on the page: never read.
     screen.page_shown(ui::Page::Home);
     record(directory.path(), &cleaning(before(0), 1, None));
-    screen.cleaning_done();
+    screen.line_written();
     assert_eq!(
         window.global::<ui::History>().get_reading(),
         ui::HistoryReading::Read
@@ -361,6 +361,8 @@ fn update(
         packages,
         reason: reason.map(str::to_owned),
         restart_required: false,
+        added_packages: Vec::new(),
+        removed_packages: Vec::new(),
     }
 }
 
@@ -372,6 +374,8 @@ fn kept_updates(directory: &Path) {
     let lines = [
         UpdateEntry {
             restart_required: true,
+            added_packages: vec!["linux-image-7.1".to_owned(), "linux-modules-7.1".to_owned()],
+            removed_packages: vec!["libold1".to_owned()],
             ..update(
                 7,
                 PackageSource::Deb,
@@ -465,6 +469,8 @@ fn each_update_shows_how_it_ended_and_each_package_asked() {
             &[
                 "Toutes les mises à jour demandées ont été installées.",
                 "Le système a demandé un redémarrage pour la terminer.",
+                "Paquets retirés : libold1",
+                "Paquets ajoutés : linux-image-7.1, linux-modules-7.1",
                 "openssl 3.5.0 → 3.5.1 : installée",
                 "bash 5.2.37 : installée",
             ][..],
@@ -515,6 +521,49 @@ fn each_update_shows_how_it_ended_and_each_package_asked() {
         }
     }
     assert!(!shows(&window, "deja 1.0"));
+    assert!(!shows_a_text_starting(&window, "Paquets"), "none kept");
+}
+
+#[test]
+fn another_installation_chosen_is_shown_from_its_top() {
+    // Catches the scroll of a long list kept for the next one, whose removed
+    // packages would be out of view.
+    i_slint_backend_testing::init_no_event_loop();
+    let directory = tempfile::tempdir().unwrap();
+    for hours in [2, 1] {
+        let packages = (0..80)
+            .map(|rank| package(&format!("package-{rank}"), "1", true, None))
+            .collect();
+        History::open(directory.path())
+            .unwrap()
+            .record_update(&UpdateEntry {
+                removed_packages: vec!["libold1".to_owned()],
+                ..update(hours, PackageSource::Deb, packages, None)
+            })
+            .unwrap();
+    }
+    let (window, _screen) = shown_history(seams(directory.path()));
+    slint::platform::update_timers_and_animations();
+    let asked = || {
+        ElementHandle::find_by_accessible_label(&window, "Demandées :")
+            .next()
+            .unwrap()
+            .absolute_position()
+    };
+    let top = asked();
+    window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(top.x + 20.0, top.y + 100.0),
+            delta_x: 0.0,
+            delta_y: -10.0,
+        });
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_secs(1));
+    slint::platform::update_timers_and_animations();
+    assert!(asked().y < top.y, "scrolled");
+    window.global::<ui::History>().invoke_choose(1);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(asked(), top);
 }
 
 #[test]
@@ -583,7 +632,7 @@ fn a_reading_asked_for_while_one_runs_is_done_when_it_ends() {
     screen.page_shown(ui::Page::History);
     assert!(screen.0.borrow().reading.is_some(), "a reading under way");
     record(directory.path(), &cleaning(before(1), 1, None));
-    screen.cleaning_done();
+    screen.line_written();
     assert!(screen.0.borrow().again, "asked again, not started");
     watch_until(&window, |window| rows(window).len() == 4);
     watch_until(&window, |_| screen.0.borrow().reading.is_none());

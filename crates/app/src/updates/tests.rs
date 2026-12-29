@@ -12,6 +12,7 @@ use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use okapi_tools::packages::packagekit::{
     Details, Package, PackageKitError, Updated, Updating, error_code, info,
 };
+use okapi_tools::packages::reboot::RebootRequired;
 use okapi_tools::packages::snapd::{
     CHANGE_DONE, Change, Followed, InUse, Publisher, Refresh, Schedule, SnapdError,
 };
@@ -43,6 +44,8 @@ fn now() -> Timestamp {
 fn later(seconds: i64) {
     SHIFT.with(|shift| shift.set(shift.get() + seconds));
 }
+
+const REBOOT_UNKNOWN: &str = "Impossible de vérifier si un redémarrage est nécessaire.";
 
 /// Sources that answer what they are given, count what they are asked,
 /// and hold the system's reading until let go when told to.
@@ -391,10 +394,14 @@ fn two_snaps() -> Result<Vec<Refresh>, SnapdError> {
 
 /// The window, its updates read through `fake`, on the updates page.
 fn on_updates(fake: &Arc<Fake>) -> ui::AppWindow {
-    let seams = Seams {
+    on_updates_with(Seams {
         updates: seams_of(fake),
         ..seams_never_scanning()
-    };
+    })
+}
+
+/// The window on the updates page, everything through `seams`.
+fn on_updates_with(seams: Seams) -> ui::AppWindow {
     let crate::Screens { window, .. } =
         crate::wide_window(seams, crate::dashboard::tests::inert(), Language::French);
     button(&window, "Mises à jour").invoke_accessible_default_action();
@@ -557,6 +564,38 @@ fn the_snaps_say_who_publishes_them_their_size_and_snapd_s_next_pass() {
         &window,
         "Les applis snap se mettent à jour seules. Prochain passage aujourd'hui à 23 h."
     ));
+}
+
+#[test]
+fn the_snaps_are_sorted_by_title_whatever_its_accents_and_a_line_asks_its_own() {
+    let fake = Arc::new(Fake {
+        snaps: || {
+            Ok(["Zoom", "Éditeur", "fichiers", "Bureau"]
+                .map(|title| Refresh {
+                    name: format!("snap-{}", title.to_lowercase()),
+                    title: Some(title.into()),
+                    version: "1".into(),
+                    publisher: None,
+                    download_size: None,
+                })
+                .into())
+        },
+        ..Fake::default()
+    });
+    let window = on_updates(&fake);
+    read(&window);
+    let titles: Vec<_> = updates(&window)
+        .get_snap_lines()
+        .iter()
+        .map(|line| line.title)
+        .collect();
+    assert_eq!(titles, ["Bureau", "Éditeur", "fichiers", "Zoom"]);
+    updates(&window).invoke_update_snap(1);
+    installed(&window);
+    assert_eq!(
+        *fake.refreshes_asked.lock().unwrap(),
+        [["snap-éditeur".to_owned()]]
+    );
 }
 
 #[test]
@@ -926,7 +965,58 @@ fn a_snaps_thread_that_dies_ends_the_search_too() {
     read(&window);
     assert_eq!(updates(&window).get_snaps_state(), ui::SourceState::Failed);
     assert_eq!(updates(&window).get_system_count(), 7);
-    assert!(!updates(&window).get_reboot(), "never read");
+    assert_eq!(updates(&window).get_reboot(), ui::RebootState::Unknown);
+    assert!(shows(&window, REBOOT_UNKNOWN));
+}
+
+#[test]
+fn a_restart_that_cannot_be_checked_is_said_unknown() {
+    let fake = Arc::new(Fake {
+        reboot: || Err(io::ErrorKind::PermissionDenied.into()),
+        ..Fake::default()
+    });
+    let window = on_updates(&fake);
+    read(&window);
+    assert!(shows(&window, REBOOT_UNKNOWN));
+}
+
+#[test]
+fn no_restart_awaited_says_nothing() {
+    let window = on_updates(&Arc::new(Fake::default()));
+    read(&window);
+    assert_eq!(updates(&window).get_reboot(), ui::RebootState::None);
+    assert!(!shows(&window, REBOOT_UNKNOWN));
+}
+
+#[test]
+fn a_restart_known_awaited_stays_said_when_the_next_reading_dies() {
+    // Catches the banner replaced by a doubt: nothing says it was lifted.
+    let fake = Arc::new(Fake {
+        snaps: || {
+            Ok(vec![Refresh {
+                name: "obs-studio".into(),
+                title: None,
+                version: "1".into(),
+                publisher: None,
+                download_size: None,
+            }])
+        },
+        snaps_after: || panic!("a reading that dies"),
+        reboot: || {
+            Ok(Some(RebootRequired {
+                packages: Some(vec!["libc6".into()]),
+            }))
+        },
+        ..Fake::default()
+    });
+    let window = on_updates(&fake);
+    read(&window);
+    assert_eq!(updates(&window).get_reboot(), ui::RebootState::Awaited);
+    updates(&window).invoke_update_snaps();
+    installed(&window);
+    assert_eq!(updates(&window).get_snaps_state(), ui::SourceState::Failed);
+    assert_eq!(updates(&window).get_reboot(), ui::RebootState::Awaited);
+    assert_eq!(updates(&window).get_reboot_packages().row_count(), 1);
 }
 
 #[test]
@@ -973,7 +1063,11 @@ fn a_snaps_thread_that_dies_says_so_without_waiting_for_the_system() {
         updates(window).get_snaps_state() == ui::SourceState::Failed
     });
     assert_eq!(updates(&window).get_step(), ui::UpdatesStep::Searching);
-    assert!(!updates(&window).get_reboot(), "owed, never read");
+    assert_eq!(
+        updates(&window).get_reboot(),
+        ui::RebootState::Unknown,
+        "owed, never read"
+    );
     go.send(()).unwrap();
     read(&window);
     assert_eq!(updates(&window).get_system_count(), 7);
@@ -1140,6 +1234,47 @@ fn each_installation_writes_one_line_in_the_history_once_read_again() {
     assert_eq!(line.packages[0].reason.as_deref(), Some("waiting"));
     assert_eq!(line.packages[1].version, "32.0.2");
     assert!(!updates(&window).get_result_unrecorded());
+}
+
+#[test]
+fn the_history_open_shows_an_installation_once_its_line_is_written() {
+    // Catches a history read again before the line is written, or never.
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().to_owned();
+    let (go, hold) = mpsc::channel();
+    let hold = Mutex::new(hold);
+    let fake = Arc::new(Fake {
+        snaps: two_snaps,
+        ..Fake::default()
+    });
+    let seams = Seams {
+        updates: UpdatesSeams {
+            record: Arc::new(move |entry: &UpdateEntry| {
+                hold.lock().unwrap().recv().unwrap();
+                okapi_store::History::open(&state)?.record_update(entry)?;
+                Ok(())
+            }),
+            ..seams_of(&fake)
+        },
+        history: crate::history::HistorySeams {
+            directory: Some(directory.path().to_owned()),
+            now,
+            zone: TimeZone::UTC,
+        },
+        ..seams_never_scanning()
+    };
+    let window = on_updates_with(seams);
+    read(&window);
+    updates(&window).invoke_update_snaps();
+    installed(&window);
+    button(&window, "Historique").invoke_accessible_default_action();
+    let history = window.global::<ui::History>();
+    read_until(&window, |_| {
+        history.get_reading() == ui::HistoryReading::Read
+    });
+    assert_eq!(history.get_rows().row_count(), 0, "not written yet");
+    go.send(()).unwrap();
+    read_until(&window, |_| history.get_rows().row_count() == 1);
 }
 
 #[test]

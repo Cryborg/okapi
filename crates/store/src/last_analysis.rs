@@ -246,6 +246,8 @@ mod tests {
                 done: false,
                 reason: Some("cancelled".to_owned()),
                 restart_required: false,
+                added_packages: Vec::new(),
+                removed_packages: Vec::new(),
             })
             .unwrap();
         assert!(

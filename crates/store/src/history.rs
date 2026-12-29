@@ -475,6 +475,15 @@ pub struct UpdateEntry {
     pub reason: Option<String>,
     /// The system asked to be restarted to finish it.
     pub restart_required: bool,
+    /// The packages known to have been brought in beside the updates asked,
+    /// by name; absent when there were none, or on a line written before
+    /// they were kept.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub added_packages: Vec<String>,
+    /// The packages known to have been removed, as `added_packages`. Never
+    /// `removed`: a cleaning's line counts its entries by that name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed_packages: Vec<String>,
 }
 
 /// An update asked, and what became of it.
@@ -1784,6 +1793,8 @@ mod tests {
             done: false,
             reason: None,
             restart_required: false,
+            added_packages: Vec::new(),
+            removed_packages: Vec::new(),
         }
     }
 
@@ -1812,6 +1823,8 @@ mod tests {
                 done: true,
                 reason: None,
                 restart_required: true,
+                added_packages: vec!["linux-image-7.1".to_owned()],
+                removed_packages: vec!["libold1".to_owned(), "libold2".to_owned()],
             },
         );
         updated(directory.path(), &snaps_updated(1_763_300_400));
@@ -1840,6 +1853,8 @@ mod tests {
                     }],
                     "done": true,
                     "restartRequired": true,
+                    "addedPackages": ["linux-image-7.1"],
+                    "removedPackages": ["libold1", "libold2"],
                 }),
                 serde_json::json!({
                     "version": 1,

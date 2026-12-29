@@ -702,6 +702,8 @@ impl UpdatesScreen {
             done = entry.done,
             reason = entry.reason.as_deref(),
             restart = entry.restart_required,
+            added = entry.added_packages.len(),
+            removed = entry.removed_packages.len(),
             "installation to record"
         );
         let record = std::sync::Arc::clone(&self.0.borrow().seams.record);
@@ -754,6 +756,7 @@ impl UpdatesScreen {
         }
         if recorded {
             tracing::info!("installation recorded");
+            self.0.borrow().history.line_written();
         } else {
             tracing::warn!("installation not recorded: said");
         }

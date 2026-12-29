@@ -87,6 +87,9 @@ export struct HistoryRow {
     update-left: int,
     updated: [UpdatedShown],
     restart-required: bool,
+    // The packages it brought in or removed beside them, by name.
+    added-packages: string,
+    removed-packages: string,
 }
 
 export global History {

@@ -495,10 +495,16 @@ component UninstallDetail inherits VerticalLayout {
 }
 
 // The chosen installation of updates: how it ended, why, the restart asked
-// for, then each update asked and what became of it.
+// for, the packages brought in or removed beside, then each update asked and
+// what became of it.
 component UpdateDetail inherits VerticalLayout {
     in property <HistoryRow> operation;
+    property <int> chosen: History.chosen;
     spacing: Theme.spacing-s;
+    // Another installation is read from its top.
+    changed chosen => {
+        updated-view.content-y = 0;
+    }
     VerticalLayout {
         padding-left: Theme.spacing-xl;
         padding-right: Theme.spacing-xl;
@@ -518,41 +524,50 @@ component UpdateDetail inherits VerticalLayout {
             text: @tr("Le système a demandé un redémarrage pour la terminer.");
             color: Theme.text;
         }
-        if operation.updated.length > 0: Detail {
-            text: @tr("Demandées :");
-        }
     }
-    if operation.updated.length > 0: updated-view := ScrollView {
+    updated-view := ScrollView {
         vertical-stretch: 1;
-        accessible-role: list;
-        accessible-label: @tr("Mises à jour demandées");
         content-width: self.visible-width;
         content-height: updated-lines.preferred-height;
         updated-lines := VerticalLayout {
             width: updated-view.visible-width;
-            padding-left: Theme.spacing-xl + Theme.spacing-l;
+            padding-left: Theme.spacing-xl;
             padding-right: Theme.spacing-xl;
-            spacing: Theme.spacing-xs;
+            spacing: Theme.spacing-s;
             alignment: start;
-            for update in operation.updated: HorizontalLayout {
-                spacing: Theme.spacing-s;
-                StateIcon {
-                    icon: HistoryWords.updated-icon(update);
-                    label: HistoryWords.updated(update);
-                    tone: update.state == UpdateState.installed ? Theme.success : Theme.warning;
-                    cross-axis-self-alignment: center;
-                }
-                // Read by its icon, its state with it: said once.
-                SilentDetail {
-                    horizontal-stretch: 1;
-                    text: HistoryWords.updated-shown(update);
-                    color: update.state == UpdateState.installed ? Theme.text : Theme.warning;
+            if operation.removed-packages != "": Detail {
+                text: @tr("Paquets retirés : {}", operation.removed-packages);
+                color: Theme.text;
+            }
+            if operation.added-packages != "": Detail {
+                text: @tr("Paquets ajoutés : {}", operation.added-packages);
+                color: Theme.text;
+            }
+            if operation.updated.length > 0: Detail {
+                text: @tr("Demandées :");
+            }
+            if operation.updated.length > 0: VerticalLayout {
+                padding-left: Theme.spacing-l;
+                spacing: Theme.spacing-xs;
+                accessible-role: list;
+                accessible-label: @tr("Mises à jour demandées");
+                for update in operation.updated: HorizontalLayout {
+                    spacing: Theme.spacing-s;
+                    StateIcon {
+                        icon: HistoryWords.updated-icon(update);
+                        label: HistoryWords.updated(update);
+                        tone: update.state == UpdateState.installed ? Theme.success : Theme.warning;
+                        cross-axis-self-alignment: center;
+                    }
+                    // Read by its icon, its state with it: said once.
+                    SilentDetail {
+                        horizontal-stretch: 1;
+                        text: HistoryWords.updated-shown(update);
+                        color: update.state == UpdateState.installed ? Theme.text : Theme.warning;
+                    }
                 }
             }
         }
-    }
-    if operation.updated.length == 0: Rectangle {
-        vertical-stretch: 1;
     }
 }
 

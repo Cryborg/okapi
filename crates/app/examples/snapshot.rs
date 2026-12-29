@@ -1709,6 +1709,12 @@ fn updates(window: &ui::AppWindow, state: &str, language: Language) {
     ])));
 }
 
+/// The sidebar folded, the page shown (the large files) in a family.
+fn sidebar_folded(app: &ui::AppWindow) {
+    app.set_page(ui::Page::LargeFiles);
+    app.set_sidebar_chosen_folded(true);
+}
+
 /// Two groups of the sidebar closed, the page shown (the updates) in one of
 /// them.
 fn groups_closed(app: &ui::AppWindow, language: Language) {
@@ -2893,7 +2899,7 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
             app.global::<ui::OldVersions>().set_finding(true);
         }
         other => panic!(
-            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-many, disk-start-many-small, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, disk-health, disk-health-states, disk-health-reading, disk-health-unreadable, disk-health-absent, disk-health-none, home-alert, home-alert-two, home-alert-small, protection, protection-advice, protection-advice-small, protection-unknown, protection-reading, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick, duplicates-start-kept, duplicates-start-kept-refused, duplicates-kept, duplicates-quick-kept, duplicates-kept-absent (each also -small)"
+            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, sidebar-menu, sidebar-menu-small, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-many, disk-start-many-small, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, disk-health, disk-health-states, disk-health-reading, disk-health-unreadable, disk-health-absent, disk-health-none, home-alert, home-alert-two, home-alert-small, protection, protection-advice, protection-advice-small, protection-unknown, protection-reading, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick, duplicates-start-kept, duplicates-start-kept-refused, duplicates-kept, duplicates-quick-kept, duplicates-kept-absent (each also -small)"
         ),
     }
 }
@@ -2962,6 +2968,7 @@ fn main() {
             home(&app, language);
             app.set_sidebar_chosen_folded(true);
         }
+        "sidebar-menu" | "sidebar-menu-small" => sidebar_folded(&app),
         "groups-closed" | "groups-closed-small" => groups_closed(&app, language),
         "home-disks" => home_tall(&app, true, language),
         "home-updates" => home_updates(&app, "pending", language),
@@ -3036,9 +3043,20 @@ fn once_shown(
         slint::platform::update_timers_and_animations();
         slint::platform::update_timers_and_animations();
     }
+    if screen.starts_with("sidebar-menu") {
+        // The storage's icon, the fourth family: after the fold button, there
+        // in a wide window only, and Home.
+        let stops = if screen.ends_with("-small") { 5 } else { 6 };
+        for key in std::iter::repeat_n(slint::platform::Key::Tab, stops)
+            .chain([slint::platform::Key::Return])
+        {
+            window.dispatch_event(slint::platform::WindowEvent::KeyPressed { text: key.into() });
+        }
+        slint::platform::update_timers_and_animations();
+    }
     if screen.starts_with("startup-keys") {
         // The line cut short, the fourth after the sidebar's stops.
-        let stops = if screen.ends_with("-small") { 11 } else { 16 };
+        let stops = if screen.ends_with("-small") { 9 } else { 18 };
         for _ in 0..stops + 4 {
             window.dispatch_event(slint::platform::WindowEvent::KeyPressed {
                 text: slint::platform::Key::Tab.into(),

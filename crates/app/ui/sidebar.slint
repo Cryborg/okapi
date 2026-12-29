@@ -1,6 +1,6 @@
 import { Theme, Brand } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
-import { IconButton } from "widgets.slint";
+import { IconButton, MenuSurface } from "widgets.slint";
 
 // The screens the sidebar leads to: only those that exist.
 export enum Page { home, cleaner, disk-usage, duplicates, large-files, disk-health, apps, updates, startup, protection, history, settings, about }
@@ -13,9 +13,10 @@ export enum SidebarGroup { cleaning, software, performance, storage }
 // Reached with Tab, chosen with Enter or Space, its focus ring visible.
 // Folded, its words go to a tooltip, and the current one keeps a mark on
 // its edge: its background alone would be colour only.
-// A screen of a group (`sub`) shows no icon unfolded, its words under the
-// title's. A group's title (`expandable`) opens or closes the group, its
-// chevron says which; closed over the page shown, it shows it as current.
+// A screen of a group (`sub`) shows no icon, its words under the title's. A
+// group's title (`expandable`) opens or closes the group, its chevron says
+// which; closed over the page shown, it shows it as current. Folded, it opens
+// the group's menu, and shows the page it holds whether open or not.
 component NavItem inherits Rectangle {
     in property <image> icon;
     in property <string> label;
@@ -27,13 +28,14 @@ component NavItem inherits Rectangle {
     in property <bool> expanded;
     // A group's title: the page shown is one of its screens.
     in property <bool> holds-current;
+    out property <bool> focused: keys.has-focus;
     callback clicked;
 
-    property <bool> shows-icon: !root.sub || root.folded;
+    forward-focus: keys;
     // Set apart as the page shown: a closed title stands for its screens.
-    property <bool> marked: root.expandable ? root.holds-current && !root.expanded : root.active;
+    property <bool> marked: root.expandable ? root.holds-current && (root.folded || !root.expanded) : root.active;
 
-    height: root.sub && !root.folded ? Theme.sidebar-sub-height : Theme.control-height;
+    height: root.sub ? Theme.sidebar-sub-height : Theme.control-height;
     border-radius: Theme.radius-medium;
     background: root.marked ? Theme.accent-soft : touch.has-hover ? Theme.surface-hover : transparent;
     accessible-role: button;
@@ -52,8 +54,9 @@ component NavItem inherits Rectangle {
     keys := FocusScope {
         key-pressed(event) => {
             if event.text == Key.Return || event.text == Key.Space {
-                // A key held would open and close a group over and over.
-                if !(root.expandable && event.repeat) {
+                // A key held would open and close a group over and over, or
+                // choose the first screen of the menu it has just opened.
+                if !event.repeat {
                     root.clicked();
                 }
                 return accept;
@@ -68,7 +71,7 @@ component NavItem inherits Rectangle {
             root.clicked();
         }
         // A tooltip's text is styled: the label goes in as it is.
-        if root.folded: Tooltip {
+        if root.folded && !root.expanded: Tooltip {
             text: @markdown("\{root.label}");
         }
     }
@@ -89,11 +92,11 @@ component NavItem inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: root.folded ? 0 : root.shows-icon ? Theme.spacing-m : Theme.sidebar-sub-indent;
+        padding-left: root.folded ? 0 : !root.sub ? Theme.spacing-m : Theme.sidebar-sub-indent;
         padding-right: root.folded ? 0 : Theme.spacing-m;
         spacing: Theme.spacing-m;
         alignment: root.folded ? center : stretch;
-        if root.shows-icon: Image {
+        if !root.sub: Image {
             source: icon;
             colorize: root.marked || root.holds-current ? Theme.text : Theme.text-2;
             width: Theme.icon;
@@ -121,22 +124,11 @@ component NavItem inherits Rectangle {
     }
 }
 
-// A line of the folded sidebar where a group's title is not: around each
-// group's screens.
-component FamilyDivider inherits VerticalLayout {
-    padding-top: Theme.spacing-xs;
-    padding-bottom: Theme.spacing-xs;
-    Rectangle {
-        height: Theme.border-width;
-        background: Theme.border;
-    }
-}
-
 // A screen of a group.
 struct ScreenEntry { icon: image, label: string, page: Page }
 
 // A family of screens: its title, which opens or closes it, then its
-// screens. Folded, its screens alone, open or not, a line above them.
+// screens. Folded, its icon alone, which opens a menu of its screens.
 component ScreenGroup inherits VerticalLayout {
     in property <image> icon;
     in property <string> label;
@@ -152,36 +144,129 @@ component ScreenGroup inherits VerticalLayout {
 
     spacing: Theme.spacing-xxs;
 
-    if root.folded: FamilyDivider { }
-
-    if !root.folded: NavItem {
-        icon: root.icon;
-        label: root.label;
-        expandable: true;
-        expanded: root.open;
-        holds-current: root.holds-current;
-        clicked => {
-            root.open = !root.open;
-            root.chosen(root.open);
+    // Unfolded, the sidebar shows the screens itself.
+    changed folded => {
+        if !self.folded {
+            menu.close();
         }
     }
 
-    for screen in root.folded || root.open ? root.screens : []: NavItem {
-        icon: screen.icon;
+    // Escape left the menu. Closing it, Slint gives the focus back to what had
+    // it, not the icon when a click opened the menu: the icon takes it after.
+    property <bool> escaped;
+    changed escaped => {
+        if self.escaped {
+            self.escaped = false;
+            title.focus();
+        }
+    }
+
+    title := NavItem {
+        icon: root.icon;
+        label: root.label;
+        folded: root.folded;
+        expandable: true;
+        expanded: root.folded ? menu.is-open : root.open;
+        holds-current: root.holds-current;
+        clicked => {
+            if root.folded {
+                menu.show();
+            } else {
+                root.open = !root.open;
+                root.chosen(root.open);
+            }
+        }
+    }
+
+    for screen in root.open && !root.folded ? root.screens : []: NavItem {
         label: screen.label;
         sub: true;
-        folded: root.folded;
         active: root.page == screen.page;
         clicked => {
             root.navigate(screen.page);
         }
     }
+
+    // Beside the sidebar, level with the icon: the arrows move, Enter or
+    // Space chooses; closed by a choice, Escape or a click outside (a menu,
+    // not a modal).
+    menu := PopupWindow {
+        // The screen the keyboard is on: none until the menu shows, a focus
+        // taken before is lost.
+        property <int> current: -1;
+        x: root.width + Theme.spacing-m + Theme.spacing-xs;
+        // Its first screen level with the icon.
+        y: -Theme.spacing-xs;
+        width: Theme.sidebar-menu-width;
+        close-policy: close-on-click-outside;
+        FocusScope {
+            focus-on-tab-navigation: false;
+            focus-on-click: false;
+            accessible-role: groupbox;
+            accessible-label: root.label;
+            init => {
+                menu.current = 0;
+            }
+            key-pressed(event) => {
+                if event.text == Key.DownArrow {
+                    menu.current = min(menu.current + 1, root.screens.length - 1);
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    menu.current = max(menu.current - 1, 0);
+                    return accept;
+                }
+                if event.text == Key.Home {
+                    menu.current = 0;
+                    return accept;
+                }
+                if event.text == Key.End {
+                    menu.current = root.screens.length - 1;
+                    return accept;
+                }
+                if event.text == Key.Escape {
+                    root.escaped = true;
+                    menu.close();
+                    return accept;
+                }
+                reject
+            }
+            MenuSurface {
+                VerticalLayout {
+                    padding: Theme.spacing-xs;
+                    spacing: Theme.spacing-xxs;
+                    for screen[index] in root.screens: NavItem {
+                        property <bool> reached: menu.current == index;
+                        icon: screen.icon;
+                        label: screen.label;
+                        active: root.page == screen.page;
+                        changed reached => {
+                            if self.reached {
+                                self.focus();
+                            }
+                        }
+                        // Tab moves too.
+                        changed focused => {
+                            if self.focused {
+                                menu.current = index;
+                            }
+                        }
+                        clicked => {
+                            root.navigate(screen.page);
+                            // Last: what follows it here would not run.
+                            menu.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 // Folded, by the user's choice or because the window is narrow, it shows
-// its icons only: every screen, its groups' titles gone whether they are
-// open or not, a line around each group's screens. Narrow, it has no button:
-// the window folds it whatever the choice, the button would do nothing.
+// its icons only: a group's opens a menu of its screens, whether the group was
+// left open or not. Narrow, it has no button: the window folds it whatever the
+// choice, the button would do nothing.
 // Too low for its entries, they scroll between its head, and the settings
 // and About at its foot (Slint brings the one Tab reaches into view).
 export component Sidebar inherits Rectangle {
@@ -345,8 +430,6 @@ export component Sidebar inherits Rectangle {
                         root.group-chosen(SidebarGroup.storage, open);
                     }
                 }
-
-                if root.folded: FamilyDivider { }
 
                 NavItem {
                     icon: @image-url("../assets/icons/shield.svg");

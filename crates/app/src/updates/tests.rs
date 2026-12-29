@@ -560,6 +560,38 @@ fn the_snaps_say_who_publishes_them_their_size_and_snapd_s_next_pass() {
 }
 
 #[test]
+fn the_snaps_are_sorted_by_title_whatever_its_accents_and_a_line_asks_its_own() {
+    let fake = Arc::new(Fake {
+        snaps: || {
+            Ok(["Zoom", "Éditeur", "fichiers", "Bureau"]
+                .map(|title| Refresh {
+                    name: format!("snap-{}", title.to_lowercase()),
+                    title: Some(title.into()),
+                    version: "1".into(),
+                    publisher: None,
+                    download_size: None,
+                })
+                .into())
+        },
+        ..Fake::default()
+    });
+    let window = on_updates(&fake);
+    read(&window);
+    let titles: Vec<_> = updates(&window)
+        .get_snap_lines()
+        .iter()
+        .map(|line| line.title)
+        .collect();
+    assert_eq!(titles, ["Bureau", "Éditeur", "fichiers", "Zoom"]);
+    updates(&window).invoke_update_snap(1);
+    installed(&window);
+    assert_eq!(
+        *fake.refreshes_asked.lock().unwrap(),
+        [["snap-éditeur".to_owned()]]
+    );
+}
+
+#[test]
 fn a_pass_of_snapd_already_gone_is_not_said() {
     let fake = Arc::new(Fake {
         snaps: two_snaps,

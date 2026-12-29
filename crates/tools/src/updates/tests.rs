@@ -536,7 +536,7 @@ fn snaps_are_titled_by_title_or_name_and_vouched_for_by_the_store() {
         .collect();
     // Each field where it belongs.
     assert_eq!(
-        snaps.updates[0],
+        snaps.updates[1],
         SnapUpdate {
             name: "snap-store".into(),
             title: "App Center".into(),
@@ -550,10 +550,10 @@ fn snaps_are_titled_by_title_or_name_and_vouched_for_by_the_store() {
     assert_eq!(
         shown,
         [
+            ("Zoom", "zoom-client", false),
             ("App Center", "snap-store", true),
             ("bare", "bare", true),
             ("core22", "core22", false),
-            ("Zoom", "zoom-client", false),
         ]
     );
     assert_eq!(

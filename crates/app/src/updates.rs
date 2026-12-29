@@ -29,6 +29,7 @@ use crate::dates::MINUTES_EVERY;
 use crate::disk_usage::READ_EVERY;
 use crate::history::Record;
 use crate::shown::{show, shown, size};
+use crate::sorting;
 use crate::ui;
 
 /// Showing the page again reads again once the last search is this old.
@@ -535,7 +536,12 @@ impl UpdatesScreen {
     fn show_snaps(&self, outcome: Outcome<Snaps>) {
         let (state_shown, failure, snaps) = match outcome {
             Outcome::Absent => (ui::SourceState::Absent, None, None),
-            Outcome::Read(snaps) => (ui::SourceState::Read, None, Some(snaps)),
+            Outcome::Read(mut snaps) => {
+                snaps
+                    .updates
+                    .sort_by(|left, right| sorting::by_name(&left.title, &right.title));
+                (ui::SourceState::Read, None, Some(snaps))
+            }
             Outcome::Failed(failure) => (ui::SourceState::Failed, Some(failure), None),
         };
         let lines = snaps

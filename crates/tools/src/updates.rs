@@ -60,6 +60,7 @@ pub struct SnapUpdate {
 /// The snaps waiting, and when snapd refreshes them by itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snaps {
+    /// In snapd's order: whoever shows them sorts them.
     pub updates: Vec<SnapUpdate>,
     pub next_refresh: Option<Timestamp>,
 }
@@ -525,7 +526,7 @@ const fn is_update(info: u32) -> bool {
 }
 
 fn snap_updates(refreshes: Vec<Refresh>) -> Vec<SnapUpdate> {
-    let mut updates: Vec<SnapUpdate> = refreshes
+    refreshes
         .into_iter()
         .map(|refresh| SnapUpdate {
             title: refresh
@@ -544,9 +545,7 @@ fn snap_updates(refreshes: Vec<Refresh>) -> Vec<SnapUpdate> {
             installed: None,
             download_size: refresh.download_size,
         })
-        .collect();
-    updates.sort_by_cached_key(|update| update.title.to_lowercase());
-    updates
+        .collect()
 }
 
 /// The next automatic refresh, if snapd says one that can be read: never

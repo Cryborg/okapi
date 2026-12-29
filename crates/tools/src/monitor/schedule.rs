@@ -1,7 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
-/// Memory and processor are read this often.
+/// Memory, processor, disks and what each application uses are read this
+/// often.
 const FAST: Duration = Duration::from_secs(2);
 /// The applications holding the memory: reading every process costs more.
 const APPLICATIONS: Duration = Duration::from_secs(5);
@@ -10,7 +11,7 @@ const VOLUMES: Duration = Duration::from_secs(15);
 /// The system's description and how long it has run.
 const SYSTEM: Duration = Duration::from_secs(60);
 
-/// What the dashboard may follow.
+/// What the dashboard and the monitor may follow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Source {
     Volumes,
@@ -18,13 +19,17 @@ pub enum Source {
     /// The applications holding the memory, read with it.
     Applications,
     Processor,
+    /// What each application uses, process by process.
+    Processes,
+    /// What the physical disks transfer.
+    Disks,
     System,
 }
 
 impl Source {
     const fn period(self) -> Duration {
         match self {
-            Self::Memory | Self::Processor => FAST,
+            Self::Memory | Self::Processor | Self::Processes | Self::Disks => FAST,
             Self::Applications => APPLICATIONS,
             Self::Volumes => VOLUMES,
             Self::System => SYSTEM,
@@ -168,6 +173,13 @@ mod tests {
         let mut schedule = Schedule::default();
         schedule.watch(&sources(&[Source::Applications, Source::System]), start);
         schedule.due(start);
+        let mut monitor = Schedule::default();
+        monitor.watch(&sources(&[Source::Processes, Source::Disks]), start);
+        monitor.due(start);
+        assert_eq!(
+            monitor.due(start + FAST),
+            sources(&[Source::Processes, Source::Disks])
+        );
         assert_eq!(
             schedule.due(start + APPLICATIONS),
             sources(&[Source::Applications])

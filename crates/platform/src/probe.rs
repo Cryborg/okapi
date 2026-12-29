@@ -1,12 +1,11 @@
 //! What the system says of itself, for the dashboard: mounts and their
-//! space, block devices, memory, processes and their systemd units, the ports
-//! listened to, the
-//! applications' `.desktop` names, the processor and the system, and whether
-//! Okapi runs confined (a container, a sandbox). Each reader
-//! has a pure parser, tested on samples; those of `/proc`, `/sys`, `/dev` and
-//! the mounts work on Linux and say [`std::io::ErrorKind::Unsupported`]
-//! elsewhere (a `.desktop` file is read anywhere, and so are the marks of a
-//! confinement).
+//! space, block devices and what they transfer, memory, processes and their
+//! systemd units, the ports listened to, the applications' `.desktop` names,
+//! the processor and the system, and whether Okapi runs confined (a
+//! container, a sandbox). Each reader has a pure parser, tested on samples;
+//! those of `/proc`, `/sys`, `/dev` and the mounts work on Linux and say
+//! [`std::io::ErrorKind::Unsupported`] elsewhere (a `.desktop` file is read
+//! anywhere, and so are the marks of a confinement).
 
 // Outside Linux, the parsers serve no reader (the tests still run them).
 #![cfg_attr(
@@ -18,6 +17,7 @@ mod block;
 mod capped;
 mod confinement;
 mod desktop;
+mod disks;
 #[cfg(target_os = "linux")]
 mod listening;
 mod memory;
@@ -37,11 +37,12 @@ pub use desktop::{
     AutostartKeys, DesktopEntry, DesktopLine, application_name, desktop_entry, desktop_entry_lossy,
     desktop_entry_of, desktop_lines, read_desktop_file,
 };
+pub use disks::{DiskCounters, DiskList, UnreadableDisk, disk_counters};
 #[cfg(target_os = "linux")]
 pub use listening::{ListeningSocket, Reach, listening_sockets, socket_owners};
 pub use memory::{MemoryStatus, memory};
 pub use mounts::{Device, Mount, MountClass, MountList, media_folder, mounts};
-pub use processes::{ProcessList, ProcessMemory, lineage_cgroups, processes};
+pub use processes::{Process, ProcessList, lineage_cgroups, processes};
 pub use space::{Space, space};
 pub use system::{
     CpuTimes, DesktopSession, cpu_times, desktop_session, distribution, distribution_id,

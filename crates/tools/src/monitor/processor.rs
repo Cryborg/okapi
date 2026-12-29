@@ -20,17 +20,10 @@ impl Processor {
     /// The use since the last reading, which `times` becomes.
     pub(crate) fn usage(&mut self, times: CpuTimes) -> Option<f64> {
         let last = self.last.replace(times)?;
-        let total = times.total.saturating_sub(last.total);
-        if total == 0 {
-            return None;
-        }
-        let busy = times.busy.saturating_sub(last.busy);
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "ticks between two readings are far below 2^52"
-        )]
-        let usage = busy as f64 / total as f64;
-        Some(usage.clamp(0.0, 1.0))
+        share(
+            times.busy.saturating_sub(last.busy),
+            times.total.saturating_sub(last.total),
+        )
     }
 
     /// Forgets the last reading (after a pause, the use over the whole pause
@@ -38,6 +31,20 @@ impl Processor {
     pub(crate) fn reset(&mut self) {
         self.last = None;
     }
+}
+
+/// The share, between 0 and 1, of the time all processors spent (`total`)
+/// that `busy` is; `None` when no time passed.
+pub(crate) fn share(busy: u64, total: u64) -> Option<f64> {
+    if total == 0 {
+        return None;
+    }
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "ticks between two readings are far below 2^52"
+    )]
+    let share = busy as f64 / total as f64;
+    Some(share.clamp(0.0, 1.0))
 }
 
 #[cfg(test)]

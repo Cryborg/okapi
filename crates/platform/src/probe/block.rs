@@ -128,7 +128,7 @@ pub(crate) fn rotational_in_sysfs(entry: &Path, depth: usize) -> io::Result<bool
 }
 
 /// What sysfs writes for a flag that is set.
-const FLAG_SET: &str = "1";
+pub(crate) const FLAG_SET: &str = "1";
 
 /// Whether `judge` says yes of a disk the device whose sysfs entry is
 /// `entry` lies on: the disk of a partition, each disk below a

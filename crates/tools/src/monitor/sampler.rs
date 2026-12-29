@@ -8,16 +8,17 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use okapi_platform::{
-    CpuTimes, DesktopSession, Device, MemoryStatus, Mount, MountClass, MountList, ProcessList,
-    Space,
+    CpuTimes, DesktopSession, Device, DiskList, MemoryStatus, Mount, MountClass, MountList,
+    ProcessList, Space, UnreadableDisk,
 };
 use okapi_rules::Language;
 
-use super::memory::{Applications, DesktopNames, MemoryReading, group};
+use super::memory::{Applications, DesktopNames, MemoryReading, ProcessesReading, heaviest, uses};
 use super::processor::{Processor, ProcessorReading};
 use super::round::{SpaceAnswer, SpaceRequest, VolumeRound};
 use super::schedule::{Schedule, Source};
 use super::system::SystemReading;
+use super::usage::{DiskActivity, DisksReading, ProcessTimes};
 use super::volumes::{Volume, VolumeKind, VolumeSpace, candidates};
 
 const THREAD_NAME: &str = "okapi-dashboard";
@@ -52,6 +53,8 @@ pub enum Sample {
     /// When the memory cannot be read, its applications are not read either.
     Memory(Result<MemoryReading, Unavailable>),
     Processor(Result<ProcessorReading, Unavailable>),
+    Processes(Result<ProcessesReading, Unavailable>),
+    Disks(Result<DisksReading, Unavailable>),
     System(SystemReading),
 }
 
@@ -91,6 +94,7 @@ pub(crate) struct Readers {
     pub memory: Read<MemoryStatus>,
     pub processes: Read<ProcessList>,
     pub cpu_times: Read<CpuTimes>,
+    pub disk_counters: Read<DiskList>,
     pub load_average: Read<f64>,
     pub distribution: Read<Option<String>>,
     pub kernel: Read<String>,
@@ -110,6 +114,7 @@ impl Readers {
             memory: Arc::new(okapi_platform::memory),
             processes: Arc::new(okapi_platform::processes),
             cpu_times: Arc::new(okapi_platform::cpu_times),
+            disk_counters: Arc::new(okapi_platform::disk_counters),
             load_average: Arc::new(okapi_platform::load_average),
             distribution: Arc::new(okapi_platform::distribution),
             kernel: Arc::new(okapi_platform::kernel_release),
@@ -168,6 +173,9 @@ impl Sampler {
             schedule: Schedule::default(),
             round: VolumeRound::default(),
             processor: Processor::default(),
+            process_times: ProcessTimes::default(),
+            disk_activity: DiskActivity::default(),
+            disks_unreadable: BTreeSet::new(),
             names: DesktopNames::default(),
             kinds: HashMap::new(),
             kinds_unknown: BTreeSet::new(),
@@ -231,6 +239,7 @@ struct Summary {
     processes: usize,
     unreadable: usize,
     applications: usize,
+    disks: usize,
     /// The longest reading of each source since the last summary.
     slowest: BTreeMap<Source, Duration>,
 }
@@ -246,6 +255,11 @@ struct Worker {
     schedule: Schedule,
     round: VolumeRound,
     processor: Processor,
+    process_times: ProcessTimes,
+    disk_activity: DiskActivity,
+    /// Those whose counters could not be read last time: said when it
+    /// changes.
+    disks_unreadable: BTreeSet<String>,
     names: DesktopNames,
     /// Whether each filesystem is removable, once read.
     kinds: HashMap<Device, VolumeKind>,
@@ -311,9 +325,11 @@ impl Worker {
         match command {
             Command::Watch(sources) => {
                 tracing::info!(?sources, "dashboard sources followed");
-                if !self.schedule.follows(Source::Processor) {
-                    // Followed again: the time it was not is never measured.
-                    self.processor.reset();
+                // Followed again: the time a source was not is never measured.
+                for &source in &sources {
+                    if !self.schedule.follows(source) {
+                        self.measure_afresh(source);
+                    }
                 }
                 self.schedule.watch(&sources, now);
             }
@@ -325,10 +341,22 @@ impl Worker {
             Command::Resume => {
                 tracing::info!("dashboard sampler resumed");
                 self.schedule.resume(now);
-                self.processor.reset();
+                for source in [Source::Processor, Source::Processes, Source::Disks] {
+                    self.measure_afresh(source);
+                }
             }
             Command::RefreshVolumes => self.schedule.refresh_volumes(now),
             Command::Stop => {}
+        }
+    }
+
+    /// Forgets the last reading of `source`, if it is measured between two.
+    fn measure_afresh(&mut self, source: Source) {
+        match source {
+            Source::Processor => self.processor.reset(),
+            Source::Processes => self.process_times.reset(),
+            Source::Disks => self.disk_activity.reset(),
+            Source::Volumes | Source::Memory | Source::Applications | Source::System => {}
         }
     }
 
@@ -348,6 +376,22 @@ impl Worker {
             let reading = self.read_processor();
             self.timed(Source::Processor, started);
             if !self.emit(Sample::Processor(reading)) {
+                return false;
+            }
+        }
+        if due.contains(&Source::Processes) {
+            let started = Instant::now();
+            let reading = self.read_processes(now);
+            self.timed(Source::Processes, started);
+            if !self.emit(Sample::Processes(reading)) {
+                return false;
+            }
+        }
+        if due.contains(&Source::Disks) {
+            let started = Instant::now();
+            let reading = self.read_disks(started);
+            self.timed(Source::Disks, started);
+            if !self.emit(Sample::Disks(reading)) {
                 return false;
             }
         }
@@ -563,11 +607,72 @@ impl Worker {
     }
 
     fn read_applications(&mut self, now: Instant) -> Result<Applications, Unavailable> {
+        let list = self.list_processes()?;
+        let top = self.named(now, |name_of| heaviest(&list.processes, name_of));
+        self.summary.applications = top.len();
+        Ok(Applications {
+            top,
+            unreadable: list.unreadable,
+        })
+    }
+
+    fn read_processes(&mut self, now: Instant) -> Result<ProcessesReading, Unavailable> {
+        // Just before the processes: both cover the same time.
+        let times = self.available("processor", (self.readers.cpu_times)())?;
+        let list = self.list_processes()?;
+        let shares = self.process_times.shares(times.total, &list.processes);
+        let applications = self.named(now, |name_of| {
+            uses(&list.processes, shares.as_ref(), name_of)
+        });
+        self.summary.applications = applications.len();
+        Ok(ProcessesReading {
+            applications,
+            unreadable: list.unreadable,
+        })
+    }
+
+    fn read_disks(&mut self, now: Instant) -> Result<DisksReading, Unavailable> {
+        let list = self.available("disks", (self.readers.disk_counters)())?;
+        self.summary.disks = list.disks.len();
+        self.trace_unreadable(&list.unreadable);
+        Ok(DisksReading {
+            throughput: self.disk_activity.throughput(now, list.disks),
+            unreadable: list.unreadable.len(),
+        })
+    }
+
+    /// Says each disk that can no longer be read, and each one back.
+    fn trace_unreadable(&mut self, unreadable: &[UnreadableDisk]) {
+        for UnreadableDisk { name, error } in unreadable {
+            if !self.disks_unreadable.contains(name) {
+                tracing::warn!(disk = name, %error, code = error.raw_os_error(), "disk unreadable");
+            }
+        }
+        let now: BTreeSet<String> = unreadable.iter().map(|disk| disk.name.clone()).collect();
+        for name in self.disks_unreadable.difference(&now) {
+            tracing::info!(disk = name, "disk readable again, or gone");
+        }
+        self.disks_unreadable = now;
+    }
+
+    fn list_processes(&mut self) -> Result<ProcessList, Unavailable> {
         let list = self.available("applications", (self.readers.processes)())?;
+        self.summary.processes = list.processes.len();
+        self.summary.unreadable = list.unreadable;
+        Ok(list)
+    }
+
+    /// What `read` makes of processes, given the name of each application by
+    /// its `.desktop` identifier.
+    fn named<T>(
+        &mut self,
+        now: Instant,
+        read: impl FnOnce(&mut dyn FnMut(&str) -> Option<String>) -> T,
+    ) -> T {
         let readers = &self.readers;
         let language = self.language;
         let names = &mut self.names;
-        let top = group(&list.processes, |identifier| {
+        let reading = read(&mut |identifier| {
             names.name(identifier, now, |identifier| {
                 (readers.application_name)(identifier, language)
                     .inspect_err(|error| {
@@ -580,13 +685,7 @@ impl Worker {
             })
         });
         self.names.end_reading();
-        self.summary.processes = list.processes.len();
-        self.summary.unreadable = list.unreadable;
-        self.summary.applications = top.len();
-        Ok(Applications {
-            top,
-            unreadable: list.unreadable,
-        })
+        reading
     }
 
     fn read_processor(&mut self) -> Result<ProcessorReading, Unavailable> {
@@ -638,6 +737,8 @@ impl Worker {
             processes = summary.processes,
             unreadable_processes = summary.unreadable,
             applications = summary.applications,
+            disks = summary.disks,
+            unreadable_disks = self.disks_unreadable.len(),
             pending_space_reads = self.round.pending(),
             "dashboard readings"
         );
@@ -701,15 +802,17 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::thread::ThreadId;
 
-    use okapi_platform::ProcessMemory;
+    use okapi_platform::{DiskCounters, Process};
 
-    use super::super::ApplicationName;
+    use super::super::{ApplicationName, ApplicationUse, Throughput};
     use super::*;
 
     /// Long enough for any machine, never waited unless something is wrong.
     const WAIT: Duration = Duration::from_secs(10);
     /// For the test whose read of space blocks.
     const SHORT_TIMEOUT: Duration = Duration::from_millis(50);
+    /// Longer than the period of the processes and of the disks.
+    const PAST_THE_PERIOD: Duration = Duration::from_millis(2_500);
 
     fn mount(point: &str, device: (u32, u32), source: &str) -> Mount {
         Mount {
@@ -756,16 +859,28 @@ mod tests {
             }),
             processes: Arc::new(|| {
                 Ok(ProcessList {
-                    processes: vec![ProcessMemory {
+                    processes: vec![Process {
                         pid: 1,
                         name: "chrome".to_owned(),
                         resident_bytes: 30,
+                        started: 1,
+                        busy: 0,
                         cgroup: Some("/app.slice/app-com.google.Chrome-1.scope".to_owned()),
                     }],
                     unreadable: 2,
                 })
             }),
             cpu_times: Arc::new(|| Ok(CpuTimes { busy: 1, total: 2 })),
+            disk_counters: Arc::new(|| {
+                Ok(DiskList {
+                    disks: vec![DiskCounters {
+                        name: "sda".to_owned(),
+                        read_bytes: 0,
+                        written_bytes: 0,
+                    }],
+                    unreadable: Vec::new(),
+                })
+            }),
             load_average: Arc::new(|| Ok(0.5)),
             distribution: Arc::new(|| Ok(Some("Ubuntu".to_owned()))),
             kernel: Arc::new(|| Ok("7.0".to_owned())),
@@ -1136,6 +1251,188 @@ mod tests {
         assert_eq!(processor(&readings).usage, None);
         watch(&sampler, &[Source::Processor, Source::System]);
         assert_eq!(processor(&readings).usage, Some(0.25));
+        sampler.stop_and_join();
+    }
+
+    /// A process that takes half of all the processors, a disk that reads
+    /// all the time; and how many times both were read.
+    fn working_computer() -> (Readers, Arc<AtomicU64>) {
+        let reads = Arc::new(AtomicU64::new(0));
+        let (processes, disks) = (Arc::clone(&reads), Arc::clone(&reads));
+        let busy = Arc::new(AtomicU64::new(0));
+        let total = Arc::clone(&busy);
+        let read_bytes = AtomicU64::new(0);
+        let readers = Readers {
+            cpu_times: Arc::new(move || {
+                let busy = total.fetch_add(100, Ordering::SeqCst) + 100;
+                Ok(CpuTimes {
+                    busy,
+                    total: busy * 2,
+                })
+            }),
+            processes: Arc::new(move || {
+                processes.fetch_add(1, Ordering::SeqCst);
+                Ok(ProcessList {
+                    processes: vec![Process {
+                        pid: 7,
+                        name: "tool".to_owned(),
+                        resident_bytes: 30,
+                        started: 1,
+                        busy: busy.load(Ordering::SeqCst),
+                        cgroup: None,
+                    }],
+                    unreadable: 3,
+                })
+            }),
+            disk_counters: Arc::new(move || {
+                disks.fetch_add(1, Ordering::SeqCst);
+                Ok(DiskList {
+                    disks: vec![DiskCounters {
+                        name: "sda".to_owned(),
+                        read_bytes: read_bytes.fetch_add(1 << 40, Ordering::SeqCst),
+                        written_bytes: 0,
+                    }],
+                    unreadable: vec![UnreadableDisk {
+                        name: "sdb".to_owned(),
+                        error: io::Error::from_raw_os_error(5),
+                    }],
+                })
+            }),
+            ..doubles()
+        };
+        (readers, reads)
+    }
+
+    /// The next readings of the processes and of the disks.
+    fn uses_and_throughput(
+        readings: &Receiver<Sample>,
+    ) -> (Vec<ApplicationUse>, Option<Throughput>) {
+        let mut applications = None;
+        let mut disks = None;
+        loop {
+            match readings.recv_timeout(WAIT).unwrap() {
+                Sample::Processes(reading) => {
+                    let reading = reading.unwrap();
+                    assert_eq!(reading.unreadable, 3);
+                    applications = Some(reading.applications);
+                }
+                Sample::Disks(reading) => {
+                    let reading = reading.unwrap();
+                    assert_eq!(reading.unreadable, 1);
+                    disks = Some(reading.throughput);
+                }
+                _ => {}
+            }
+            if let (Some(applications), Some(throughput)) = (&applications, disks) {
+                return (applications.clone(), throughput);
+            }
+        }
+    }
+
+    #[test]
+    fn what_applications_and_disks_do_is_measured_afresh_after_a_pause_or_an_absence() {
+        let (readers, _) = working_computer();
+        let (sampler, readings) = start(readers);
+        let monitor = [Source::Processes, Source::Disks];
+        let first = |when: &str| {
+            let (applications, throughput) = uses_and_throughput(&readings);
+            assert_eq!(applications[0].processor, None, "{when}");
+            assert_eq!(applications[0].resident_bytes, 30, "{when}");
+            assert_eq!(throughput, None, "{when}");
+        };
+        watch(&sampler, &monitor);
+        first("nothing to compare with yet");
+        let (applications, throughput) = uses_and_throughput(&readings);
+        assert_eq!(applications[0].processor, Some(0.5));
+        let throughput = throughput.unwrap();
+        assert!(throughput.read_per_second > 0);
+        assert_eq!(throughput.written_per_second, 0);
+        sampler.send(Command::Pause);
+        // Waiting is the only way to see nothing come: past their period.
+        assert!(
+            readings.recv_timeout(PAST_THE_PERIOD).is_err(),
+            "nothing read while paused"
+        );
+        sampler.send(Command::Resume);
+        first("the pause is never measured");
+        watch(&sampler, &[]);
+        watch(&sampler, &monitor);
+        first("nor the time they were not followed");
+        sampler.stop_and_join();
+    }
+
+    #[test]
+    fn the_processes_and_the_disks_are_read_only_when_followed() {
+        let (readers, reads) = working_computer();
+        let (sampler, readings) = start(readers);
+        watch(&sampler, &[Source::Processor, Source::Volumes]);
+        processor(&readings);
+        volumes(&readings);
+        assert_eq!(reads.load(Ordering::SeqCst), 0);
+        sampler.stop_and_join();
+    }
+
+    #[test]
+    fn a_reading_missed_leaves_the_next_one_measured_since_the_last_made() {
+        let (readers, _) = working_computer();
+        let read = Arc::clone(&readers.processes);
+        let calls = AtomicU64::new(0);
+        let readers = Readers {
+            processes: Arc::new(move || match calls.fetch_add(1, Ordering::SeqCst) {
+                1 => Err(io::Error::from_raw_os_error(5)),
+                _ => read(),
+            }),
+            ..readers
+        };
+        let (sampler, readings) = start(readers);
+        watch(&sampler, &[Source::Processes]);
+        let next = || match readings.recv_timeout(WAIT).unwrap() {
+            Sample::Processes(reading) => reading.map(|reading| reading.applications[0].processor),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(next(), Ok(None));
+        assert!(next().is_err());
+        assert_eq!(next(), Ok(Some(0.5)));
+        sampler.stop_and_join();
+    }
+
+    #[test]
+    fn without_the_processors_time_the_applications_are_unavailable_never_idle() {
+        let readers = Readers {
+            cpu_times: Arc::new(|| Err(io::Error::from_raw_os_error(13))),
+            ..doubles()
+        };
+        let (sampler, readings) = start(readers);
+        watch(&sampler, &[Source::Processes]);
+        assert_eq!(
+            readings.recv_timeout(WAIT).unwrap(),
+            Sample::Processes(Err(Unavailable {
+                kind: io::ErrorKind::PermissionDenied,
+                code: Some(13),
+            }))
+        );
+        sampler.stop_and_join();
+    }
+
+    #[test]
+    fn disks_that_cannot_be_read_leave_the_applications_shown() {
+        let readers = Readers {
+            disk_counters: Arc::new(|| Err(io::ErrorKind::NotFound.into())),
+            ..doubles()
+        };
+        let (sampler, readings) = start(readers);
+        watch(&sampler, &[Source::Processes, Source::Disks]);
+        assert!(matches!(
+            readings.recv_timeout(WAIT).unwrap(),
+            Sample::Processes(Ok(_))
+        ));
+        assert_eq!(
+            readings.recv_timeout(WAIT).unwrap(),
+            Sample::Disks(Err(Unavailable {
+                kind: io::ErrorKind::NotFound,
+                code: None,
+            }))
+        );
         sampler.stop_and_join();
     }
 

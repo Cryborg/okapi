@@ -1,7 +1,8 @@
-use std::collections::HashMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, HashMap};
 use std::time::{Duration, Instant};
 
-use okapi_platform::{MemoryStatus, ProcessMemory, desktop_id};
+use okapi_platform::{MemoryStatus, Process, desktop_id};
 
 use super::sampler::Unavailable;
 
@@ -49,15 +50,44 @@ pub struct MemoryReading {
     pub applications: Option<Result<Applications, Unavailable>>,
 }
 
-/// The applications of `processes`, grouped by the application each runs in
-/// (named by `name_of`, from its `.desktop` identifier), else by process
-/// name; the [`TOP_APPLICATIONS`] heaviest, heaviest first, equal ones in the
-/// order of their names.
-pub(crate) fn group(
-    processes: &[ProcessMemory],
+/// An application, what it uses and its processes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ApplicationUse {
+    pub name: ApplicationName,
+    /// The share of all the processors its processes took since the last
+    /// reading, between 0 and 1; `None`, for every application then, at the
+    /// first one (after a pause too) or when no time passed.
+    pub processor: Option<f64>,
+    /// Counted as in [`ApplicationMemory`].
+    pub resident_bytes: u64,
+    pub processes: Vec<ProcessUse>,
+}
+
+/// A process and what it uses, counted as in [`ApplicationUse`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProcessUse {
+    pub pid: u32,
+    pub name: String,
+    pub processor: Option<f64>,
+    pub resident_bytes: u64,
+}
+
+/// What every application uses.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProcessesReading {
+    /// In the order of their names.
+    pub applications: Vec<ApplicationUse>,
+    /// Processes that could not be read.
+    pub unreadable: usize,
+}
+
+/// `processes` by the application each runs in (named by `name_of`, from its
+/// `.desktop` identifier), else by process name.
+fn by_application(
+    processes: &[Process],
     mut name_of: impl FnMut(&str) -> Option<String>,
-) -> Vec<ApplicationMemory> {
-    let mut totals: HashMap<ApplicationName, (u64, usize)> = HashMap::new();
+) -> BTreeMap<ApplicationName, Vec<&Process>> {
+    let mut applications: BTreeMap<ApplicationName, Vec<&Process>> = BTreeMap::new();
     for process in processes {
         let name = process
             .cgroup
@@ -68,26 +98,68 @@ pub(crate) fn group(
                 || ApplicationName::Process(process.name.clone()),
                 ApplicationName::Desktop,
             );
-        let total = totals.entry(name).or_default();
-        total.0 = total.0.saturating_add(process.resident_bytes);
-        total.1 += 1;
+        applications.entry(name).or_default().push(process);
     }
-    let mut applications: Vec<ApplicationMemory> = totals
+    applications
+}
+
+fn resident_bytes(processes: &[&Process]) -> u64 {
+    processes
+        .iter()
+        .fold(0, |sum, process| sum.saturating_add(process.resident_bytes))
+}
+
+/// The [`TOP_APPLICATIONS`] heaviest applications of `processes`, heaviest
+/// first, equal ones in the order of their names.
+pub(crate) fn heaviest(
+    processes: &[Process],
+    name_of: impl FnMut(&str) -> Option<String>,
+) -> Vec<ApplicationMemory> {
+    let mut applications: Vec<ApplicationMemory> = by_application(processes, name_of)
         .into_iter()
-        .map(|(name, (resident_bytes, processes))| ApplicationMemory {
+        .map(|(name, processes)| ApplicationMemory {
             name,
-            resident_bytes,
-            processes,
+            resident_bytes: resident_bytes(&processes),
+            processes: processes.len(),
         })
         .collect();
-    applications.sort_by(|first, second| {
-        second
-            .resident_bytes
-            .cmp(&first.resident_bytes)
-            .then_with(|| first.name.cmp(&second.name))
-    });
+    // Stable: equal ones keep the order of their names.
+    applications.sort_by_key(|application| Reverse(application.resident_bytes));
     applications.truncate(TOP_APPLICATIONS);
     applications
+}
+
+/// What each application of `processes` uses, in the order of their names;
+/// `shares` is the processor's share each process took, once measured.
+pub(crate) fn uses(
+    processes: &[Process],
+    shares: Option<&HashMap<u32, f64>>,
+    name_of: impl FnMut(&str) -> Option<String>,
+) -> Vec<ApplicationUse> {
+    let share_of =
+        |process: &Process| shares.map(|shares| shares.get(&process.pid).copied().unwrap_or(0.0));
+    by_application(processes, name_of)
+        .into_iter()
+        .map(|(name, processes)| ApplicationUse {
+            name,
+            processor: processes
+                .iter()
+                .map(|process| share_of(process))
+                .sum::<Option<f64>>()
+                // Every process is read a little after the processors' time.
+                .map(|share| share.min(1.0)),
+            resident_bytes: resident_bytes(&processes),
+            processes: processes
+                .into_iter()
+                .map(|process| ProcessUse {
+                    pid: process.pid,
+                    name: process.name.clone(),
+                    processor: share_of(process),
+                    resident_bytes: process.resident_bytes,
+                })
+                .collect(),
+        })
+        .collect()
 }
 
 /// The names of `.desktop` identifiers already looked up, and those without
@@ -151,11 +223,13 @@ mod tests {
 
     const APPS: &str = "/user.slice/user-1000.slice/user@1000.service/app.slice";
 
-    fn process(name: &str, bytes: u64, unit: Option<&str>) -> ProcessMemory {
-        ProcessMemory {
+    fn process(name: &str, bytes: u64, unit: Option<&str>) -> Process {
+        Process {
             pid: 1,
             name: name.to_owned(),
             resident_bytes: bytes,
+            started: 1,
+            busy: 0,
             cgroup: unit.map(|unit| {
                 if unit.starts_with('/') {
                     unit.to_owned()
@@ -194,7 +268,7 @@ mod tests {
             process("cupsd", 50, Some("/system.slice/cups.service")),
         ];
         assert_eq!(
-            group(&processes, desktop),
+            heaviest(&processes, desktop),
             [
                 ApplicationMemory {
                     name: ApplicationName::Desktop("Firefox".to_owned()),
@@ -228,13 +302,65 @@ mod tests {
 
     #[test]
     fn only_the_heaviest_are_kept() {
-        let processes: Vec<ProcessMemory> = (1..=12)
+        let processes: Vec<Process> = (1..=12)
             .map(|index| process(&format!("p{index:02}"), index, None))
             .collect();
-        let top = group(&processes, desktop);
+        let top = heaviest(&processes, desktop);
         assert_eq!(top.len(), TOP_APPLICATIONS);
         assert_eq!(top[0].resident_bytes, 12);
         assert_eq!(top[9].resident_bytes, 3);
+    }
+
+    #[test]
+    fn an_application_uses_what_its_processes_do_and_keeps_them() {
+        let chrome = Some("app-com.google.Chrome-1.scope");
+        let mut processes = [
+            process("tool", 50, None),
+            process("chrome", 300, chrome),
+            process("chrome", 200, chrome),
+        ];
+        for (process, pid) in processes.iter_mut().zip([7, 8, 9]) {
+            process.pid = pid;
+        }
+        let shares = HashMap::from([(7, 0.125), (8, 0.25), (9, 0.5)]);
+        let part = |pid, name: &str, processor, resident_bytes| ProcessUse {
+            pid,
+            name: name.to_owned(),
+            processor,
+            resident_bytes,
+        };
+        assert_eq!(
+            uses(&processes, Some(&shares), desktop),
+            [
+                ApplicationUse {
+                    name: ApplicationName::Desktop("Google Chrome".to_owned()),
+                    processor: Some(0.75),
+                    resident_bytes: 500,
+                    processes: vec![
+                        part(8, "chrome", Some(0.25), 300),
+                        part(9, "chrome", Some(0.5), 200),
+                    ],
+                },
+                ApplicationUse {
+                    name: ApplicationName::Process("tool".to_owned()),
+                    processor: Some(0.125),
+                    resident_bytes: 50,
+                    processes: vec![part(7, "tool", Some(0.125), 50)],
+                },
+            ]
+        );
+        let beyond = HashMap::from([(8, 0.75), (9, 0.5)]);
+        assert_eq!(
+            uses(&processes, Some(&beyond), desktop)[0].processor,
+            Some(1.0),
+            "never more than all the processors"
+        );
+        assert!(
+            uses(&processes, None, desktop)
+                .iter()
+                .all(|application| application.processor.is_none()),
+            "not measured yet, never said idle"
+        );
     }
 
     #[test]

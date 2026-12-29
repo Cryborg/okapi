@@ -16,7 +16,7 @@ use slint::Model as _;
 use super::*;
 use crate::Screens;
 use crate::cleaner::Seams;
-use crate::cleaner::tests::{button, defaults, seams_never_scanning, shows};
+use crate::cleaner::tests::{button, defaults, resize, seams_never_scanning, shows};
 use crate::saving::LAST_WRITE_WAIT;
 
 /// No settings directory, no folder chooser, a desktop that says nothing:
@@ -1648,4 +1648,50 @@ fn an_exclusion_refused_says_nothing_in_the_field_of_the_folders() {
         preferences(&window).get_folder_entry_error(),
         ui::EntryError::None
     );
+}
+
+#[test]
+fn a_field_to_add_a_path_is_never_squeezed_by_what_the_screen_says() {
+    // Catches the two columns sharing the window by the length of their
+    // texts: the fields left a few pixels wide beside their buttons, and
+    // wider or narrower as a refusal shows; or a column pushed out of a
+    // window too narrow for both, or below what the page scrolls to.
+    const READABLE: f32 = 120.0;
+    let sandbox = Sandbox::new();
+    let (window, _screens) = sandbox.window();
+    let fields = || -> Vec<f32> {
+        ElementHandle::find_by_element_type_name(&window, "EntryField")
+            .map(|field| field.size().width)
+            .collect()
+    };
+    assert_eq!(fields().len(), 2, "one for each list");
+    for width in [1920_u16, 1280, 960, 800] {
+        resize(&window, width.into());
+        preferences(&window).set_folder_entry_error(ui::EntryError::None);
+        let quiet = fields();
+        assert!(
+            quiet.iter().all(|field| *field >= READABLE),
+            "{width}: {quiet:?}"
+        );
+        preferences(&window).set_folder_entry_error(ui::EntryError::Unsure);
+        assert_eq!(fields(), quiet, "{width}: a refusal shown");
+        let bottom_of =
+            |element: &ElementHandle| element.absolute_position().y + element.size().height;
+        let page = ElementHandle::find_by_element_id(&window, "SettingsPage::content")
+            .next()
+            .unwrap();
+        for card in ["Folders", "General"] {
+            let card = ElementHandle::find_by_element_type_name(&window, card)
+                .next()
+                .unwrap();
+            let end = card.absolute_position().x + card.size().width;
+            assert!(end <= f32::from(width), "{width}: ends at {end}");
+            assert!(
+                bottom_of(&card) < bottom_of(&page),
+                "{width}: {} below {}",
+                bottom_of(&card),
+                bottom_of(&page)
+            );
+        }
+    }
 }

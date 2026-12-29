@@ -23,7 +23,7 @@ use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
 use super::leftovers::shown_name;
 use super::rows::Entry;
-use super::{AppsScreen, Record};
+use super::{AppsScreen, Record, State};
 use crate::shown::{shown, size};
 use crate::ui;
 
@@ -127,6 +127,14 @@ impl OldVersionsState {
 
     pub(super) const fn retiring(&self) -> bool {
         self.retiring.is_some()
+    }
+}
+
+impl State {
+    /// Whether an uninstallation, or something of the leftovers, holds the
+    /// old versions back: none is checked nor removed meanwhile.
+    const fn old_versions_held_back(&self) -> bool {
+        self.operation.is_some() || self.leftovers.acting()
     }
 }
 
@@ -447,15 +455,16 @@ impl AppsScreen {
     fn toggle_old(&self, index: usize) {
         {
             let mut state = self.0.borrow_mut();
+            let held_back = state.old_versions_held_back();
             let old = &mut state.old_versions;
             let in_report = old
                 .report
                 .as_ref()
                 .is_some_and(|report| index < report.versions().len());
-            if old.busy() || old.confirming {
+            if old.busy() || old.confirming || held_back {
                 tracing::info!(
                     index,
-                    "a box ticked while old versions are read or removed: refused"
+                    "a box ticked while old versions are read or removed, or another action runs: refused"
                 );
             } else if !in_report {
                 tracing::info!(index, "an old version out of the list refused");
@@ -469,11 +478,11 @@ impl AppsScreen {
     fn ask_retire(&self) {
         {
             let mut state = self.0.borrow_mut();
-            let elsewhere = state.operation.is_some() || state.leftovers.acting();
+            let held_back = state.old_versions_held_back();
             let old = &mut state.old_versions;
             if old.checked.is_empty() {
                 tracing::warn!("a removal with nothing checked refused");
-            } else if old.busy() || elsewhere {
+            } else if old.busy() || held_back {
                 tracing::warn!("a removal of old versions while another action runs refused");
             } else {
                 old.confirming = true;
@@ -492,11 +501,11 @@ impl AppsScreen {
     fn confirm_retire(&self) {
         let asked = {
             let mut state = self.0.borrow_mut();
-            let elsewhere = state.operation.is_some() || state.leftovers.acting();
+            let held_back = state.old_versions_held_back();
             let old = &mut state.old_versions;
             old.confirming = false;
             match old.report.clone() {
-                Some(report) if !old.busy() && !elsewhere && !old.checked.is_empty() => {
+                Some(report) if !old.busy() && !held_back && !old.checked.is_empty() => {
                     let ids: Vec<OldVersionId> = old
                         .checked
                         .iter()
@@ -634,7 +643,7 @@ impl AppsScreen {
         old_global.set_finding(old.finding.is_some());
         old_global.set_retiring(old.retiring.is_some());
         old_global.set_confirming(old.confirming);
-        old_global.set_busy(old.busy() || state.operation.is_some() || state.leftovers.busy());
+        old_global.set_busy(old.busy() || state.old_versions_held_back());
         let quiet = Ended::default();
         let (outcome, ended) = match &old.told {
             None => (ui::OldOutcome::None, &quiet),

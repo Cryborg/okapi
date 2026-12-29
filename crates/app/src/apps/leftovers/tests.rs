@@ -140,6 +140,16 @@ fn seams_of(
     }
 }
 
+/// A sandbox's leftover to check, for the tests of the other tabs.
+pub(crate) fn one_leftover() -> LeftoverSeams {
+    seams_of(
+        &sandbox(),
+        read(&["firefox"]),
+        SeenApps::default(),
+        Arc::default(),
+    )
+}
+
 fn read_once() {
     i_slint_backend_testing::mock_elapsed_time(READ_EVERY);
     slint::platform::update_timers_and_animations();
@@ -452,7 +462,7 @@ fn the_applications_of_a_partial_reading_are_never_remembered() {
 }
 
 /// `seams` whose analyses after the first wait for a word on the sender.
-fn gated(seams: LeftoverSeams) -> (LeftoverSeams, mpsc::Sender<()>) {
+pub(crate) fn gated(seams: LeftoverSeams) -> (LeftoverSeams, mpsc::Sender<()>) {
     let (sender, receiver) = mpsc::channel::<()>();
     let receiver = Mutex::new(receiver);
     let calls = AtomicUsize::new(0);

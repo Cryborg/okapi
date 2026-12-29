@@ -7,19 +7,21 @@ import json
 import shlex
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from . import config
 from .bench import ROOT, Bench, Elevation, Outcome, ScenarioFailure
 
 __all__ = ["FLATPAK_SCOPE", "GNOME_SCOPE", "OWN_SCOPE", "ROOT", "WAITING_PROGRAM", "BusCall", "Elevation", "Files",
-           "Outcome", "Package", "Snap", "apt_source", "bind_mount", "build_deb", "build_snap", "bus_calls",
-           "bus_names", "check_gone", "check_kept", "cli", "cli_json", "close_fake_browser", "deb_installed",
-           "enable_pam_tmpdir", "expand_home", "helper", "helper_answer", "install_deb", "install_snap",
-           "install_snap_base", "journal", "journal_text", "last_deletions", "last_receipt", "launcher", "mount_fat",
-           "open_fake_browser", "open_in_scope", "open_screen", "pack_snap", "plant", "present",
-           "publish_apt_repository", "read_store", "scope_running", "scope_unit", "set_ubuntu_sources_aside",
-           "shell_path", "snap_installed", "stall_apt_downloads", "store_path", "trashed", "unmount", "watch_bus",
-           "write_files", "write_settings", "write_store", "write_user_dirs"]
+           "Outcome", "Package", "Snap", "bind_mount", "build_deb", "build_snap", "bus_calls", "bus_names",
+           "check_gone", "check_kept", "cli", "cli_json", "close_fake_browser", "deb_installed", "deb_version",
+           "enable_pam_tmpdir", "expand_home", "helper", "helper_answer", "hide_packagekit", "install_deb",
+           "install_snap", "install_snap_base", "journal", "journal_text", "last_deletions", "last_receipt",
+           "launcher", "mount_fat", "open_fake_browser", "open_in_scope", "open_screen", "pack_snap", "plant",
+           "present", "publish_apt_repository", "read_store", "scope_running", "scope_unit",
+           "set_ubuntu_sources_aside", "shell_path", "snap_installed", "snapd_get", "stall_apt_downloads",
+           "store_path", "traced", "trashed", "unmount", "watch_bus", "write_files", "write_settings",
+           "write_store", "write_user_dirs"]
 
 HOME_PREFIX = "~/"
 SELECTED = "selected"
@@ -59,9 +61,10 @@ APT_GNUPG = "/root/.okapi-vm-gnupg"
 APT_KEY_NAME = "okapi-vm <okapi-vm@localhost>"
 APT_KEYRING = "/etc/apt/keyrings/okapi-vm.gpg"
 APT_SUITE = "okapi-vm"
+APT_SECURITY_SUITE = f"{APT_SUITE}-security"
 APT_SOURCES = "/etc/apt/sources.list.d"
 APT_LISTS = "/var/lib/apt/lists"
-UBUNTU_SOURCES = "/etc/apt/sources.list.d/ubuntu.sources"
+UBUNTU_SOURCES = f"{APT_SOURCES}/ubuntu.sources"
 UBUNTU_SOURCES_ASIDE = "/var/tmp/okapi-vm-ubuntu.sources"
 STALLING_SERVER = "/var/tmp/okapi-vm-stall.py"
 STALLING_UNIT = "okapi-vm-stall"
@@ -84,6 +87,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[2])),
                                 functools.partial(Handler, directory=sys.argv[1])).serve_forever()
 """
+# A file here is a write dpkg has not finished.
+DPKG_PENDING = "/var/lib/dpkg/updates/0000"
+PACKAGEKIT = "packagekit.service"
+PACKAGEKIT_ACTIVATION = "/usr/share/dbus-1/system-services/org.freedesktop.PackageKit.service"
+PACKAGEKIT_ACTIVATION_ASIDE = "/var/tmp/okapi-vm-packagekit.service"
+SNAPD_SOCKET = "/run/snapd.socket"
 # What a package or a snap of the bench runs: it waits until stopped.
 WAITING_PROGRAM = "#!/bin/sh\nexec sleep infinity\n"
 SNAP_BASE = "okapi-vm-base"
@@ -250,6 +259,11 @@ def journal_text(bench: Bench, binary: str = APP_JOURNAL, account: str | None = 
 def journal(bench: Bench, binary: str = APP_JOURNAL, account: str | None = None) -> list[dict]:
     """The events of a binary's journal, oldest first."""
     return [json.loads(line) for line in journal_text(bench, binary, account).splitlines() if line.strip()]
+
+
+def traced(bench: Bench, message: str, since: int = 0) -> list[dict]:
+    """The fields of each event of the interface's journal with `message`, its first `since` events left out."""
+    return [event["fields"] for event in journal(bench)[since:] if event.get("fields", {}).get("message") == message]
 
 
 def write_user_dirs(bench: Bench, folders: dict[str, str], account: str | None = None) -> None:
@@ -434,6 +448,22 @@ def deb_installed(bench: Bench, name: str) -> bool:
     return status.endswith(" installed")
 
 
+def deb_version(bench: Bench, name: str) -> str:
+    """The version dpkg holds of `name`, empty when it does not know it."""
+    return bench.root(f"dpkg-query --show --showformat='${{Version}}' {shlex.quote(name)} 2>/dev/null", check=False)
+
+
+def hide_packagekit(bench: Bench) -> None:
+    """PackageKit stopped, and the bus no longer able to start it."""
+    bench.root("\n".join([
+        "set -e",
+        shlex.join(["mv", PACKAGEKIT_ACTIVATION, PACKAGEKIT_ACTIVATION_ASIDE]),
+        shlex.join(["systemctl", "stop", PACKAGEKIT]),
+        "busctl call org.freedesktop.DBus /org/freedesktop/DBus org.freedesktop.DBus ReloadConfig",
+    ]))
+    bench.log("no PackageKit to activate")
+
+
 @dataclass(frozen=True)
 class Snap:
     """A strictly confined snap made in the machine, without the store: `program`
@@ -500,6 +530,12 @@ def snap_installed(bench: Bench, name: str) -> bool:
     return bench.execute(ROOT, shlex.join(["snap", "list", name])).code == 0
 
 
+def snapd_get(bench: Bench, path: str) -> Any:
+    """The `result` snapd answers to a GET of its API (`/v2/...`)."""
+    request = shlex.join(["curl", "--silent", "--unix-socket", SNAPD_SOCKET, f"http://localhost{path}"])
+    return json.loads(bench.root(request))["result"]
+
+
 def publish_apt_repository(bench: Bench, *packages: Package, suite: str = APT_SUITE, signed: bool = True) -> None:
     """A suite of a local APT repository holding `packages` alone (built
     already), which APT and PackageKit then offer as updates or installs: a
@@ -544,8 +580,8 @@ def set_ubuntu_sources_aside(bench: Bench) -> None:
     bench.log("Ubuntu's repositories set aside")
 
 
-def stall_apt_downloads(bench: Bench, suite: str = APT_SUITE) -> None:
-    """The suite, published already, served over HTTP by a server that sends
+def stall_apt_downloads(bench: Bench) -> None:
+    """The bench's suite, published already, served over HTTP by a server that sends
     each `.deb` but its last byte and then waits: a download that hangs, for as
     long as the test needs. Publishing the suite again serves it as before."""
     address = f"http://127.0.0.1:{STALLING_PORT}"
@@ -555,10 +591,10 @@ def stall_apt_downloads(bench: Bench, suite: str = APT_SUITE) -> None:
         shlex.join(["systemd-run", "--quiet", f"--unit={STALLING_UNIT}", "python3", "-I", STALLING_SERVER,
                     APT_REPOSITORY, str(STALLING_PORT)]),
         f"until curl --silent --output /dev/null {address}/; do sleep 0.1; done",
-        f"echo {shlex.quote(f'deb [signed-by={APT_KEYRING}] {address}/{suite} ./')} > {shlex.quote(apt_source(suite))}",
+        f"echo {shlex.quote(f'deb [signed-by={APT_KEYRING}] {address}/{APT_SUITE} ./')} > {shlex.quote(apt_source(APT_SUITE))}",
         "apt-get update",
     ]))
-    bench.log(f"APT suite {suite} served at {address}, its downloads hang")
+    bench.log(f"APT suite {APT_SUITE} served at {address}, its downloads hang")
 
 
 def open_fake_browser(bench: Bench, *, firefox_profile: str | None = None,

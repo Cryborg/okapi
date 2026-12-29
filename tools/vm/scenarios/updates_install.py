@@ -27,10 +27,15 @@ BRINGER = "okapi-pb"
 VICTIM = "okapi-victim"
 BROUGHT = "okapi-new"
 SINGLE = "okapi-pc"
+SYSTEM_BUTTON = "^Mettre à jour Système"
+ONE_UPDATE = "^1 mise à jour, recherché à l'instant$"
+REMOVAL_ASKED = "Cette mise à jour retire 1 paquet"
 NOTHING_INSTALLED = "Aucune mise à jour installée"
 UPDATE_ANYWAY = "Mettre à jour quand même"
 CANCEL = "Annuler"
-DPKG_PENDING = "/var/lib/dpkg/updates/0000"
+RETRY = "Réessayer"
+INSTALL_ENDED = "installation ended: the list read again"
+INSTALL_TIMEOUT_SECONDS = 180
 ARCHIVES = "/var/cache/apt/archives"
 ARCHIVES_SIZE = "1M"
 # Four times what ARCHIVES can hold.
@@ -48,7 +53,7 @@ def run(bench: Bench) -> None:
                   common.Package(BRINGER, "2.0", fields=(("Depends", BROUGHT),)), common.Package(BROUGHT))
     bench.launch_app()
     common.open_screen(bench, updates.PAGE)
-    updates.search_now(bench, pattern="echerché à l'instant$")
+    updates.search_now(bench)
 
     removal_refused(bench)
     rights_refused(bench)
@@ -61,59 +66,58 @@ def run(bench: Bench) -> None:
 
 
 def ask_update(bench: Bench) -> None:
-    bench.ui.click(pattern=updates.SYSTEM_BUTTON, role="button")
+    bench.ui.click(pattern=SYSTEM_BUTTON, role="button")
 
 
-def ask_with_removal(bench: Bench) -> list[list[dict]]:
-    """The update asked, and what its modal says of the removal."""
+def ask_with_removal(bench: Bench) -> None:
+    """The update asked, until its modal says that it removes a package."""
     ask_update(bench)
-    return [bench.ui.wait("Cette mise à jour retire 1 paquet", timeout=updates.SEARCH_TIMEOUT_SECONDS),
-            bench.ui.wait("Pour installer les nouvelles versions, le système doit retirer ces paquets :", role="label"),
-            bench.ui.wait(pattern=f"^{VICTIM}, ", role="list-item"),
-            bench.ui.wait("Elle installe aussi 1 nouveau paquet.", role="label")]
+    bench.ui.wait(REMOVAL_ASKED, timeout=updates.SEARCH_TIMEOUT_SECONDS)
+
+
+def versions(bench: Bench, *names: str) -> dict[str, str]:
+    return {name: common.deb_version(bench, name) for name in names}
 
 
 def unchanged(bench: Bench, before: dict[str, str]) -> bool:
-    return updates.versions(bench, *before) == before
-
-
-def close(bench: Bench) -> None:
-    bench.ui.click(updates.CLOSE, role="button")
-    bench.ui.wait(updates.SEARCH_NOW, role="button")
+    return versions(bench, *before) == before
 
 
 def ended(bench: Bench, mark: int) -> str:
-    return str(updates.wait_event(bench, mark, updates.INSTALL_ENDED, updates.INSTALL_TIMEOUT_SECONDS).get("ended"))
+    return str(updates.wait_event(bench, mark, INSTALL_ENDED, INSTALL_TIMEOUT_SECONDS).get("ended"))
 
 
 def removal_refused(bench: Bench) -> None:
     """MAJ-007."""
-    before = updates.versions(bench, REMOVER, BRINGER, VICTIM, BROUGHT)
+    before = versions(bench, REMOVER, BRINGER, VICTIM, BROUGHT)
     mark = len(common.journal(bench))
-    said = ask_with_removal(bench)
+    ask_with_removal(bench)
+    said = [bench.ui.wait("Pour installer les nouvelles versions, le système doit retirer ces paquets :", role="label"),
+            bench.ui.wait(pattern=f"^{VICTIM}, ", role="list-item"),
+            bench.ui.wait("Elle installe aussi 1 nouveau paquet.", role="label")]
     bench.screenshot("retrait")
     bench.check(all(said), f"MAJ-007: the modal says the update removes {VICTIM} and brings one package")
     bench.ui.click(CANCEL, role="button")
     bench.ui.wait(updates.SEARCH_NOW, role="button")
-    refused = updates.events(bench, mark, "what the update removes refused: nothing installed")
+    refused = common.traced(bench, "what the update removes refused: nothing installed", mark)
     bench.check(bool(refused) and unchanged(bench, before),
-                f"MAJ-007: « Annuler » installs nothing, every version as it was ({updates.versions(bench, *before)})")
+                f"MAJ-007: « Annuler » installs nothing, every version as it was ({versions(bench, *before)})")
 
 
 def rights_refused(bench: Bench) -> None:
     """MAJ-009, the rights refused."""
     bench.set_elevation(common.Elevation.REFUSED, config.UPDATE_ACTIONS)
-    before = updates.versions(bench, REMOVER, BRINGER, VICTIM, BROUGHT)
+    before = versions(bench, REMOVER, BRINGER, VICTIM, BROUGHT)
     mark = len(common.journal(bench))
     ask_with_removal(bench)
     bench.ui.click(UPDATE_ANYWAY, role="button")
-    said = [bench.ui.wait("L'autorisation n'a pas été donnée.", timeout=updates.INSTALL_TIMEOUT_SECONDS),
+    said = [bench.ui.wait("L'autorisation n'a pas été donnée.", timeout=INSTALL_TIMEOUT_SECONDS),
             bench.ui.wait(NOTHING_INSTALLED)]
     bench.screenshot("autorisation-refusee")
     end = ended(bench, mark)
     bench.check(all(said) and "Refused" in end and unchanged(bench, before),
                 f"MAJ-009: polkit refusing, nothing is installed and the screen says so ({end})")
-    close(bench)
+    updates.close(bench)
     bench.set_elevation(common.Elevation.WITHOUT_PASSWORD, config.UPDATE_ACTIONS)
 
 
@@ -122,10 +126,10 @@ def installed_all(bench: Bench) -> None:
     mark = len(common.journal(bench))
     ask_with_removal(bench)
     bench.ui.click(UPDATE_ANYWAY, role="button")
-    said = bench.ui.wait("2 mises à jour installées", timeout=updates.INSTALL_TIMEOUT_SECONDS)
+    said = bench.ui.wait("2 mises à jour installées", timeout=INSTALL_TIMEOUT_SECONDS)
     bench.screenshot("installees")
-    phases = {event.get("phase") for event in updates.events(bench, mark, "the update's phase")}
-    now = updates.versions(bench, REMOVER, BRINGER, BROUGHT)
+    phases = {event.get("phase") for event in common.traced(bench, "the update's phase", mark)}
+    now = versions(bench, REMOVER, BRINGER, BROUGHT)
     bench.check(bool(said) and now == {REMOVER: "2.0", BRINGER: "2.0", BROUGHT: "1.0"}
                 and not common.deb_installed(bench, VICTIM),
                 f"MAJ-005: « 2 mises à jour installées », dpkg holds the new versions and {VICTIM} is gone ({now})")
@@ -136,42 +140,44 @@ def installed_all(bench: Bench) -> None:
     bench.check(receipt.get("kind") == "update" and receipt.get("source") == "deb" and receipt.get("done") is True
                 and names.get(REMOVER) == ("2.0", "1.0", True) and names.get(BRINGER) == ("2.0", "1.0", True),
                 f"MAJ-005: the history's line says both updates done ({receipt})")
-    close(bench)
+    updates.close(bench)
 
 
 def changed(bench: Bench) -> None:
     """MAJ-008, the list changed since the search."""
     updates.offer(bench, common.Package(SINGLE, "2.0"))
-    updates.search_now(bench, pattern="^1 mise à jour, recherché à l'instant$")
+    updates.search_now(bench, ONE_UPDATE)
     updates.offer(bench, common.Package(SINGLE, "3.0"))
     mark = len(common.journal(bench))
     ask_update(bench)
     said = bench.ui.wait("Les mises à jour ont changé depuis la recherche. La liste vient d'être relue : réessayez.",
-                         timeout=updates.INSTALL_TIMEOUT_SECONDS)
+                         timeout=INSTALL_TIMEOUT_SECONDS)
     bench.screenshot("liste-changee")
     end = ended(bench, mark)
-    bench.check(bool(said) and "Changed" in end and updates.version(bench, SINGLE) == "1.0",
+    bench.check(bool(said) and "Changed" in end and common.deb_version(bench, SINGLE) == "1.0",
                 f"MAJ-008: a list changed since the search installs nothing and says so ({end})")
-    bench.ui.click(updates.RETRY, role="button")
-    retried = bench.ui.wait("1 mise à jour installée", timeout=updates.INSTALL_TIMEOUT_SECONDS)
-    bench.check(bool(retried) and updates.version(bench, SINGLE) == "3.0",
-                f"MAJ-008: « Réessayer » installs the version read again ({updates.version(bench, SINGLE)})")
-    close(bench)
+    bench.ui.click(RETRY, role="button")
+    retried = bench.ui.wait("1 mise à jour installée", timeout=INSTALL_TIMEOUT_SECONDS)
+    bench.check(bool(retried) and common.deb_version(bench, SINGLE) == "3.0",
+                f"MAJ-008: « Réessayer » installs the version read again ({common.deb_version(bench, SINGLE)})")
+    updates.close(bench)
 
 
 def fails(bench: Bench, entry: str, label: str, message: str, why: str, *,
-          timeout: float = updates.INSTALL_TIMEOUT_SECONDS) -> None:
-    """The single package's update asked, ending short with `message`: nothing installed."""
-    updates.search_now(bench, pattern="^1 mise à jour, recherché à l'instant$")
+          timeout: float = INSTALL_TIMEOUT_SECONDS) -> dict:
+    """The single package's update asked, ending short with `message`: nothing
+    installed. Gives its history line."""
+    updates.search_now(bench, ONE_UPDATE)
     mark = len(common.journal(bench))
     ask_update(bench)
     said = [bench.ui.wait(message, timeout=timeout), bench.ui.wait(NOTHING_INSTALLED)]
     bench.screenshot(label)
     end = ended(bench, mark)
     receipt = common.last_receipt(bench)
-    bench.check(all(said) and why in end and updates.version(bench, SINGLE) == "3.0",
+    bench.check(all(said) and why in end and common.deb_version(bench, SINGLE) == "3.0",
                 f"{entry}: « {message} », {SINGLE} still 3.0 ({end}, history {receipt.get('reason')})")
-    close(bench)
+    updates.close(bench)
+    return receipt
 
 
 def unsigned(bench: Bench) -> None:
@@ -183,15 +189,15 @@ def unsigned(bench: Bench) -> None:
 def interrupted(bench: Bench) -> None:
     """MAJ-009, dpkg cut short."""
     updates.offer(bench, common.Package(SINGLE, "4.0"))
-    bench.root(f"touch {DPKG_PENDING}")
+    bench.root(f"touch {common.DPKG_PENDING}")
     bench.log("dpkg left a pending update: cut short")
-    fails(bench, "MAJ-009", "dpkg-interrompu",
-          "Une installation précédente a été interrompue. Elle doit être terminée avant toute autre : "
-          "lancez « sudo dpkg --configure -a » dans un terminal.", "Interrupted",
-          timeout=INTERRUPTED_TIMEOUT_SECONDS)
-    bench.check(common.last_receipt(bench).get("reason") == "interrupted",
+    receipt = fails(bench, "MAJ-009", "dpkg-interrompu",
+                    "Une installation précédente a été interrompue. Elle doit être terminée avant toute autre : "
+                    "lancez « sudo dpkg --configure -a » dans un terminal.", "Interrupted",
+                    timeout=INTERRUPTED_TIMEOUT_SECONDS)
+    bench.check(receipt.get("reason") == "interrupted",
                 "MAJ-009: the history's line says the installation was cut short")
-    bench.root(f"rm -- {DPKG_PENDING}")
+    bench.root(f"rm -- {common.DPKG_PENDING}")
 
 
 def no_space(bench: Bench) -> None:
@@ -206,15 +212,15 @@ def no_space(bench: Bench) -> None:
 def cancelled(bench: Bench) -> None:
     """MAJ-009, « Annuler » while downloading."""
     common.stall_apt_downloads(bench)
-    updates.search_now(bench, pattern="^1 mise à jour, recherché à l'instant$")
+    updates.search_now(bench, ONE_UPDATE)
     mark = len(common.journal(bench))
     ask_update(bench)
-    bench.ui.wait(pattern=r"^Système .* : téléchargement…", role="label", timeout=updates.INSTALL_TIMEOUT_SECONDS)
+    bench.ui.wait(pattern=r"^Système .* : téléchargement…", role="label", timeout=INSTALL_TIMEOUT_SECONDS)
     bench.screenshot("telechargement")
     bench.ui.click(CANCEL, role="button")
-    said = [bench.ui.wait("Mise à jour annulée", timeout=updates.INSTALL_TIMEOUT_SECONDS),
+    said = [bench.ui.wait("Mise à jour annulée", timeout=INSTALL_TIMEOUT_SECONDS),
             bench.ui.wait("Rien n'a été installé.", role="label")]
     bench.screenshot("annulee")
     end = ended(bench, mark)
-    bench.check(all(said) and "Cancelled" in end and updates.version(bench, SINGLE) == "3.0",
+    bench.check(all(said) and "Cancelled" in end and common.deb_version(bench, SINGLE) == "3.0",
                 f"MAJ-009: « Annuler » while downloading stops the update, nothing installed ({end})")

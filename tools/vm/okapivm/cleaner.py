@@ -195,8 +195,7 @@ def last_scan(bench: Bench) -> dict:
     """The fields the engine traced at the end of the last analysis
     (`entries`, `bytes`, `issues`...): unlike `last-analysis.json`, written
     for a partial analysis too."""
-    finished = [event["fields"] for event in common.journal(bench)
-                if event.get("fields", {}).get("message") == SCAN_FINISHED]
+    finished = common.traced(bench, SCAN_FINISHED)
     if not finished:
         raise ScenarioFailure("no analysis finished in the journal")
     return finished[-1]

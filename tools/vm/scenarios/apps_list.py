@@ -23,13 +23,11 @@ FLATPAK_NAME = "Lecteur multimédia mpv"
 USER_FLATPAK = "org.okapivm.Mine"
 USER_INSTALLATION = "~/.local/share/flatpak"
 SYSTEM_INSTALLATION = "/var/lib/flatpak"
-DPKG_PENDING = "/var/lib/dpkg/updates/0001"
-SNAPD_SOCKET = "/run/snapd.socket"
 FAKE_SNAPD_UNIT = "okapi-vm-snapd"
 # Answers every request with a server error, as a snapd that fails.
 FAKE_SNAPD = (
     "import os, socket\n"
-    f"path = {SNAPD_SOCKET!r}\n"
+    f"path = {common.SNAPD_SOCKET!r}\n"
     "server = socket.socket(socket.AF_UNIX)\n"
     "server.bind(path)\n"
     "os.chmod(path, 0o666)\n"
@@ -184,26 +182,26 @@ def banner(bench: Bench, text: str) -> bool:
 
 
 def source_traced(bench: Bench, message: str) -> bool:
-    return bool(apps.traced(bench, message))
+    return bool(common.traced(bench, message))
 
 
 def states(bench: Bench) -> None:
-    bench.root(f"touch {shlex.quote(DPKG_PENDING)}")
+    bench.root(f"touch {common.DPKG_PENDING}")
     shown = banner(bench, "Les paquets Ubuntu ne sont pas lisibles pour l'instant : une installation est en cours.")
     bench.check(shown and source_traced(bench, "dpkg is writing: packages read later"),
-                f"APP-005: dpkg midway through a write ({DPKG_PENDING}): the debs are read later")
-    bench.root(f"rm -- {shlex.quote(DPKG_PENDING)}")
+                f"APP-005: dpkg midway through a write ({common.DPKG_PENDING}): the debs are read later")
+    bench.root(f"rm -- {common.DPKG_PENDING}")
 
     bench.root(" && ".join([
         "systemctl stop snapd.socket snapd.service",
-        f"rm -f -- {SNAPD_SOCKET}",
+        f"rm -f -- {common.SNAPD_SOCKET}",
         shlex.join(["systemd-run", "--quiet", f"--unit={FAKE_SNAPD_UNIT}", "python3", "-I", "-c", FAKE_SNAPD]),
-        f"for attempt in $(seq 50); do [ -S {SNAPD_SOCKET} ] && exit 0; sleep 0.1; done; exit 1",
+        f"for attempt in $(seq 50); do [ -S {common.SNAPD_SOCKET} ] && exit 0; sleep 0.1; done; exit 1",
     ]))
     shown = banner(bench, "Les snaps ne sont pas lisibles : le service snapd ne répond pas.")
     bench.check(shown and source_traced(bench, "snapd's list not read"),
                 "APP-005: snapd answers an error: the snaps are said unreadable")
-    bench.root(f"systemctl stop {FAKE_SNAPD_UNIT} && rm -f -- {SNAPD_SOCKET} && systemctl start snapd.socket")
+    bench.root(f"systemctl stop {FAKE_SNAPD_UNIT} && rm -f -- {common.SNAPD_SOCKET} && systemctl start snapd.socket")
 
     bench.user(f"chmod 000 {common.shell_path(f'{USER_INSTALLATION}/app')}")
     shown = banner(bench, "Une partie des flatpaks n'a pas pu être lue : certains peuvent manquer. Le détail est "

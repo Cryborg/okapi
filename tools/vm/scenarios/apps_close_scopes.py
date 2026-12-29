@@ -150,7 +150,7 @@ def okapi_in_its_scope(bench: Bench) -> None:
     apps.wait_done(bench, TERMINAL.name)
     bench.check(len(kills(bench)) == before and common.scope_running(bench, scope),
                 f"INV-406: no KillUnit sent, {scope} where Okapi runs still lives")
-    refused = apps.traced(bench, "Okapi lives by a scope of the application: never closed")
+    refused = common.traced(bench, "Okapi lives by a scope of the application: never closed")
     bench.check(bool(refused), "INV-406: the journal says why the application is not closed")
     bench.user(shlex.join(["systemctl", "--user", "stop", scope]))
 

@@ -79,7 +79,7 @@ def packages(bench: Bench) -> None:
     first = common.Package("okapi-vm-demo")
     common.build_deb(bench, first)
     common.install_deb(bench, first)
-    installed = bench.root("dpkg-query --show --showformat='${Version}' okapi-vm-demo")
+    installed = common.deb_version(bench, first.name)
     bench.check(installed == first.version, f"{first.name} {first.version} is installed")
     common.set_ubuntu_sources_aside(bench)
     second = common.Package(first.name, version="2.0")
@@ -93,7 +93,7 @@ def packages(bench: Bench) -> None:
     for package in (installed_security, security):
         common.build_deb(bench, package)
     common.install_deb(bench, installed_security)
-    common.publish_apt_repository(bench, security, suite=f"{common.APT_SUITE}-security", signed=False)
+    common.publish_apt_repository(bench, security, suite=common.APT_SECURITY_SUITE, signed=False)
     simulated = [line for line in bench.root("apt-get --simulate dist-upgrade").splitlines()
                  if line.startswith(f"Inst {security.name} ")]
     bench.check(len(simulated) == 1 and f"({security.version} " in simulated[0] and "-security" in simulated[0],

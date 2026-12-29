@@ -8,7 +8,6 @@ both, switched again, by « Tout mettre à jour » (MAJ-011).
 
 from __future__ import annotations
 
-import json
 import shlex
 
 from okapivm import common
@@ -18,7 +17,6 @@ from scenarios import _updates as updates
 TAGS = ["updates", "snap", "network"]
 
 STORE = "https://api.snapcraft.io"
-SNAPD_SOCKET = "/run/snapd.socket"
 GREETER = "hello"
 GREETER_CHANNEL = "beta"
 TOOLS = "test-snapd-tools"
@@ -31,8 +29,7 @@ STORE_TIMEOUT_SECONDS = 300
 
 
 def snap(bench: Bench, name: str) -> dict:
-    answer = bench.root(f"curl --silent --unix-socket {SNAPD_SOCKET} http://localhost/v2/snaps/{shlex.quote(name)}")
-    return json.loads(answer)["result"]
+    return common.snapd_get(bench, f"/v2/snaps/{name}")
 
 
 def revision(bench: Bench, name: str) -> str:
@@ -40,8 +37,7 @@ def revision(bench: Bench, name: str) -> str:
 
 
 def refreshable(bench: Bench) -> list[str]:
-    answer = bench.root(f"curl --silent --unix-socket {SNAPD_SOCKET} 'http://localhost/v2/find?select=refresh'")
-    return sorted(found["name"] for found in json.loads(answer).get("result", []) or [])
+    return sorted(found["name"] for found in common.snapd_get(bench, "/v2/find?select=refresh") or [])
 
 
 def run(bench: Bench) -> None:
@@ -55,7 +51,7 @@ def run(bench: Bench) -> None:
     updates.prepare(bench)
     bench.launch_app()
     common.open_screen(bench, updates.PAGE)
-    updates.search_now(bench, pattern="echerché à l'instant$")
+    updates.search_now(bench)
 
     titles = {name: snap(bench, name)["title"] or name for name in (GREETER, TOOLS)}
     listed = [node["name"] for node in bench.ui.find(pattern=r", version .*", role="list-item")]
@@ -81,8 +77,7 @@ def app_open(bench: Bench, title: str) -> None:
                 f"MAJ-011: snapd refuses a snap whose app is open, the screen says so ({end})")
     # snap runs the app in a scope of its own: stopping the unit would leave it open.
     bench.user(shlex.join(["systemctl", "--user", "stop", f"snap.{BLOCKING_APP}*.scope"]))
-    bench.ui.click(updates.CLOSE, role="button")
-    bench.ui.wait(updates.SEARCH_NOW, role="button")
+    updates.close(bench)
 
 
 def one(bench: Bench, title: str) -> None:
@@ -97,15 +92,14 @@ def one(bench: Bench, title: str) -> None:
                 f"MAJ-011: {GREETER} refreshed to stable, revision {before} → {after['revision']}")
     bench.check(receipt.get("kind") == "update" and receipt.get("source") == "snap" and receipt.get("done") is True,
                 f"MAJ-011: the refresh has its history line ({receipt})")
-    bench.ui.click(updates.CLOSE, role="button")
-    bench.ui.wait(updates.SEARCH_NOW, role="button")
+    updates.close(bench)
 
 
 def every(bench: Bench) -> None:
     """MAJ-011, « Tout mettre à jour »."""
     bench.root(shlex.join(["snap", "switch", f"--{GREETER_CHANNEL}", GREETER]))
     before = {name: revision(bench, name) for name in (GREETER, TOOLS)}
-    updates.search_now(bench, pattern="echerché à l'instant$")
+    updates.search_now(bench)
     bench.ui.click(ALL, role="button")
     said = bench.ui.wait("2 mises à jour installées", timeout=STORE_TIMEOUT_SECONDS)
     bench.screenshot("toutes-les-applis")

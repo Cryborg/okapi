@@ -778,6 +778,17 @@ export component SwitchTrack inherits Rectangle {
     }
 }
 
+// What a menu is drawn on, above the page.
+export component MenuSurface inherits Rectangle {
+    background: Theme.surface;
+    border-radius: Theme.radius-medium;
+    border-color: Theme.border;
+    border-width: Theme.border-width;
+    drop-shadow-color: Theme.shadow-1;
+    drop-shadow-blur: Theme.shadow-1-blur;
+    drop-shadow-offset-y: Theme.shadow-1-offset;
+}
+
 // The frame of a modal dialog: never closed by a click outside (Franck's
 // rule), Escape tells `escaped` from wherever the focus is in it; never a
 // stop of Tab itself.

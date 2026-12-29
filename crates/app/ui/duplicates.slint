@@ -7,7 +7,7 @@ import { Words } from "cleaner-model.slint";
 import { DashboardWords } from "dashboard-widgets.slint";
 import {
     ActionButton, Badge, Banner, ButtonKind, Card, CheckMark, Detail, Footer, FocusRing, Icon,
-    IconButton, IconNote, LoadingWheel, ModalFrame, ProgressBar, ReadIconNote, SilentDetail,
+    IconButton, IconNote, LoadingWheel, MenuSurface, ModalFrame, ProgressBar, ReadIconNote, SilentDetail,
     StateIcon, Title, TitleLine,
 } from "widgets.slint";
 import { DuplicateRow, Duplicates, KeptWhy, QuickRule, SearchStage } from "duplicates-model.slint";
@@ -895,14 +895,7 @@ component QuickMenu inherits PopupWindow {
     property <bool> by-folder;
     // A click within it chooses, or opens the folders: it stays open then.
     close-policy: close-on-click-outside;
-    Rectangle {
-        background: Theme.surface;
-        border-radius: Theme.radius-medium;
-        border-color: Theme.border;
-        border-width: Theme.border-width;
-        drop-shadow-color: Theme.shadow-1;
-        drop-shadow-blur: Theme.shadow-1-blur;
-        drop-shadow-offset-y: Theme.shadow-1-offset;
+    MenuSurface {
         VerticalLayout {
             padding: Theme.spacing-xs;
             // What the rule checked already, above the other rules; nothing

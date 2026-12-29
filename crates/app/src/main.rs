@@ -660,7 +660,7 @@ mod tests {
                 ElementHandle::find_by_element_id(&window, "NavItem::current").collect();
             assert!(marks.len() <= 1, "one current entry");
             let middle = marks.first()?.absolute_position().y + marks[0].size().height / 2.0;
-            ["Accueil", "Nettoyeur", "Mises à jour", "À propos"]
+            ["Accueil", "Nettoyage", "Logiciels", "À propos"]
                 .into_iter()
                 .find(|label| {
                     let entry = button(&window, label);
@@ -731,9 +731,10 @@ mod tests {
         assert!(!window.get_sidebar_chosen_folded());
 
         // Narrow, the button gone with the focus: from the start, the
-        // entries alone, the last of them About.
+        // families and the entries without one, the last of them About.
         resize(&window, 1000);
-        for _ in 0..SIDEBAR_ENTRIES {
+        let grouped: usize = FAMILIES.iter().map(|(_, screens)| screens.len()).sum();
+        for _ in 0..SIDEBAR_GROUPS + SIDEBAR_ENTRIES - grouped {
             press(&window, Key::Tab);
         }
         press(&window, Key::Return);
@@ -1032,15 +1033,50 @@ mod tests {
         assert_eq!(span(&window, "Accueil"), first);
     }
 
-    #[test]
-    fn the_folded_sidebar_shows_every_screen_whatever_the_groups() {
-        use slint::platform::Key;
+    /// The menu of the family `title` in the folded sidebar, opened as a
+    /// screen reader does.
+    fn open_menu(window: &AppWindow, title: &str) {
+        button(window, title).invoke_accessible_default_action();
+        settle();
+    }
 
+    /// `changed` handlers run on the next turns of the event loop: the
+    /// screen chosen in a menu, then its focus.
+    fn settle() {
+        slint::platform::update_timers_and_animations();
+        slint::platform::update_timers_and_animations();
+    }
+
+    /// Clicks at `position` of the window.
+    fn click(window: &AppWindow, position: slint::LogicalPosition) {
+        use slint::platform::{PointerEventButton, WindowEvent};
+
+        let button = PointerEventButton::Left;
+        for event in [
+            WindowEvent::PointerMoved { position },
+            WindowEvent::PointerPressed { position, button },
+            WindowEvent::PointerReleased { position, button },
+        ] {
+            window.window().dispatch_event(event);
+        }
+        settle();
+    }
+
+    /// The middle of the button `label`.
+    fn middle(window: &AppWindow, label: &str) -> slint::LogicalPosition {
+        let button = button(window, label);
+        slint::LogicalPosition::new(
+            button.absolute_position().x + button.size().width / 2.0,
+            button.absolute_position().y + button.size().height / 2.0,
+        )
+    }
+
+    #[test]
+    fn the_folded_sidebar_reaches_every_screen_by_the_menu_of_its_family() {
         let window = test_window();
         for (title, _) in FAMILIES {
             button(&window, title).invoke_accessible_default_action();
         }
-        window.set_page(Page::Duplicates);
         for narrow in [false, true] {
             if narrow {
                 button(&window, "Déplier la barre latérale").invoke_accessible_default_action();
@@ -1049,50 +1085,198 @@ mod tests {
                 button(&window, "Replier la barre latérale").invoke_accessible_default_action();
             }
             for (title, screens) in FAMILIES {
-                assert_eq!(buttons(&window, title), 0, "no title folded: {title}");
-                for (label, _) in screens {
-                    assert_eq!(buttons(&window, label), 1, "{label} folded");
-                    assert!(button(&window, label).size().width < 50.0);
+                for &(label, page) in screens {
+                    let icon = button(&window, title);
+                    assert!(icon.size().width < 50.0, "{title} folded");
+                    assert_eq!(icon.accessible_expanded(), Some(false));
+                    assert_eq!(buttons(&window, label), 0, "{label} in its menu only");
+                    open_menu(&window, title);
+                    assert_eq!(button(&window, title).accessible_expanded(), Some(true));
+                    let tops: Vec<f32> = screens
+                        .iter()
+                        .map(|(other, _)| button(&window, other).absolute_position().y)
+                        .collect();
+                    assert!(tops.is_sorted(), "{title}: {tops:?}");
+
+                    button(&window, label).invoke_accessible_default_action();
+                    settle();
+                    assert_eq!(window.get_page(), page);
+                    assert_eq!(buttons(&window, label), 0, "closed by the choice");
+
+                    // The icon of its family alone shows it, then its screen
+                    // in the menu, alone too.
+                    for (other, _) in FAMILIES {
+                        let holds = if other == title {
+                            "contient la page affichée"
+                        } else {
+                            ""
+                        };
+                        assert_eq!(
+                            button(&window, other).accessible_description().as_deref(),
+                            Some(holds),
+                            "{label}: {other}"
+                        );
+                    }
+                    assert_eq!(
+                        ElementHandle::find_by_element_id(&window, "NavItem::current").count(),
+                        1,
+                        "one mark"
+                    );
+                    open_menu(&window, title);
+                    for (other, _) in screens {
+                        let shown = if *other == label {
+                            "page affichée"
+                        } else {
+                            ""
+                        };
+                        assert_eq!(
+                            button(&window, other).accessible_description().as_deref(),
+                            Some(shown),
+                            "{label}: {other}"
+                        );
+                    }
+                    press(&window, slint::platform::Key::Escape);
+                    settle();
                 }
             }
-            assert_eq!(
-                button(&window, "Doublons")
-                    .accessible_description()
-                    .as_deref(),
-                Some("page affichée")
-            );
-            assert_eq!(
-                ElementHandle::find_by_element_id(&window, "NavItem::current").count(),
-                1,
-                "the current one marked, alone"
-            );
         }
-        // Narrow: the screens alone, Gros fichiers the eighth.
-        for _ in 0..8 {
-            press(&window, Key::Tab);
-        }
-        press(&window, Key::Return);
-        assert_eq!(window.get_page(), Page::LargeFiles);
-        // Widened again, the groups as they were left, closed, only the
-        // one of the page shown saying it holds it.
+        // Widened again, the groups as they were left: closed.
         resize(&window, 1280);
         for (title, screens) in FAMILIES {
-            let title_button = button(&window, title);
-            assert_eq!(title_button.accessible_expanded(), Some(false));
-            let holds = if title == "Stockage" {
-                "contient la page affichée"
-            } else {
-                ""
-            };
-            assert_eq!(
-                title_button.accessible_description().as_deref(),
-                Some(holds),
-                "{title}"
-            );
+            assert_eq!(button(&window, title).accessible_expanded(), Some(false));
             for (label, _) in screens {
                 assert_eq!(buttons(&window, label), 0, "{label} widened");
             }
         }
+    }
+
+    #[test]
+    fn a_family_s_menu_answers_the_keyboard() {
+        use slint::platform::{Key, WindowEvent};
+
+        let window = test_window();
+        resize(&window, 1000);
+        let press = |key| {
+            press(&window, key);
+            settle();
+        };
+        // Home, then the families: storage the fourth.
+        for _ in 0..5 {
+            press(Key::Tab);
+        }
+        // Opened on its first screen; Enter held chooses nothing.
+        press(Key::Return);
+        window
+            .window()
+            .dispatch_event(WindowEvent::KeyPressRepeated {
+                text: Key::Return.into(),
+            });
+        settle();
+        assert_eq!(window.get_page(), Page::Home, "held");
+        assert_eq!(buttons(&window, "Doublons"), 1);
+        press(Key::Return);
+        assert_eq!(window.get_page(), Page::Duplicates);
+        assert_eq!(buttons(&window, "Doublons"), 0);
+
+        // The focus back on the icon: Space opens it again. The arrows stop
+        // at both ends.
+        for (keys, page) in [
+            (&[Key::DownArrow][..], Page::LargeFiles),
+            (
+                &[Key::DownArrow, Key::DownArrow, Key::UpArrow],
+                Page::LargeFiles,
+            ),
+            (&[Key::DownArrow; 5], Page::DiskHealth),
+            (
+                &[Key::DownArrow, Key::UpArrow, Key::UpArrow],
+                Page::Duplicates,
+            ),
+            (&[Key::End], Page::DiskHealth),
+            (&[Key::End, Key::Home], Page::Duplicates),
+            // Tab moves too, and the arrows go on from there.
+            (&[Key::Tab, Key::DownArrow], Page::DiskHealth),
+        ] {
+            window.set_page(Page::Home);
+            press(Key::Space);
+            for key in keys {
+                press(*key);
+            }
+            press(Key::Space);
+            assert_eq!(window.get_page(), page, "{keys:?}");
+        }
+
+        // Escape: nothing chosen, the focus back on the icon.
+        window.set_page(Page::Home);
+        press(Key::Return);
+        press(Key::DownArrow);
+        press(Key::Escape);
+        assert_eq!(buttons(&window, "Doublons"), 0);
+        assert_eq!(window.get_page(), Page::Home);
+        // Above it, the family of the startup screen.
+        press(Key::Backtab);
+        press(Key::Return);
+        press(Key::Return);
+        assert_eq!(window.get_page(), Page::Startup);
+    }
+
+    #[test]
+    fn a_family_s_menu_answers_the_mouse() {
+        use slint::platform::Key;
+
+        const FOLDED_SIDEBAR: f32 = 64.0;
+        const MENU_GAP: f32 = 4.0;
+
+        let window = test_window();
+        resize(&window, 1000);
+        let open = || buttons(&window, "Mises à jour") == 1;
+
+        click(&window, middle(&window, "Logiciels"));
+        assert!(open());
+        // A button of the menu is placed from the menu's start: just after
+        // the folded sidebar, its first screen beside the icon.
+        let icon = middle(&window, "Logiciels");
+        let first = middle(&window, "Applications");
+        let second = middle(&window, "Mises à jour");
+        click(
+            &window,
+            slint::LogicalPosition::new(
+                FOLDED_SIDEBAR + MENU_GAP + second.x,
+                icon.y + second.y - first.y,
+            ),
+        );
+        assert_eq!(window.get_page(), Page::Updates);
+        assert!(!open());
+
+        // A click outside closes it and does nothing else, on the page, on
+        // its own icon or on another entry.
+        let page = slint::LogicalPosition::new(700.0, 500.0);
+        for outside in [
+            page,
+            middle(&window, "Logiciels"),
+            middle(&window, "À propos"),
+        ] {
+            click(&window, middle(&window, "Logiciels"));
+            assert!(open());
+            click(&window, outside);
+            assert!(!open(), "{outside:?}");
+            assert_eq!(window.get_page(), Page::Updates, "{outside:?}");
+        }
+
+        // Opened with the mouse, Escape gives the focus to the icon, not back
+        // to Home, which had it.
+        press(&window, Key::Tab);
+        click(&window, middle(&window, "Logiciels"));
+        press(&window, Key::Escape);
+        settle();
+        assert!(!open());
+        press(&window, Key::Return);
+        settle();
+        assert!(open());
+
+        // Unfolded while it is open: the sidebar shows the screens itself.
+        resize(&window, 1280);
+        settle();
+        assert!(open(), "once, in the sidebar");
     }
 
     #[test]
@@ -1111,8 +1295,8 @@ mod tests {
             ("Applications", "Applications"),
             ("À propos", "À propos"),
         ] {
-            button(&window, page).invoke_accessible_default_action();
             resize(&window, 1280);
+            button(&window, page).invoke_accessible_default_action();
             let wide = start_of(&window, title);
             assert!((wide - (248.0 + 32.0)).abs() < 1.0, "{page}: {wide}");
             resize(&window, 1000);

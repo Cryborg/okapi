@@ -129,6 +129,7 @@ SIDEBAR_GROUPS = {
     "Démarrage": "Performances",
     "Doublons": "Stockage",
     "Gros fichiers": "Stockage",
+    "Santé des disques": "Stockage",
 }
 
 
@@ -778,9 +779,15 @@ def bus_calls(bench: Bench, *, system: bool = False) -> list[BusCall]:
     return calls
 
 
-def bus_names(bench: Bench, pid: int, *, system: bool = False) -> set[str]:
-    """The unique names a process holds on a bus now."""
+def app_pid(bench: Bench) -> int:
+    """The process of the interface `launch_app` started."""
+    return int(bench.user(shlex.join(["systemctl", "--user", "show", config.APP_UNIT, "--property=MainPID",
+                                      "--value"])).strip())
+
+
+def bus_names(bench: Bench, pid: int | None = None, *, system: bool = False) -> set[str]:
+    """The unique names a process holds on a bus now, or every process."""
     account, scope = (ROOT, "--system") if system else (bench.accounts.admin.name, "--user")
     listing = bench.run_as(account, shlex.join(["busctl", scope, "list", "--unique", "--no-legend"]))
     return {words[0] for words in (line.split() for line in listing.splitlines())
-            if len(words) > 1 and words[1] == str(pid)}
+            if len(words) > 1 and (pid is None or words[1] == str(pid))}

@@ -1,13 +1,14 @@
 """Invariant 4: Okapi runs no command but pkexec on its helper, and the helper none.
 
 auditd records every `execve` of the machine while the interface scans,
-copies the commands the user runs by hand (uv's, pnpm's, a service's), gets the rights,
-cleans the crash reports, vacuums systemd's journal and has Slint's logo
-clicked, then while the CLI cleans. Okapi's processes, followed from their own
-start through their children, run pkexec with its fixed arguments and the
-helper, nothing else, the window's frame and the logo's link included
-(INV-401); the helper starts nothing, the journal vacuumed without any
-`journalctl` (INV-402); the commands copied are never run (INV-403).
+copies the commands the user runs by hand (uv's, pnpm's, a service's), gets the
+rights, cleans the crash reports, vacuums systemd's journal, reads the disks'
+health and has Slint's logo clicked, then while the CLI cleans. Okapi's
+processes, followed from their own start through their children, run pkexec
+with its fixed arguments and the helper, nothing else, the window's frame and
+the logo's link included (INV-401); the helper starts nothing, the journal
+vacuumed without any `journalctl` (INV-402); the commands copied are never run
+(INV-403).
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import re
 import shlex
 from dataclasses import dataclass
 
-from okapivm import cleaner, common, config, startup
+from okapivm import cleaner, common, config, disk_health, startup
 from okapivm.bench import Bench
 
 TAGS = ["invariants", "admin", "helper", "audit"]
@@ -151,6 +152,8 @@ def run(bench: Bench) -> None:
     command = startup.copied_command(bench, SERVICE_TITLE)
     bench.check(command == f"sudo systemctl enable {SERVICE}.service",
                 f"INV-403: a service's command is put in the clipboard ({command!r})")
+    common.open_screen(bench, disk_health.PAGE)
+    disk_health.wait_said(bench, config.NVME_MODEL, disk_health.FINE)
     common.open_screen(bench, "À propos")
     bench.click_at(*bench.ui.center(bench.ui.node("#MadeWithSlint")))
     bench.screenshot("a-propos")

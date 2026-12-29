@@ -39,6 +39,12 @@ SLOT_VARIABLE = "OKAPI_VM_SLOT"
 SSH_PORT_BASE = 52200
 MEMORY_MEGABYTES = 4096
 PROCESSORS = 4
+# The disks that have a health to give, beside the main one.
+HEALTH_DISK_BYTES = 1_000_000_000
+SATA_MODEL = "OKAPI-VM-SATA"
+# The names udisks2 and QEMU give the other two.
+VIRTIO_MODEL = "VirtIO Disk"
+NVME_MODEL = "QEMU NVMe Ctrl"
 SCREEN_WIDTH = 1280
 SCREEN_HEIGHT = 800
 

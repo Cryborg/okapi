@@ -17,11 +17,13 @@ mod cleaner;
 mod closing;
 mod dashboard;
 mod dates;
+mod disk_health;
 mod disk_usage;
 mod duplicates;
 mod elevation;
 mod file_manager;
 mod history;
+mod kept_interface;
 mod kept_selections;
 mod large_files;
 #[cfg(target_os = "linux")]
@@ -31,7 +33,6 @@ mod results;
 mod saving;
 mod settings;
 mod shown;
-mod sidebar;
 mod sorting;
 mod startup;
 mod updates;
@@ -40,6 +41,7 @@ mod user_files;
 use apps::AppsScreen;
 use cleaner::{CleanerEvent, CleanerScreen, Seams};
 use dashboard::{DashboardScreen, DashboardSeams};
+use disk_health::DiskHealthScreen;
 use disk_usage::DiskUsageScreen;
 use duplicates::DuplicatesScreen;
 use history::HistoryScreen;
@@ -107,6 +109,7 @@ struct Screens {
     apps: AppsScreen,
     duplicates: DuplicatesScreen,
     large_files: LargeFilesScreen,
+    disk_health: DiskHealthScreen,
     startup: StartupScreen,
     updates: UpdatesScreen,
 }
@@ -125,15 +128,7 @@ fn window(
     if let Err(error) = slint::set_xdg_app_id(APP_ID) {
         tracing::error!(%error, app_id = APP_ID, "application id not set");
     }
-    // Slint's own texts in the language of the rules' labels: the French
-    // source is the bundle's empty language. Known once a component exists.
-    let bundle = match language {
-        Language::French => "",
-        Language::English => "en",
-    };
-    if let Err(error) = slint::select_bundled_translation(bundle) {
-        tracing::error!(%error, ?language, "interface language not applied");
-    }
+    select_language(language);
     window.set_version(env!("CARGO_PKG_VERSION").into());
     window.set_license_name(env!("CARGO_PKG_LICENSE").into());
     window.set_repository(env!("CARGO_PKG_REPOSITORY").into());
@@ -180,6 +175,7 @@ fn window(
     );
     let large_files =
         LargeFilesScreen::attach(&window, seams.large_files.clone(), exclusions, language);
+    let disk_health = DiskHealthScreen::attach(&window, seams.disk_health.clone());
     let history = HistoryScreen::attach(&window, seams.history.clone());
     let startup = StartupScreen::attach(&window, seams.startup.clone(), language);
     let updates = UpdatesScreen::attach(&window, seams.updates.clone(), history.clone());
@@ -218,6 +214,7 @@ fn window(
         duplicates: duplicates.clone(),
         large_files: large_files.clone(),
         updates: updates.clone(),
+        disk_health: disk_health.clone(),
         apps: apps.clone(),
         startup: startup.clone(),
         history,
@@ -231,6 +228,7 @@ fn window(
         apps,
         duplicates,
         large_files,
+        disk_health,
         startup,
         updates,
     })
@@ -245,6 +243,18 @@ fn tell_when_back(window: &AppWindow, startup: StartupScreen) {
         }
         EventResult::Propagate
     });
+}
+
+/// Slint's own texts in the language of the rules' labels: the French source
+/// is the bundle's empty language. Known once a component exists.
+fn select_language(language: Language) {
+    let bundle = match language {
+        Language::French => "",
+        Language::English => "en",
+    };
+    if let Err(error) = slint::select_bundled_translation(bundle) {
+        tracing::error!(%error, ?language, "interface language not applied");
+    }
 }
 
 /// Closes `window` once what must be written is: the cleaner's history line
@@ -264,6 +274,7 @@ struct Followers {
     disk: DiskUsageScreen,
     duplicates: DuplicatesScreen,
     large_files: LargeFilesScreen,
+    disk_health: DiskHealthScreen,
     updates: UpdatesScreen,
     apps: AppsScreen,
     startup: StartupScreen,
@@ -287,6 +298,7 @@ fn attach_home(
         disk,
         duplicates,
         large_files,
+        disk_health,
         updates,
         apps,
         startup,
@@ -309,6 +321,7 @@ fn attach_home(
         disk.page_shown(page);
         duplicates.page_shown(page);
         large_files.page_shown(page);
+        disk_health.page_shown(page);
         updates.page_shown(page);
         apps.page_shown(page);
         startup.page_shown(page);
@@ -402,6 +415,7 @@ fn main() -> ExitCode {
         apps,
         duplicates,
         large_files,
+        disk_health,
         startup,
         updates,
     } = match window(Seams::system(), home_seams(language), language) {
@@ -413,7 +427,12 @@ fn main() -> ExitCode {
         }
     };
     tracing::info!("window created");
-    let kept_sidebar = sidebar::KeptSidebar::attach(&window, okapi_platform::state_directory());
+    let kept_interface = kept_interface::KeptInterface::attach(
+        &window,
+        &disk_health,
+        okapi_platform::state_directory(),
+    );
+    disk_health.read_if_due();
     screen.keep_selections(kept_selections::KeptSelections::start(
         okapi_platform::state_directory(),
     ));
@@ -424,7 +443,7 @@ fn main() -> ExitCode {
     apps.shut_down();
     startup.shut_down();
     home.shut_down();
-    kept_sidebar.shut_down();
+    kept_interface.shut_down();
     settings.shut_down();
     let code = match ran {
         Ok(()) => ExitCode::SUCCESS,
@@ -742,6 +761,7 @@ mod tests {
             &[
                 ("Doublons", Page::Duplicates),
                 ("Gros fichiers", Page::LargeFiles),
+                ("Santé des disques", Page::DiskHealth),
             ],
         ),
     ];
@@ -1085,6 +1105,7 @@ mod tests {
             ("Historique", "Historique"),
             ("Doublons", "Doublons"),
             ("Gros fichiers", "Gros fichiers"),
+            ("Santé des disques", "Santé des disques"),
             ("Applications", "Applications"),
             ("À propos", "À propos"),
         ] {

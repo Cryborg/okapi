@@ -16,6 +16,8 @@ import { AgeShown, ChosenFile, FileKindShown, KindCount, LargeFileRow, LargeFile
 import {
     DiskDetail, DiskFiles, DiskLine, DiskLineKind, DiskLineState, DiskPhase, DiskRefusal, DiskStep, DiskUnreadable, DiskUsage, DiskVolumes,
 } from "disk-usage-model.slint";
+import { DiskHealthPage } from "disk-health.slint";
+import { DiskHealth, DiskHealthLine, DiskHealthReading, DiskReason, DiskState, DurationUnit } from "disk-health-model.slint";
 import { UpdatesPage } from "updates.slint";
 import { StartupPage } from "startup.slint";
 import { Startup, StartupLine, StartupReading, StartupRefusal, StartupService } from "startup-model.slint";
@@ -43,6 +45,7 @@ export {
     DuplicateRow, Duplicates, KeptWhy, QuickRule, SearchStage,
     FoldersState, KeptShown, PersonalShown, ReceiptWhy, SearchPhase, ToolRefusal, ToolStep,
     AgeShown, ChosenFile, FileKindShown, KindCount, LargeFileRow, LargeFiles, LargeSort, LargeWhy,
+    DiskHealth, DiskHealthLine, DiskHealthReading, DiskReason, DiskState, DurationUnit,
     EntryError, LanguageChoice, PathKind, PathList, PathRow, Preferences, SaveRefusal, SettingsState, ThemeChoice,
     // Read by the tests, to see the theme applied.
     Theme,
@@ -141,6 +144,9 @@ export component AppWindow inherits Window {
                 open-updates => {
                     root.page = Page.updates;
                 }
+                open-disk-health => {
+                    root.page = Page.disk-health;
+                }
             }
             if root.page == Page.cleaner: CleanerPage {
                 vertical-stretch: 1;
@@ -152,6 +158,9 @@ export component AppWindow inherits Window {
                 vertical-stretch: 1;
             }
             if root.page == Page.large-files: LargeFilesPage {
+                vertical-stretch: 1;
+            }
+            if root.page == Page.disk-health: DiskHealthPage {
                 vertical-stretch: 1;
             }
             if root.page == Page.apps: AppsPage {

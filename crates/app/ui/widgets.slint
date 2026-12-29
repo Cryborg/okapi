@@ -697,7 +697,11 @@ export component ScrolledText inherits FocusScope {
 export component Banner inherits Rectangle {
     in property <string> text;
     in property <bool> warning;
-    background: warning ? Theme.warning-soft : Theme.info-soft;
+    // Above a warning: data about to be lost. The only one with an outline.
+    in property <bool> danger;
+    background: danger ? Theme.danger-soft : warning ? Theme.warning-soft : Theme.info-soft;
+    border-width: danger ? Theme.border-width : 0;
+    border-color: Theme.danger;
     border-radius: Theme.radius-medium;
     accessible-role: AccessibleRole.text;
     accessible-label: root.text;
@@ -707,8 +711,9 @@ export component Banner inherits Rectangle {
         padding-left: Theme.spacing-l;
         spacing: Theme.spacing-m;
         Icon {
-            source: root.warning ? @image-url("../assets/icons/triangle-alert.svg") : @image-url("../assets/icons/info.svg");
-            colorize: root.warning ? Theme.warning : Theme.info;
+            source: root.danger ? @image-url("../assets/icons/octagon-x.svg")
+                : root.warning ? @image-url("../assets/icons/triangle-alert.svg") : @image-url("../assets/icons/info.svg");
+            colorize: root.danger ? Theme.danger : root.warning ? Theme.warning : Theme.info;
             cross-axis-self-alignment: center;
         }
         SilentDetail {

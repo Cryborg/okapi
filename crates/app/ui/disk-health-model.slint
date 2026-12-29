@@ -1,0 +1,40 @@
+// What the disk health screen shows, set by Rust (`src/disk_health.rs`).
+import { Size } from "cleaner-model.slint";
+
+// absent: udisks2 is not installed.
+export enum DiskHealthReading { reading, read, unreadable, absent }
+
+export enum DiskState { failing, watch, unknown, fine }
+
+// What a state has to say beyond itself.
+export enum DiskReason {
+    none, announced, read-only, end-of-life, internal-errors, unreadable-data, past-planned-life, problem, self-test-failed, temperature,
+    turned-off, not-answering, unread,
+}
+
+export enum DurationUnit { hours, days, months, years }
+
+export struct DiskHealthLine {
+    model: string,
+    size: Size,
+    has-size: bool,
+    state: DiskState,
+    reason: DiskReason,
+    // Each fact at 0: unknown, or nothing to say.
+    wear: int,
+    powered-on: int,
+    powered-on-unit: DurationUnit,
+    replaced-sectors: int,
+    read-errors: int,
+    // Hours since its state was read, when that is long: 0 otherwise.
+    read-hours-ago: int,
+}
+
+export global DiskHealth {
+    in property <DiskHealthReading> reading;
+    in property <[DiskHealthLine]> disks;
+    // The models of the disks the Home page alerts about.
+    in property <[string]> alerts;
+    // Hides the alert at `index`, for this disk and its reason.
+    callback hide(index: int);
+}

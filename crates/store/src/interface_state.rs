@@ -1,5 +1,5 @@
 //! How the user last left the interface (the sidebar folded or not, its
-//! groups closed), kept from one launch to the next. It is state, not a
+//! groups closed, the disk alerts hidden), kept from one launch to the next. It is state, not a
 //! setting: Okapi writes it at each choice, the user never edits it.
 
 use std::collections::BTreeSet;
@@ -34,6 +34,25 @@ impl SidebarGroup {
     ];
 }
 
+/// An alert of the Home page about a disk about to fail, which the user hid:
+/// it stays hidden for this disk and this reason alone.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct HiddenDiskAlert {
+    /// The disk's identifier, its serial number in it: never traced.
+    pub disk: String,
+    pub reason: String,
+}
+
+impl std::fmt::Debug for HiddenDiskAlert {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("HiddenDiskAlert")
+            .field("reason", &self.reason)
+            .finish_non_exhaustive()
+    }
+}
+
 /// How the user last left the interface. A missing file means as it opens
 /// by default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -47,6 +66,9 @@ pub struct InterfaceState {
     /// Absent from the file when every group is open.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub closed_groups: BTreeSet<SidebarGroup>,
+    /// Absent from the file when none is hidden.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub hidden_disk_alerts: BTreeSet<HiddenDiskAlert>,
 }
 
 #[derive(Deserialize)]
@@ -59,6 +81,8 @@ struct RawInterfaceState {
     // to lose the rest (D-10). Absent when every group is open.
     #[serde(default)]
     closed_groups: Vec<serde_json::Value>,
+    #[serde(default)]
+    hidden_disk_alerts: Vec<serde_json::Value>,
 }
 
 impl InterfaceState {
@@ -69,7 +93,7 @@ impl InterfaceState {
     }
 
     /// Reads the state kept in `directory`; the default when there is none.
-    /// A closed group not understood is left out, traced.
+    /// A closed group or a hidden alert not understood is left out, traced.
     ///
     /// # Errors
     ///
@@ -98,9 +122,24 @@ impl InterfaceState {
                 ),
             }
         }
+        let mut hidden_disk_alerts = BTreeSet::new();
+        for (index, entry) in raw.hidden_disk_alerts.iter().enumerate() {
+            if let Ok(alert) = HiddenDiskAlert::deserialize(entry) {
+                hidden_disk_alerts.insert(alert);
+            } else {
+                // Neither the entry nor the error, which may quote it: it
+                // names a disk.
+                tracing::warn!(
+                    path = %path.display(),
+                    index,
+                    "hidden disk alert not understood, left out"
+                );
+            }
+        }
         let state = Self {
             sidebar_folded: raw.sidebar_folded,
             closed_groups,
+            hidden_disk_alerts,
         };
         tracing::info!(path = %path.display(), ?state, "interface state loaded");
         Ok(state)
@@ -177,6 +216,7 @@ mod tests {
             let state = InterfaceState {
                 sidebar_folded: folded,
                 closed_groups: closed.into_iter().collect(),
+                ..InterfaceState::default()
             };
             state.save(directory.path()).unwrap();
             assert_eq!(InterfaceState::load(directory.path()).unwrap(), state);
@@ -208,6 +248,56 @@ mod tests {
             InterfaceState {
                 sidebar_folded: false,
                 closed_groups: [SidebarGroup::Storage].into_iter().collect(),
+                ..InterfaceState::default()
+            }
+        );
+    }
+
+    #[test]
+    fn a_hidden_disk_alert_is_kept_and_never_told_whole() {
+        let directory = tempfile::tempdir().unwrap();
+        let state = InterfaceState {
+            hidden_disk_alerts: [HiddenDiskAlert {
+                disk: "Crucial-P3-SERIAL".to_owned(),
+                reason: "end-of-life".to_owned(),
+            }]
+            .into(),
+            ..InterfaceState::default()
+        };
+        state.save(directory.path()).unwrap();
+        assert_eq!(InterfaceState::load(directory.path()).unwrap(), state);
+        let text = fs::read_to_string(InterfaceState::path(directory.path())).unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&text).unwrap(),
+            serde_json::json!({
+                "version": 1,
+                "sidebarFolded": false,
+                "hiddenDiskAlerts": [{ "disk": "Crucial-P3-SERIAL", "reason": "end-of-life" }],
+            })
+        );
+        let traced = format!("{state:?}");
+        assert!(
+            traced.contains("end-of-life") && !traced.contains("SERIAL"),
+            "{traced}"
+        );
+    }
+
+    #[test]
+    fn a_hidden_disk_alert_not_understood_is_left_out_and_the_rest_kept() {
+        let state = load(
+            r#"{"version": 1, "sidebarFolded": true, "hiddenDiskAlerts":
+                ["disk", {"disk": "a"}, {"disk": "b", "reason": "announced"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            state,
+            InterfaceState {
+                hidden_disk_alerts: [HiddenDiskAlert {
+                    disk: "b".to_owned(),
+                    reason: "announced".to_owned(),
+                }]
+                .into(),
+                ..folded()
             }
         );
     }
@@ -239,6 +329,7 @@ mod tests {
             InterfaceState {
                 sidebar_folded: false,
                 closed_groups: BTreeSet::new(),
+                hidden_disk_alerts: BTreeSet::new(),
             }
         );
     }

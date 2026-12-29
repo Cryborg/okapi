@@ -3,6 +3,7 @@
 
 use std::os::unix::net::UnixStream;
 use std::sync::mpsc;
+use std::time::Duration;
 
 use futures_lite::StreamExt as _;
 
@@ -11,16 +12,26 @@ use futures_lite::StreamExt as _;
 pub(crate) fn serving(
     answer: impl Fn(&zbus::Message) -> Option<zbus::Message> + Send + 'static,
 ) -> (zbus::Connection, mpsc::Receiver<zbus::Message>) {
+    serving_within(None, answer)
+}
+
+/// As [`serving`], each call of the client waiting `calls_wait` at most.
+pub(crate) fn serving_within(
+    calls_wait: Option<Duration>,
+    answer: impl Fn(&zbus::Message) -> Option<zbus::Message> + Send + 'static,
+) -> (zbus::Connection, mpsc::Receiver<zbus::Message>) {
     let (server_end, client_end) = UnixStream::pair().unwrap();
+    let mut client = zbus::connection::Builder::async_io_unix_stream(client_end).p2p();
+    if let Some(calls_wait) = calls_wait {
+        client = client.method_timeout(calls_wait);
+    }
     let (server, client) = futures_lite::future::block_on(futures_lite::future::zip(
         zbus::connection::Builder::async_io_unix_stream(server_end)
             .p2p()
             .server(zbus::Guid::generate())
             .unwrap()
             .build(),
-        zbus::connection::Builder::async_io_unix_stream(client_end)
-            .p2p()
-            .build(),
+        client.build(),
     ));
     let server = server.unwrap();
     // Listened to before the client sends anything.

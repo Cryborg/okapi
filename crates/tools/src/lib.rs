@@ -2,6 +2,9 @@
 
 #[cfg(feature = "apps")]
 pub mod apps;
+// udisks2 is asked on Linux.
+#[cfg(all(target_os = "linux", feature = "disk-health"))]
+pub mod disk_health;
 #[cfg(feature = "disk-usage")]
 pub mod disk_usage;
 // Its socket is judged by Linux's access check (`okapi-platform`).

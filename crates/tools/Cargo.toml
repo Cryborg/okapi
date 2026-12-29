@@ -29,6 +29,8 @@ zbus = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# A test reads what the disks' reading traces.
+tracing-subscriber = { workspace = true }
 
 # A fake flatpak helper on a socket pair, for the tests of its client.
 [target.'cfg(target_os = "linux")'.dev-dependencies]
@@ -49,6 +51,7 @@ large-files = ["dep:okapi-platform", "dep:okapi-engine", "dep:jiff", "dep:thiser
 # flatpak's system helper on the system bus, snapd on its socket; and polkit
 # on the system bus.
 packages = [
+    "dep:okapi-platform",
     "dep:async-io",
     "dep:futures-lite",
     "dep:serde",
@@ -60,6 +63,8 @@ packages = [
 # Docker's engine, asked on its socket and never run: its build cache
 # pruned.
 docker = ["dep:okapi-platform", "dep:serde", "dep:serde_json", "dep:thiserror", "dep:tracing"]
+# What the disks say of their health, read from udisks2.
+disk-health = ["packages"]
 # What waits for an update, read from those daemons.
 updates = ["packages", "dep:jiff", "dep:okapi-rules"]
 # The programs started with the session, read from their `autostart` files.
@@ -76,6 +81,10 @@ apps = [
     "dep:serde",
     "dep:serde_json",
 ]
+
+[[example]]
+name = "disk_health"
+required-features = ["disk-health"]
 
 [[example]]
 name = "disk_usage"

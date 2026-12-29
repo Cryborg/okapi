@@ -165,8 +165,7 @@ def run(bench: Bench) -> None:
 
     bench.launch_app()
     apps.open_page(bench)
-    pid = int(bench.user(shlex.join(["systemctl", "--user", "show", config.APP_UNIT, "--property=MainPID",
-                                     "--value"])).strip())
+    pid = common.app_pid(bench)
     simple = closes_on_sigterm(bench)
     stubborn = forced(bench)
     first, second = every_scope_of_its_own(bench)

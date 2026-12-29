@@ -375,14 +375,15 @@ fn update(
         },
         reached_dpkg: tracker.in_dpkg,
         system_restart: updated.as_ref().is_ok_and(|updated| updated.system_restart),
-        added: tracker.went(&simulated.added, done).into_iter().collect(),
-        removed: tracker
-            .went(&simulated.removed, done)
-            .into_iter()
-            .chain(tracker.unshown.iter().cloned())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect(),
+        added: tracker.went(simulated.added.iter().map(|added| &added.name), done),
+        removed: tracker.went(
+            simulated
+                .removed
+                .iter()
+                .map(|removed| &removed.name)
+                .chain(&tracker.unshown),
+            done,
+        ),
         unshown_removals: tracker.unshown,
         removals_unchecked: tracker.unchecked,
     };
@@ -659,15 +660,13 @@ impl Tracker {
         }
     }
 
-    /// The names of `simulated` known to have gone as simulated: all once
-    /// the update is `done`, else those dpkg said it finished.
-    fn went(&self, simulated: &[Affected], done: bool) -> BTreeSet<String> {
-        simulated
-            .iter()
-            .map(|affected| &affected.name)
+    /// Those of `names`, brought in or removed, known to be so: all once the
+    /// update is `done`, else those dpkg said it finished. Sorted, each once.
+    fn went<'a>(&self, names: impl Iterator<Item = &'a String>, done: bool) -> Vec<String> {
+        let went: BTreeSet<&String> = names
             .filter(|name| done || self.finished.contains(*name))
-            .cloned()
-            .collect()
+            .collect();
+        went.into_iter().cloned().collect()
     }
 
     /// dpkg starts: the download said its packages finished too, dpkg

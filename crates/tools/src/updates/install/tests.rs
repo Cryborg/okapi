@@ -283,8 +283,8 @@ fn what_an_update_removes_is_installed_only_once_accepted_as_it_is() {
 
 #[test]
 fn what_came_and_went_beside_the_updates_is_told_as_far_as_it_is_known() {
-    // Catches a package said gone when dpkg stopped before it, and one never
-    // shown left out.
+    // Catches a package said gone when dpkg stopped before or while it went,
+    // and one never shown left out.
     let fake = |updated| Fake {
         updated,
         said: vec![
@@ -292,6 +292,8 @@ fn what_came_and_went_beside_the_updates_is_told_as_far_as_it_is_known() {
             said(info::INSTALLING, "linux-image-7.1"),
             said(info::FINISHED, "linux-image-7.1"),
             said(info::REMOVING, "ubuntu-desktop"),
+            said(info::FINISHED, "ubuntu-desktop"),
+            said(info::REMOVING, "ubuntu-session"),
             // Unpacked, never configured.
             said(info::DECOMPRESSING, "linux-modules-7.1"),
             said(info::FINISHED, "linux-modules-7.1"),
@@ -312,7 +314,10 @@ fn what_came_and_went_beside_the_updates_is_told_as_far_as_it_is_known() {
         &["libold1"],
     ));
     assert_eq!(done.added, ["linux-image-7.1", "linux-modules-7.1"]);
-    assert_eq!(done.removed, ["libold1", "ubuntu-desktop"]);
+    assert_eq!(
+        done.removed,
+        ["libold1", "ubuntu-desktop", "ubuntu-session"]
+    );
     let stopped = ended(install(
         &fake(|| {
             Err(PackageKitError::Failed {
@@ -324,6 +329,10 @@ fn what_came_and_went_beside_the_updates_is_told_as_far_as_it_is_known() {
     ));
     assert_eq!(stopped.added, ["linux-image-7.1"]);
     assert_eq!(stopped.removed, ["ubuntu-desktop"]);
+    assert_eq!(
+        stopped.unshown_removals,
+        ["ubuntu-desktop", "ubuntu-session"]
+    );
 }
 
 #[test]

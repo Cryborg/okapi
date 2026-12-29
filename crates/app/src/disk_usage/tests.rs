@@ -173,6 +173,9 @@ fn index_of(window: &ui::AppWindow, name: &str) -> i32 {
 /// Analyzed whole, its files read.
 fn analyzed(window: &ui::AppWindow) {
     button(window, "Analyser").invoke_accessible_default_action();
+    // Drawn before its first reading, as on screen: the page has to see the
+    // analysis run to give the focus to the list once it ends.
+    i_slint_backend_testing::mock_elapsed_time(Duration::ZERO);
     read_until(window, |window| {
         step(window) == ui::DiskStep::Result && names(window).contains(&"note".to_owned())
     });

@@ -18,10 +18,6 @@ const SMALL_SHARE: u64 = 1;
 /// How many small lines at least make « Autres »: one stays in its place.
 const SMALLEST_GROUP: usize = 2;
 const PERCENT: u64 = 100;
-/// A file is said sparse when it announces this much more than it takes,
-/// and more than twice as much: compression alone never makes one.
-const SPARSE_GAP: u64 = 1_000_000;
-const SPARSE_RATIO: u64 = 2;
 
 /// What a line stands for, the same from one reading to the next, and once
 /// its folder is read again.
@@ -68,8 +64,6 @@ pub(crate) struct Line {
     pub(crate) state: LineState,
     /// On disk.
     pub(crate) allocated: u64,
-    /// As its length says.
-    pub(crate) apparent: u64,
     pub(crate) files: u64,
     /// What removing it would free on the disk; `None` when not known.
     pub(crate) freed: Option<u64>,
@@ -79,13 +73,6 @@ impl Line {
     /// Whether it has a size of its own, to sort and to share.
     pub(crate) const fn is_sized(&self) -> bool {
         matches!(self.state, LineState::Read | LineState::Partial)
-    }
-
-    /// Whether it is a file that announces far more than it takes.
-    pub(crate) const fn is_sparse(&self) -> bool {
-        !matches!(self.kind, LineKind::Folder(_))
-            && self.apparent > self.allocated.saturating_add(SPARSE_GAP)
-            && self.apparent > self.allocated.saturating_mul(SPARSE_RATIO)
     }
 }
 
@@ -106,7 +93,6 @@ fn folder_line(entry: &Entry) -> Option<Line> {
         kind: LineKind::Folder(entry.id),
         state,
         allocated: entry.total.allocated,
-        apparent: entry.total.apparent,
         files: entry.total.files,
         freed: entry.freed(),
     })
@@ -125,7 +111,6 @@ fn file_line(file: &FileEntry) -> Line {
             .counted_in
             .map_or(LineState::Read, LineState::CountedElsewhere),
         allocated: file.allocated,
-        apparent: file.apparent,
         files: 1,
         freed: file.freed,
     }
@@ -509,7 +494,6 @@ mod tests {
             kind: LineKind::File,
             state,
             allocated,
-            apparent: allocated,
             files: 1,
             freed: None,
         }
@@ -945,8 +929,8 @@ mod tests {
         assert_eq!(folder_line(&entry(NodeState::Gone, false)), None);
         let read = folder_line(&entry(NodeState::Read, false)).unwrap();
         assert_eq!(
-            (read.state, read.allocated, read.apparent, read.files),
-            (LineState::Read, 8, 4, 2)
+            (read.state, read.allocated, read.files),
+            (LineState::Read, 8, 2)
         );
         assert_eq!(read.freed, Some(5));
         for (node, state) in [
@@ -978,27 +962,8 @@ mod tests {
             freed: Some(0),
         });
         assert_eq!(elsewhere.state, LineState::CountedElsewhere(NodeId::ROOT));
-        assert_eq!(
-            (elsewhere.kind, elsewhere.allocated, elsewhere.apparent),
-            (LineKind::Link, 100, 300)
-        );
+        assert_eq!((elsewhere.kind, elsewhere.allocated), (LineKind::Link, 100));
         assert!(!elsewhere.is_sized());
-    }
-
-    #[test]
-    fn a_file_is_sparse_far_beyond_what_compression_gives() {
-        let file = |allocated, apparent| Line {
-            apparent,
-            ..line("f", allocated, LineState::Read)
-        };
-        assert!(file(1_000_000, 64_000_000).is_sparse());
-        assert!(!file(4_000_000, 6_000_000).is_sparse(), "compressed");
-        assert!(!file(100, 900_000).is_sparse(), "small");
-        let folder = Line {
-            kind: LineKind::Folder(NodeId::ROOT),
-            ..file(0, 64_000_000)
-        };
-        assert!(!folder.is_sparse());
     }
 
     #[test]

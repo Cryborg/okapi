@@ -648,10 +648,6 @@ component Panel inherits Card {
                     ? @tr("Place libérée si vous le supprimez : au moins {}", Words.size(DiskUsage.detail.freed))
                     : @tr("Place libérée si vous le supprimez : {}", Words.size(DiskUsage.detail.freed));
             }
-            if DiskUsage.detail.sparse: Detail {
-                text: @tr("Fichier creux : il annonce {} mais n'occupe que {}. Les parties vides ne sont pas écrites sur le disque.", Words.size(DiskUsage.detail.apparent), Words.size(DiskUsage.detail.allocated));
-                wrap: word-wrap;
-            }
             if DiskUsage.detail.kind == DiskLineKind.folder: Detail {
                 text: @tr("Fichiers : {}. Sous-dossiers : {}.", DiskUsage.detail.files, DiskUsage.detail.folders);
             }

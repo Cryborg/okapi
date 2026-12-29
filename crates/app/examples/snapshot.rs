@@ -1338,8 +1338,6 @@ fn disk(window: &ui::AppWindow, step: ui::DiskStep, language: Language) {
             name: "Okapi".into(),
             path: said("/home/franck/projets/Okapi", "/home/franck/projects/Okapi").into(),
             allocated: size(46, 0, ui::SizeUnit::Gigabyte),
-            apparent: size(46, 0, ui::SizeUnit::Gigabyte),
-            sparse: false,
             freed_told: false,
             freed: size(0, 0, ui::SizeUnit::Byte),
             files: said("41\u{202F}203", "41,203").into(),

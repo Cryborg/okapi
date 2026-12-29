@@ -369,7 +369,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | Id | Vérifie | Montage en VM | Scénario | VM |
 |---|---|---|---|---|
 | DSK-001 | « Dossier personnel » ou « Ou un disque entier » ; « Analyser ce disque » ; « Lecture des disques… » | choix | `disk_usage_browse` | oui |
-| DSK-002 | Tailles justes, liens durs comptés une fois (« Lien dur, compté dans {} »), creux dits, liens jamais suivis, autres montages « Monté à part, non parcouru ici » | arbre fabriqué → comparer à `du -x --apparent-size` | `disk_usage_browse` | oui |
+| DSK-002 | Tailles justes, liens durs comptés une fois (« Lien dur, compté dans {} »), liens jamais suivis, autres montages « Monté à part, non parcouru ici » | arbre fabriqué → comparer à `du -x --apparent-size` | `disk_usage_browse` | oui |
 | DSK-003 | Navigation : entrer, remonter, « Chemin complet », détail, « Fermer » | clics | `disk_usage_browse` | oui |
 | DSK-004 | « Ouvrir dans le gestionnaire de fichiers » (portail) | fenêtre Fichiers | `disk_usage_browse` | oui |
 | DSK-005 | Petits éléments regroupés, « Espace non expliqué » | 500 petits fichiers | `disk_usage_browse` | oui |

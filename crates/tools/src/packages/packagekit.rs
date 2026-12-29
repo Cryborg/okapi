@@ -899,7 +899,8 @@ impl Asked<'_> {
     }
 }
 
-/// Looks every so often whether `transaction` may be cancelled, tells
+/// Looks at once, then every so often, whether `transaction` may be cancelled
+/// (a small removal may be for less than [`CANCEL_LOOK_EVERY`]), tells
 /// `cancellable` when that changes, and cancels it once `cancel` is set and
 /// it can be; never ends by itself (the transaction's end does).
 async fn watch_cancel(
@@ -912,7 +913,6 @@ async fn watch_cancel(
     let mut asked = false;
     let mut unreadable_told = false;
     loop {
-        async_io::Timer::after(CANCEL_LOOK_EVERY).await;
         let read = properties
             .call::<_, _, OwnedValue>("Get", &(TRANSACTION, ALLOW_CANCEL))
             .await
@@ -945,6 +945,7 @@ async fn watch_cancel(
                 }
             }
         }
+        async_io::Timer::after(CANCEL_LOOK_EVERY).await;
     }
 }
 

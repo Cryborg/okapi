@@ -4,6 +4,7 @@ use futures_lite::future::block_on;
 use zbus::zvariant::Value;
 
 use super::*;
+use crate::packages::fake_bus;
 
 /// `PkExitEnum::Failed`.
 const EXIT_FAILED: u32 = 2;
@@ -12,6 +13,8 @@ const INFO_INSTALLING: u32 = 12;
 /// `PkStatusEnum::Running`.
 const STATUS_RUNNING: u32 = 3;
 const TRANSACTION_PATH: &str = "/org/freedesktop/PackageKit/1_abc";
+/// Ample for a call through a socket pair: reached only when it never comes.
+const HEARD_WITHIN: Duration = Duration::from_secs(5);
 
 /// What a status changed says.
 fn status(status: u32) -> Signal {
@@ -493,6 +496,28 @@ fn only_a_transaction_left_running_is_cancelled() {
     assert!(!given_up(&Err(PackageKitError::Ended {
         exit: EXIT_FAILED
     })));
+}
+
+#[test]
+fn whether_it_may_be_cancelled_is_asked_before_any_wait() {
+    // Catches a first look that comes after the wait: a small removal may be
+    // cancelled for less than that, and the screen never told of it.
+    let (connection, heard) = fake_bus::serving(|call| fake_bus::reply(call, &Value::from(true)));
+    let bus = PackageKit {
+        connection,
+        locale: "C".to_owned(),
+    };
+    let path = zbus::zvariant::OwnedObjectPath::try_from(TRANSACTION_PATH).unwrap();
+    let transaction = block_on(bus.proxy(&path, TRANSACTION)).unwrap();
+    let properties = block_on(bus.proxy(&path, PROPERTIES)).unwrap();
+    let cancel = AtomicBool::new(false);
+    let watched = watch_cancel(&transaction, &properties, &cancel, &|_| {});
+    assert!(block_on(futures_lite::future::poll_once(watched)).is_none());
+    let asked = heard.recv_timeout(HEARD_WITHIN).unwrap();
+    assert_eq!(
+        asked.body().deserialize::<(String, String)>().unwrap(),
+        (TRANSACTION.to_owned(), ALLOW_CANCEL.to_owned())
+    );
 }
 
 #[test]

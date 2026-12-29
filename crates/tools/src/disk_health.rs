@@ -8,6 +8,8 @@ mod verdict;
 
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::one_line;
+
 pub use udisks::DiskHealthError;
 use udisks::{Drive, Udisks};
 pub use verdict::{Facts, FailingReason, Health, UnknownReason, WatchReason};
@@ -117,13 +119,6 @@ fn read_from(udisks: &Udisks) -> Result<Vec<Disk>, DiskHealthError> {
         "health of the disks read"
     );
     Ok(disks)
-}
-
-fn one_line(text: &str) -> String {
-    text.split(|character: char| character.is_whitespace() || character.is_control())
-        .filter(|word| !word.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ")
 }
 
 #[cfg(test)]

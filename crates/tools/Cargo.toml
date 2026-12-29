@@ -68,6 +68,8 @@ packages = [
 docker = ["dep:okapi-platform", "dep:serde", "dep:serde_json", "dep:thiserror", "dep:tracing"]
 # What the disks say of their health, read from udisks2.
 disk-health = ["packages"]
+# The programs the network reaches, and the firewall.
+protection = ["packages", "dep:okapi-rules"]
 # What waits for an update, read from those daemons.
 updates = ["packages", "dep:jiff", "dep:okapi-rules"]
 # The programs started with the session, read from their `autostart` files.
@@ -104,6 +106,10 @@ required-features = ["large-files"]
 [[example]]
 name = "packages"
 required-features = ["packages"]
+
+[[example]]
+name = "protection"
+required-features = ["protection"]
 
 [[example]]
 name = "startup"

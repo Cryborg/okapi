@@ -1,10 +1,11 @@
 //! The package managers' daemons, asked and never run (invariant 4):
 //! PackageKit on the system bus ([`packagekit`]), flatpak's system helper
 //! there too ([`flatpak`]), snapd on its socket ([`snapd`]), the session's
-//! systemd on the session bus ([`systemd_session`]), polkit on the system
-//! bus ([`polkit`]); when apt last downloaded its lists ([`apt`]), the
-//! security fixes they offer ([`apt_lists`]) and whether a restart is awaited
-//! ([`reboot`]), from the files they leave; and the order of Debian versions
+//! systemd on the session bus ([`systemd_session`]), the system's on the
+//! system bus ([`systemd_system`]), polkit there too ([`polkit`]); when apt
+//! last downloaded its lists ([`apt`]), the security fixes they offer
+//! ([`apt_lists`]) and whether a restart is awaited ([`reboot`]), from the
+//! files they leave; and the order of Debian versions
 //! ([`deb_version`]).
 //! Linux only: elsewhere the module is empty, and a tool built on it has no
 //! source.
@@ -29,6 +30,8 @@ pub mod reboot;
 pub mod snapd;
 #[cfg(target_os = "linux")]
 pub mod systemd_session;
+#[cfg(all(target_os = "linux", feature = "protection"))]
+pub mod systemd_system;
 
 #[cfg(test)]
 #[cfg(target_os = "linux")]

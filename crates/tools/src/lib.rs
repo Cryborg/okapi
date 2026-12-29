@@ -35,6 +35,9 @@ mod mounts;
 pub mod packages;
 #[cfg(any(feature = "apps", feature = "downloads"))]
 mod print;
+// The kernel's sockets and systemd are asked on Linux.
+#[cfg(all(target_os = "linux", feature = "protection"))]
+pub mod protection;
 #[cfg(any(feature = "duplicates", feature = "large-files"))]
 mod searching;
 #[cfg(any(feature = "apps", all(target_os = "linux", feature = "startup")))]
@@ -63,6 +66,18 @@ pub(crate) fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
         .map(|message| (*message).to_owned())
         .or_else(|| panic.downcast_ref::<String>().cloned())
         .unwrap_or_default()
+}
+
+/// `text` on one line, without control characters.
+#[cfg(all(
+    target_os = "linux",
+    any(feature = "disk-health", feature = "protection")
+))]
+pub(crate) fn one_line(text: &str) -> String {
+    text.split(|character: char| character.is_whitespace() || character.is_control())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// The locale PackageKit gives its texts in, for `language`.

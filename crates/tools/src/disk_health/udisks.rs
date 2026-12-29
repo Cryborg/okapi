@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
+use super::DiskId;
 use super::verdict::{self, AtaAttributes, AtaRecord, NvmeAttributes, NvmeRecord, Record};
 use crate::packages::bus;
 
@@ -74,7 +75,7 @@ fn cause(error: &zbus::Error) -> String {
 #[derive(Debug)]
 pub(super) struct Drive {
     /// Its model and serial number, else its model alone.
-    pub id: String,
+    pub id: DiskId,
     pub model: String,
     pub size: Option<u64>,
     /// The name of its device (`nvme0n1`).
@@ -152,7 +153,8 @@ impl Udisks {
             listing.drives.push(Drive {
                 id: property(drive, "Id")
                     .filter(|id: &String| !id.is_empty())
-                    .unwrap_or_else(|| model.clone()),
+                    .unwrap_or_else(|| model.clone())
+                    .into(),
                 model,
                 size: property(drive, "Size").filter(|size| *size > 0),
                 record: self.record(path, interfaces, &device),

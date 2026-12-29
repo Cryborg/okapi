@@ -281,22 +281,26 @@ impl DiskHealthScreen {
                 }
             }
         };
-        let (disks, outcome) = match read {
-            Ok(disks) => (disks, ui::DiskHealthReading::Read),
-            Err(outcome) => (Vec::new(), outcome),
-        };
-        {
+        let outcome = {
             let mut state = self.0.borrow_mut();
             state.reading = None;
             state.timer.stop();
+            // What failed says nothing of the disks: an alert stays.
+            let (disks, outcome) = match read {
+                Ok(disks) => {
+                    state.failing = disks.iter().filter_map(Failing::of).collect();
+                    state.show_alerts();
+                    (disks, ui::DiskHealthReading::Read)
+                }
+                Err(outcome) => (Vec::new(), outcome),
+            };
             let now = (state.seams.now)();
             show(
                 &state.lines,
                 disks.iter().map(|disk| line(disk, now)).collect(),
             );
-            state.failing = disks.iter().filter_map(Failing::of).collect();
-            state.show_alerts();
-        }
+            outcome
+        };
         self.say(outcome);
     }
 }

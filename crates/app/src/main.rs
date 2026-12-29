@@ -127,15 +127,7 @@ fn window(
     if let Err(error) = slint::set_xdg_app_id(APP_ID) {
         tracing::error!(%error, app_id = APP_ID, "application id not set");
     }
-    // Slint's own texts in the language of the rules' labels: the French
-    // source is the bundle's empty language. Known once a component exists.
-    let bundle = match language {
-        Language::French => "",
-        Language::English => "en",
-    };
-    if let Err(error) = slint::select_bundled_translation(bundle) {
-        tracing::error!(%error, ?language, "interface language not applied");
-    }
+    select_language(language);
     window.set_version(env!("CARGO_PKG_VERSION").into());
     window.set_license_name(env!("CARGO_PKG_LICENSE").into());
     window.set_repository(env!("CARGO_PKG_REPOSITORY").into());
@@ -249,6 +241,18 @@ fn tell_when_back(window: &AppWindow, startup: StartupScreen) {
         }
         EventResult::Propagate
     });
+}
+
+/// Slint's own texts in the language of the rules' labels: the French source
+/// is the bundle's empty language. Known once a component exists.
+fn select_language(language: Language) {
+    let bundle = match language {
+        Language::French => "",
+        Language::English => "en",
+    };
+    if let Err(error) = slint::select_bundled_translation(bundle) {
+        tracing::error!(%error, ?language, "interface language not applied");
+    }
 }
 
 /// Closes `window` once what must be written is: the cleaner's history line

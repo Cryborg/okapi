@@ -1,6 +1,6 @@
 use std::cell::Cell;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use okapi_rules::Language;
@@ -8,7 +8,7 @@ use okapi_tools::disk_health::{DiskId, Facts};
 use slint::platform::Key;
 
 use super::*;
-use crate::cleaner::tests::{button, labels_read, press, shows, watch_until};
+use crate::cleaner::tests::{SIDEBAR_STOPS, button, labels_read, press, shows, watch_until};
 
 const NOW: SystemTime = SystemTime::UNIX_EPOCH;
 
@@ -415,6 +415,50 @@ fn an_alert_hidden_stays_so_for_its_disk_and_its_reason_alone() {
 }
 
 #[test]
+fn a_reading_that_fails_leaves_the_alert_of_the_one_before() {
+    static ABSENT: AtomicBool = AtomicBool::new(false);
+
+    i_slint_backend_testing::init_no_event_loop();
+    let (window, screen) = home(
+        seams(|| {
+            if ABSENT.load(Ordering::Relaxed) {
+                Err(DiskHealthError::Absent)
+            } else {
+                Ok(vec![disk(
+                    "Crucial P3",
+                    Health::Failing(FailingReason::Announced),
+                )])
+            }
+        }),
+        Language::French,
+    );
+    ABSENT.store(true, Ordering::Relaxed);
+    screen.read();
+    settle(&window, &screen);
+    assert_eq!(alerts(&window), [ALERT]);
+}
+
+#[test]
+fn the_last_alert_hidden_with_the_keyboard_leaves_the_focus_on_the_page() {
+    i_slint_backend_testing::init_no_event_loop();
+    let (window, _screen) = home(one_failing(), Language::French);
+    let customized = Rc::new(Cell::new(false));
+    let told = Rc::clone(&customized);
+    window
+        .global::<ui::Dashboard>()
+        .on_customize(move |_| told.set(true));
+    // The page, "Personnaliser", "Voir", then "Masquer".
+    for _ in 0..SIDEBAR_STOPS + 4 {
+        press(&window, Key::Tab);
+    }
+    press(&window, Key::Return);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(alerts(&window), [""; 0]);
+    press(&window, Key::Return);
+    assert!(customized.get(), "the focus is on \"Personnaliser\"");
+}
+
+#[test]
 fn an_alert_leads_to_the_disks() {
     i_slint_backend_testing::init_no_event_loop();
     let (window, _screen) = home(
@@ -432,9 +476,10 @@ fn an_alert_leads_to_the_disks() {
 
 #[test]
 fn the_home_page_reads_the_disks_again_only_when_udisks2_has() {
-    i_slint_backend_testing::init_no_event_loop();
     static MINUTES: AtomicU64 = AtomicU64::new(0);
     static READINGS: AtomicU64 = AtomicU64::new(0);
+
+    i_slint_backend_testing::init_no_event_loop();
     let counting = DiskHealthSeams {
         read: Arc::new(|| {
             READINGS.fetch_add(1, Ordering::Relaxed);

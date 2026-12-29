@@ -14,7 +14,7 @@ pub use verdict::{Facts, FailingReason, Health, UnknownReason, WatchReason};
 
 /// Which disk, from one reading to the next: its model and serial number,
 /// which no trace may hold.
-#[derive(Clone, PartialEq, Eq, Hash)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DiskId(String);
 
 impl DiskId {
@@ -61,7 +61,7 @@ impl Disk {
             } else {
                 model
             },
-            id: DiskId(drive.id),
+            id: drive.id,
             size: drive.size,
             health: verdict::health(&drive.record),
             facts: verdict::facts(&drive.record),
@@ -106,7 +106,9 @@ fn read_from(udisks: &Udisks) -> Result<Vec<Disk>, DiskHealthError> {
             disk
         })
         .collect();
-    disks.sort_by(|left, right| (left.health, &left.model).cmp(&(right.health, &right.model)));
+    disks.sort_by(|left, right| {
+        (left.health, &left.model, &left.id).cmp(&(right.health, &right.model, &right.id))
+    });
     tracing::info!(
         elapsed = ?started.elapsed(),
         udisks2 = listing.version,

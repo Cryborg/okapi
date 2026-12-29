@@ -441,7 +441,7 @@ export component Badge inherits Rectangle {
         padding-left: Theme.spacing-s;
         padding-right: Theme.spacing-s;
         spacing: Theme.spacing-xs;
-        Icon {
+        if root.icon.width > 0: Icon {
             source: root.icon;
             colorize: root.tone;
             width: Theme.icon-badge;

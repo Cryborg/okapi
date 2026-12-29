@@ -19,7 +19,7 @@ use super::*;
 use crate::apps::leftovers::LeftoverSeams;
 use crate::apps::leftovers::tests::{gated, one_leftover};
 use crate::apps::{AppsSeams, READ_EVERY};
-use crate::cleaner::tests::{button, seams_never_scanning, shows, shows_a_text_starting};
+use crate::cleaner::tests::{button, press, seams_never_scanning, shows, shows_a_text_starting};
 
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -310,6 +310,30 @@ fn a_revision_says_since_when_the_one_in_use_is() {
             "{label}"
         );
     }
+}
+
+#[test]
+fn the_list_of_applications_shown_leaves_the_confirmation_the_keyboard() {
+    if confined() {
+        return;
+    }
+    let files = snap_files();
+    let fake = Fake::new(files.path(), Retired::Removed);
+    let (window, _) = on_page(fake.seams(), writable());
+    tab(&window).invoke_toggle(0);
+    tab(&window).invoke_retire();
+    slint::platform::update_timers_and_animations();
+    assert!(tab(&window).get_confirming());
+    // A screen reader's action on the tabs, behind the confirmation.
+    let apps = window.global::<ui::Apps>();
+    apps.set_tab(ui::AppsTab::Installed);
+    slint::platform::update_timers_and_animations();
+    let current = apps.get_current();
+    press(&window, slint::platform::Key::DownArrow);
+    assert_eq!(apps.get_current(), current, "the list has no focus");
+    press(&window, slint::platform::Key::Return);
+    slint::platform::update_timers_and_animations();
+    assert!(!tab(&window).get_confirming(), "« Annuler » has it");
 }
 
 #[test]

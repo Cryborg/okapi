@@ -235,15 +235,18 @@ component Lines inherits FocusScope {
     // Shown, it takes the keyboard: the arrows move in it at once. Hidden
     // behind the other tab, never: a key would go nowhere.
     property <bool> shown: Apps.tab == AppsTab.installed;
-    init => {
+    callback keyboard-taken;
+    function take-keyboard() {
         if self.shown {
             self.focus();
+            root.keyboard-taken();
         }
     }
+    init => {
+        root.take-keyboard();
+    }
     changed shown => {
-        if self.shown {
-            self.focus();
-        }
+        root.take-keyboard();
     }
 
     function show(index: int) {
@@ -1320,6 +1323,11 @@ export component AppsPage inherits Rectangle {
     // again shows the uninstallation still open.
     property <bool> asking: Apps.step != UninstallStep.closed;
     init => {
+        root.show-open();
+    }
+    // Shown again when the list took the keyboard behind it: a window takes
+    // it back when shown, and gives it back once closed.
+    function show-open() {
         if self.asking {
             uninstall.show();
         }
@@ -1600,6 +1608,9 @@ export component AppsPage inherits Rectangle {
                                     vertical-stretch: 1;
                                     lines := Lines {
                                         visible: Apps.lines.length > 0 || Apps.search == "";
+                                        keyboard-taken => {
+                                            root.show-open();
+                                        }
                                     }
                                     if Apps.lines.length == 0 && Apps.search != "": VerticalLayout {
                                     alignment: center;

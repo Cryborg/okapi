@@ -14,7 +14,9 @@ use okapi_tools::apps::{App, AppSize, Origin};
 use slint::Model as _;
 
 use super::*;
-use crate::cleaner::tests::{button, buttons, checkbox, press, seams_never_scanning, shows};
+use crate::cleaner::tests::{
+    button, buttons, checkbox, press, resize, seams_never_scanning, shows,
+};
 
 /// How long a test waits for a thread of the screen: a fault fails, it
 /// never hangs.
@@ -600,6 +602,64 @@ fn the_list_hidden_behind_the_leftovers_never_takes_the_keyboard() {
     event(slint::platform::WindowEvent::KeyReleased { text: control });
     event(slint::platform::WindowEvent::KeyPressed { text: "g".into() });
     assert_eq!(apps(&window).get_search(), "g", "Ctrl+F reached the search");
+}
+
+/// The uninstallation of the window has the keyboard, never the list behind
+/// it, which has it back once Escape closed it.
+fn uninstallation_has_the_keyboard(window: &ui::AppWindow) {
+    use slint::platform::Key;
+
+    assert!(
+        shows(window, "Applications installées"),
+        "the list is built"
+    );
+    let current = apps(window).get_current();
+    press(window, Key::DownArrow);
+    assert_eq!(apps(window).get_current(), current, "the list has no focus");
+    press(window, Key::Escape);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(step(window), ui::UninstallStep::Closed);
+    press(window, Key::DownArrow);
+    assert_eq!(apps(window).get_current(), current + 1, "given back");
+}
+
+#[test]
+fn a_page_built_again_leaves_the_uninstallation_the_keyboard() {
+    let (window, ..) = on_apps(gimp());
+    ask(&window, "GIMP");
+    // A screen reader's actions on the sidebar, behind the uninstallation.
+    button(&window, "Accueil").invoke_accessible_default_action();
+    assert!(
+        !shows(&window, "Applications installées"),
+        "the page is gone"
+    );
+    button(&window, "Applications").invoke_accessible_default_action();
+    uninstallation_has_the_keyboard(&window);
+}
+
+#[test]
+fn a_window_widened_leaves_the_uninstallation_the_keyboard() {
+    let (window, ..) = on_apps(gimp());
+    resize(&window, 1000);
+    ask(&window, "GIMP");
+    assert!(
+        !shows(&window, "Applications installées"),
+        "the detail takes the place of the list"
+    );
+    resize(&window, 1280);
+    uninstallation_has_the_keyboard(&window);
+}
+
+#[test]
+fn the_list_shown_again_leaves_the_uninstallation_the_keyboard() {
+    let (window, ..) = on_apps(gimp());
+    ask(&window, "GIMP");
+    // A screen reader's actions on the tabs, behind the uninstallation.
+    for tab in [ui::AppsTab::OldVersions, ui::AppsTab::Installed] {
+        apps(&window).set_tab(tab);
+        slint::platform::update_timers_and_animations();
+    }
+    uninstallation_has_the_keyboard(&window);
 }
 
 #[test]

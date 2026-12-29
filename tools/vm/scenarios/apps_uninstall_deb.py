@@ -24,6 +24,9 @@ SLOW_PRERM = f"#!/bin/sh\nsleep {SLOW_REMOVAL_SECONDS}\n"
 DPKG_LOCK = "/var/lib/dpkg/lock-frontend"
 LOCK_UNIT = "okapi-vm-dpkg-lock"
 LOCK_SECONDS = 25
+# As dpkg takes it, by fcntl: it does not see the lock of flock(1).
+HOLD_LOCK = (f"import fcntl, time; lock = open({DPKG_LOCK!r}, 'w'); fcntl.lockf(lock, fcntl.LOCK_EX); "
+             f"time.sleep({LOCK_SECONDS})")
 PACKAGEKIT = "packagekit"
 PACKAGEKIT_BUS_SERVICE = "/usr/share/dbus-1/system-services/org.freedesktop.PackageKit.service"
 PACKAGEKIT_BUS_HIDDEN = f"{PACKAGEKIT_BUS_SERVICE}.okapi-vm"
@@ -45,6 +48,12 @@ ABSENT = common.Package("okapi-vm-absent")
 
 def installed(bench: Bench, *packages: common.Package) -> list[str]:
     return [package.name for package in packages if common.deb_installed(bench, package.name)]
+
+
+def being_removed(bench: Bench, package: common.Package) -> bool:
+    """Whether its files are still there: dpkg calls it « half-configured », no
+    longer installed, as soon as its prerm runs."""
+    return bench.execute(common.ROOT, shlex.join(["test", "-e", package.executable])).code == 0
 
 
 def with_dependent(bench: Bench) -> None:
@@ -109,9 +118,8 @@ def gone_meanwhile(bench: Bench) -> None:
 
 
 def another_installation(bench: Bench) -> None:
-    bench.root(shlex.join(["systemd-run", "--quiet", f"--unit={LOCK_UNIT}", "flock", DPKG_LOCK,
-                           "sleep", str(LOCK_SECONDS)]))
     apps.ask_uninstall(bench, LOCKED.name)
+    bench.root(shlex.join(["systemd-run", "--quiet", f"--unit={LOCK_UNIT}", "python3", "-I", "-c", HOLD_LOCK]))
     apps.confirm(bench)
     waiting = "Une autre installation est en cours : Okapi attend son tour."
     busy = "Une autre installation est en cours : réessayez dans un moment."
@@ -130,7 +138,7 @@ def too_late(bench: Bench) -> None:
     apps.confirm(bench)
     apps.wait_step(bench, SLOW.name, apps.REMOVING)
     bench.ui.wait("Trop tard pour annuler : le système termine.", timeout=60)
-    bench.check(installed(bench, SLOW) == [SLOW.name], "APP-011: dpkg runs: « Trop tard pour annuler »")
+    bench.check(being_removed(bench, SLOW), "APP-011: dpkg runs: « Trop tard pour annuler »")
     apps.wait_done(bench, SLOW.name)
 
 
@@ -148,14 +156,16 @@ def close_twice(bench: Bench) -> None:
     bench.key("Alt+F4")
     bench.app_exit_code()
     deadline = time.monotonic() + SLOW_REMOVAL_SECONDS * 3
-    while installed(bench, CLOSED) and time.monotonic() < deadline:
+    while being_removed(bench, CLOSED) and time.monotonic() < deadline:
         time.sleep(1)
     after = len(common.read_store(bench, common.HISTORY) or [])
-    bench.check(not installed(bench, CLOSED) and after == before,
+    bench.check(not being_removed(bench, CLOSED) and not installed(bench, CLOSED) and after == before,
                 f"APP-012, NAV-011: the second closing quits; {CLOSED.name} removed without Okapi, not recorded")
 
 
 def service_absent(bench: Bench) -> None:
+    # Stopped while dpkg still writes, PackageKit leaves the debs unreadable.
+    bench.root("while pgrep --exact dpkg > /dev/null; do sleep 0.2; done")
     bench.root(" && ".join([
         shlex.join(["systemctl", "stop", PACKAGEKIT]),
         shlex.join(["mv", PACKAGEKIT_BUS_SERVICE, PACKAGEKIT_BUS_HIDDEN]),

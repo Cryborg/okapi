@@ -42,6 +42,7 @@ def uninstall(bench: Bench, snap: common.Snap, *, remove_data: bool) -> None:
                 f"APP-013: the box is unchecked at first, the copy kept 31 days said ({box['name']!r})")
     if remove_data:
         bench.ui.click(pattern=REMOVE_DATA, role=CHECK_BOX)
+        bench.ui.wait(NO_COPY)
         bench.check(NO_COPY in apps.labels(bench) and KEEP_COPY not in apps.labels(bench),
                     "APP-013: checked, the data are said to go at once, no copy")
     bench.screenshot(f"snap-{snap.name}")

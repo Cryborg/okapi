@@ -246,7 +246,10 @@ class Ui:
         editable text to AT-SPI."""
         self.bench.click_at(*self.center(self.node(name, role=role, pattern=pattern, index=index)))
         self.bench.key("Ctrl+a")
-        self.bench.type_text(text)
+        if text:
+            self.bench.type_text(text)
+        else:
+            self.bench.key("Delete")
         # QEMU answers before the keys are typed.
         deadline = time.monotonic() + DEFAULT_UI_TIMEOUT_SECONDS
         while (read := self.node(name, role=role, pattern=pattern, index=index).get("text")) != text:

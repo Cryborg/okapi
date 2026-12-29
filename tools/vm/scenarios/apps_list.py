@@ -163,6 +163,7 @@ def refused_in_advance(bench: Bench) -> None:
 
 
 def read_when(bench: Bench) -> None:
+    apps.refresh(bench)
     first = apps.header(bench)
     bench.check(first.group(2) == "à l'instant", f"APP-018: « {first.group(0)} »")
     bench.advance_clock(MINUTES * 60)
@@ -207,7 +208,7 @@ def states(bench: Bench) -> None:
     bench.user(f"chmod 000 {common.shell_path(f'{USER_INSTALLATION}/app')}")
     shown = banner(bench, "Une partie des flatpaks n'a pas pu être lue : certains peuvent manquer. Le détail est "
                           "dans le journal.")
-    bench.check(shown and source_traced(bench, "flatpak installation unread"),
+    bench.check(shown and source_traced(bench, "flatpak installation unreadable"),
                 f"APP-005: {USER_INSTALLATION}/app unreadable: the flatpaks are said partly read")
     bench.root(f"chmod 000 {SYSTEM_INSTALLATION}/app")
     shown = banner(bench, "Les flatpaks n'ont pas pu être lus. Le détail est dans le journal.")

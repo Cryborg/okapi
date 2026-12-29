@@ -133,7 +133,13 @@ def ask_uninstall(bench: Bench, name: str, source: str = ALL, *, query: str | No
 
 
 def wait_step(bench: Bench, name: str, step: str, timeout: float = UNINSTALL_TIMEOUT_SECONDS) -> None:
+    """Until the dialog's title is `step` and its lines, which come after it, no longer change."""
     bench.ui.wait(step.format(name), timeout=timeout)
+    deadline = time.monotonic() + timeout
+    read = labels(bench)
+    while read != (read := labels(bench)):
+        if time.monotonic() > deadline:
+            raise ScenarioFailure(f"the dialog's lines still change after {timeout:.0f} s")
     bench.log(f"the dialog reads {step.format(name)!r}")
 
 

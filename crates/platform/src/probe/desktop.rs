@@ -46,14 +46,34 @@ fn application_name_in(
     }
     let mut failure = None;
     for directory in directories {
-        match desktop_name(&directory.join(format!("{identifier}.desktop")), languages) {
-            Ok(Some(name)) => return Ok(Some(name)),
-            Ok(None) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => failure = Some(error),
+        for file in launcher_files(directory, identifier) {
+            match desktop_name(&file, languages) {
+                Ok(Some(name)) => return Ok(Some(name)),
+                Ok(None) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => failure = Some(error),
+            }
         }
     }
     failure.map_or(Ok(None), Err)
+}
+
+/// The files `identifier` may name in `directory`: at its top, then in the
+/// subfolders it has, each `/` of their path a `-` of the identifier
+/// (`kde-foo` is `kde-foo.desktop` or `kde/foo.desktop`).
+fn launcher_files(directory: &Path, identifier: &str) -> Vec<PathBuf> {
+    let mut files = vec![directory.join(format!("{identifier}.desktop"))];
+    for (dash, separator) in identifier.match_indices('-') {
+        let folder = &identifier[..dash];
+        let subfolder = directory.join(folder);
+        if super::names_a_file(folder) && subfolder.is_dir() {
+            files.extend(launcher_files(
+                &subfolder,
+                &identifier[dash + separator.len()..],
+            ));
+        }
+    }
+    files
 }
 
 /// The name a `.desktop` file gives its application.
@@ -446,5 +466,41 @@ Name[fr]=Nouvelle fenêtre de navigation privée
             application_name_in(&folders, "../outside", &[]).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn a_launcher_in_a_subfolder_is_found_by_its_identifier() {
+        let root = tempfile::tempdir().unwrap();
+        let applications = root.path().join("applications");
+        let write = |file: &str, name: &str| {
+            let file = applications.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, format!("[Desktop Entry]\nName={name}\n")).unwrap();
+        };
+        write("wine/Programs/7-Zip/File-Manager.desktop", "7-Zip");
+        write("kde/both.desktop", "Below");
+        write("kde-both.desktop", "Top");
+        std::fs::write(
+            root.path().join("outside.desktop"),
+            "[Desktop Entry]\nName=Out\n",
+        )
+        .unwrap();
+        let folders = [applications];
+        for (identifier, name) in [
+            ("wine-Programs-7-Zip-File-Manager", Some("7-Zip")),
+            ("kde-both", Some("Top")),
+            ("kde-none", None),
+            ("..-outside", None),
+            ("kde-..-..-outside", None),
+            ("-kde-both", None),
+        ] {
+            assert_eq!(
+                application_name_in(&folders, identifier, &[])
+                    .unwrap()
+                    .as_deref(),
+                name,
+                "{identifier}"
+            );
+        }
     }
 }

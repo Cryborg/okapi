@@ -299,15 +299,26 @@ const LAUNCHER_FOLDER: &str = "applications";
 /// The identifier of the launcher at `path`, as the desktop entry
 /// specification gives it: its path under `applications`, without
 /// `.desktop`, each `/` become `-` (`kde/foo.desktop` is `kde-foo`). `None`
-/// outside such a folder, or for a name that is not UTF-8.
+/// outside such a folder, or for a name that is not UTF-8 (traced).
 fn launcher_id(path: &Path) -> Option<String> {
-    let path = path.with_extension("");
-    let mut components = path.iter();
-    components.find(|&component| component == LAUNCHER_FOLDER)?;
-    let parts = components
-        .map(|component| component.to_str())
-        .collect::<Option<Vec<_>>>()?;
-    (!parts.is_empty()).then(|| parts.join("-"))
+    let named = path.with_extension("");
+    let mut components = named.iter();
+    let identifier = components
+        .find(|&component| component == LAUNCHER_FOLDER)
+        .and_then(|_| {
+            components
+                .map(|component| component.to_str())
+                .collect::<Option<Vec<_>>>()
+        })
+        .filter(|parts| !parts.is_empty())
+        .map(|parts| parts.join("-"));
+    if identifier.is_none() {
+        tracing::warn!(
+            path = %path.display(),
+            "launcher without an identifier: its application may be open unseen"
+        );
+    }
+    identifier
 }
 
 /// A launcher the menu shows.

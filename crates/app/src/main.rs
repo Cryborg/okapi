@@ -19,6 +19,7 @@ mod dashboard;
 mod dates;
 mod disk_health;
 mod disk_usage;
+mod downloads;
 mod duplicates;
 mod elevation;
 mod file_manager;
@@ -44,6 +45,7 @@ use cleaner::{CleanerEvent, CleanerScreen, Seams};
 use dashboard::{DashboardScreen, DashboardSeams};
 use disk_health::DiskHealthScreen;
 use disk_usage::DiskUsageScreen;
+use downloads::DownloadsScreen;
 use duplicates::DuplicatesScreen;
 use history::HistoryScreen;
 use large_files::LargeFilesScreen;
@@ -111,9 +113,21 @@ struct Screens {
     apps: AppsScreen,
     duplicates: DuplicatesScreen,
     large_files: LargeFilesScreen,
+    downloads: DownloadsScreen,
     disk_health: DiskHealthScreen,
     startup: StartupScreen,
     updates: UpdatesScreen,
+}
+
+/// Traces how the sidebar is shown, with the size that decides of it.
+fn trace_sidebar(window: &AppWindow) {
+    let sized = window.as_weak();
+    window.on_sidebar_shown(move |chosen_folded, narrow| {
+        let window = sized.upgrade();
+        let size = window.as_ref().map(|window| window.window().size());
+        let scale = window.as_ref().map(|window| window.window().scale_factor());
+        tracing::debug!(chosen_folded, narrow, ?size, ?scale, "sidebar shown");
+    });
 }
 
 /// The window in `language`, filled with what it shows of Okapi itself, its
@@ -174,8 +188,13 @@ fn window(
         Rc::new(move || settled_read().map(|inputs| inputs.reference_folders)),
         language,
     );
-    let large_files =
-        LargeFilesScreen::attach(&window, seams.large_files.clone(), exclusions, language);
+    let large_files = LargeFilesScreen::attach(
+        &window,
+        seams.large_files.clone(),
+        Rc::clone(&exclusions),
+        language,
+    );
+    let downloads = DownloadsScreen::attach(&window, seams.downloads.clone(), exclusions, language);
     let disk_health = DiskHealthScreen::attach(&window, seams.disk_health.clone());
     let history = HistoryScreen::attach(&window, seams.history.clone());
     let startup = StartupScreen::attach(&window, seams.startup.clone(), language);
@@ -204,18 +223,13 @@ fn window(
     }));
     close_when_done(&window, screen.clone(), apps.clone());
     tracing::debug!(page = ?window.get_page(), "page shown");
-    let sized = window.as_weak();
-    window.on_sidebar_shown(move |chosen_folded, narrow| {
-        let window = sized.upgrade();
-        let size = window.as_ref().map(|window| window.window().size());
-        let scale = window.as_ref().map(|window| window.window().scale_factor());
-        tracing::debug!(chosen_folded, narrow, ?size, ?scale, "sidebar shown");
-    });
+    trace_sidebar(&window);
     tell_when_back(&window, startup.clone());
     let followers = Followers {
         disk,
         duplicates: duplicates.clone(),
         large_files: large_files.clone(),
+        downloads: downloads.clone(),
         updates: updates.clone(),
         disk_health: disk_health.clone(),
         apps: apps.clone(),
@@ -232,6 +246,7 @@ fn window(
         apps,
         duplicates,
         large_files,
+        downloads,
         disk_health,
         startup,
         updates,
@@ -286,6 +301,7 @@ struct Followers {
     disk: DiskUsageScreen,
     duplicates: DuplicatesScreen,
     large_files: LargeFilesScreen,
+    downloads: DownloadsScreen,
     disk_health: DiskHealthScreen,
     updates: UpdatesScreen,
     apps: AppsScreen,
@@ -311,6 +327,7 @@ fn attach_home(
         disk,
         duplicates,
         large_files,
+        downloads,
         disk_health,
         updates,
         apps,
@@ -335,6 +352,7 @@ fn attach_home(
         disk.page_shown(page);
         duplicates.page_shown(page);
         large_files.page_shown(page);
+        downloads.page_shown(page);
         disk_health.page_shown(page);
         updates.page_shown(page);
         apps.page_shown(page);
@@ -430,6 +448,7 @@ fn main() -> ExitCode {
         apps,
         duplicates,
         large_files,
+        downloads,
         disk_health,
         startup,
         updates,
@@ -455,6 +474,7 @@ fn main() -> ExitCode {
     screen.shut_down();
     duplicates.shut_down();
     large_files.shut_down();
+    downloads.shut_down();
     apps.shut_down();
     startup.shut_down();
     home.shut_down();
@@ -777,6 +797,7 @@ mod tests {
             &[
                 ("Doublons", Page::Duplicates),
                 ("Gros fichiers", Page::LargeFiles),
+                ("Téléchargements", Page::Downloads),
                 ("Santé des disques", Page::DiskHealth),
             ],
         ),
@@ -1213,7 +1234,7 @@ mod tests {
             (&[Key::End], Page::DiskHealth),
             (&[Key::End, Key::Home], Page::Duplicates),
             // Tab moves too, and the arrows go on from there.
-            (&[Key::Tab, Key::DownArrow], Page::DiskHealth),
+            (&[Key::Tab, Key::Tab, Key::DownArrow], Page::DiskHealth),
         ] {
             window.set_page(Page::Home);
             press(Key::Space);
@@ -1310,6 +1331,7 @@ mod tests {
             ("Historique", "Historique"),
             ("Doublons", "Doublons"),
             ("Gros fichiers", "Gros fichiers"),
+            ("Téléchargements", "Téléchargements"),
             ("Santé des disques", "Santé des disques"),
             ("Applications", "Applications"),
             ("À propos", "À propos"),
@@ -1664,12 +1686,13 @@ mod tests {
         "DuplicateReceipt",
         "ReceiptWords",
         "FolderPicker",
+        "FileWords",
+        "FilterChoice",
         "KeptCard",
         "BigSizeMenu",
         "BigWords",
         "BigStart",
         "BigSearching",
-        "BigChoice",
         "BigKindMenu",
         "BigAgeMenu",
         "SortHeader",
@@ -1679,6 +1702,16 @@ mod tests {
         "BigConfirmation",
         "BigResult",
         "BigReceipt",
+        "DownloadsWords",
+        "DownloadsList",
+        "DownloadPanel",
+        "ChosenLine",
+        "DownloadsConfirmation",
+        "AgeMenu",
+        "Reading",
+        "DownloadsBrowse",
+        "StayedLine",
+        "DownloadsReceipt",
         "HistoryWords",
         "OperationRow",
         "Operations",

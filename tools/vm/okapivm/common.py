@@ -129,6 +129,7 @@ SIDEBAR_GROUPS = {
     "Démarrage": "Performances",
     "Doublons": "Stockage",
     "Gros fichiers": "Stockage",
+    "Téléchargements": "Stockage",
     "Santé des disques": "Stockage",
 }
 

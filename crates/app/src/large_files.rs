@@ -30,7 +30,8 @@ use crate::file_manager::{Calls, OpenRequest};
 use crate::shown::{DEFAULT_ROOM, grouped, shown, size};
 use crate::ui;
 use crate::user_files::{
-    Asked, Folders, OpenTrash, ReadExclusions, SearchSeams, exclusion_paths, resolve,
+    Asked, Folders, OpenTrash, ReadExclusions, SearchSeams, chosen, exclusion_paths, kind_shown,
+    resolve, totals,
 };
 use rows::{AGES, Facts, Filters, Limits, Sort, View};
 
@@ -167,6 +168,11 @@ impl State {
         self.asked
             .as_ref()
             .and_then(|asked| asked.known.home.clone())
+    }
+
+    /// What the file at `rank` takes on disk.
+    fn on_disk(&self, rank: usize) -> Option<u64> {
+        self.files.get(rank).map(|file| file.on_disk)
     }
 }
 
@@ -661,11 +667,13 @@ impl LargeFilesScreen {
                 .iter()
                 .zip(visible.kinds)
                 .map(|(kind, count)| ui::KindCount {
-                    kind: rows::kind_shown(*kind),
+                    kind: kind_shown(*kind),
                     count: shown(count),
                 })
                 .collect();
-            let totals = rows::totals(&state.files, &rows::chosen(&state.checked), &visible.ranks);
+            let totals = totals(&chosen(&state.checked), &visible.ranks, |rank| {
+                state.on_disk(rank)
+            });
             (
                 rows,
                 (kinds, visible.all_kinds),
@@ -709,7 +717,7 @@ impl LargeFilesScreen {
                 large.set_open_refused(false);
             }
             large.set_chosen_size(size(totals.bytes));
-            large.set_chosen_files(shown(totals.files));
+            large.set_chosen_files(shown(totals.count));
             large.set_chosen_hidden(shown(totals.hidden));
         });
     }
@@ -899,7 +907,7 @@ impl LargeFilesScreen {
         }
         let said = {
             let mut state = self.0.borrow_mut();
-            let ranks = rows::chosen(&state.checked);
+            let ranks = chosen(&state.checked);
             if ranks.is_empty() {
                 tracing::debug!("nothing checked: no confirmation asked");
                 return;
@@ -960,7 +968,8 @@ impl LargeFilesScreen {
                 .filter_map(|&rank| report.files().get(rank))
                 .map(LargeFile::id)
                 .collect();
-            (ids, rows::totals(&state.files, &ranks, &state.lines))
+            let totals = totals(&ranks, &state.lines, |rank| state.on_disk(rank));
+            (ids, totals)
         };
         if ids.is_empty() {
             tracing::warn!("a confirmation naming no file of the report: nothing moved");

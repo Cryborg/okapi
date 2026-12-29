@@ -1,9 +1,6 @@
 import { Size } from "cleaner-model.slint";
 import { Moment } from "dashboard-model.slint";
-import { FoldersState, KeptShown, PersonalShown, SearchPhase, ToolRefusal, ToolStep } from "user-files-model.slint";
-
-// What a large file is, guessed from its extension.
-export enum FileKindShown { video, image, music, document, archive, disk-image, other }
+import { FileKindShown, FoldersState, KeptShown, PersonalShown, SearchPhase, ToolRefusal, ToolStep } from "user-files-model.slint";
 
 // Why a file cannot go to the trash: it has other names, or it lies on
 // another disk than the trash.

@@ -319,6 +319,7 @@ export component ActionButton inherits Rectangle {
             }
             LoadingWheel {
                 turning: root.busy;
+                colorize: label.color;
                 width: parent.width;
                 height: parent.height;
             }

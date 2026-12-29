@@ -1,0 +1,964 @@
+// The downloads screen (docs/design/telechargements/project/Downloads*.dc.html):
+// what was left alone in the downloads folder, the oldest first, and which
+// of it goes to the trash, the confirmation, the receipt.
+import { ListView } from "std-widgets.slint";
+import { Theme, Screen } from "theme.slint";
+import { Words } from "cleaner-model.slint";
+import { DashboardWords } from "dashboard-widgets.slint";
+import {
+    ActionButton, Badge, ButtonKind, Card, CheckMark, Detail, Footer, FocusRing, Icon, LoadingWheel, ModalFrame,
+    ScrolledList, SilentDetail, SortHeader, Title,
+} from "widgets.slint";
+import { ChosenDownload, CutName, DownloadRow, Downloads, DownloadsSort, DownloadsState, KeptDownload } from "downloads-model.slint";
+import { FileKindShown, ReceiptWhy, ToolRefusal } from "user-files-model.slint";
+import { FileWords, FilterChoice, FilterList, FilterMenu, ReceiptWords, RefusalBanner, ResultState } from "user-files.slint";
+
+// What the screen says, the same for the eye and the ear.
+global DownloadsWords {
+    // An age of the filter, by its rank (`AGES` in
+    // `crates/app/src/downloads/rows.rs`).
+    pure public function age(rank: int) -> string {
+        if rank == 0 {
+            return @tr("Plus d'une semaine");
+        }
+        if rank == 1 {
+            return @tr("Plus d'un mois");
+        }
+        if rank == 2 {
+            return @tr("Plus de 3 mois");
+        }
+        if rank == 3 {
+            return @tr("Plus de 6 mois");
+        }
+        return @tr("Plus d'un an");
+    }
+
+    // The filter hides all that was found: never at the first age, that of
+    // the youngest download listed.
+    pure public function nothing-older(rank: int) -> string {
+        if rank <= 1 {
+            return @tr("Rien de plus d'un mois dans Téléchargements");
+        }
+        if rank == 2 {
+            return @tr("Rien de plus de 3 mois dans Téléchargements");
+        }
+        if rank == 3 {
+            return @tr("Rien de plus de 6 mois dans Téléchargements");
+        }
+        return @tr("Rien de plus d'un an dans Téléchargements");
+    }
+
+    pure public function icon(folder: bool, kind: FileKindShown) -> image {
+        return folder ? @image-url("../assets/icons/folder.svg") : FileWords.icon(kind);
+    }
+
+    pure public function kind(row: DownloadRow) -> string {
+        return row.folder ? @tr("Dossier") : FileWords.kind(row.kind);
+    }
+
+    pure public function entries(row: DownloadRow) -> string {
+        return @tr("{} élément" | "{} éléments" % row.entries, row.entries-shown);
+    }
+
+    // What a line says under its name, if anything.
+    pure public function note(row: DownloadRow) -> string {
+        return row.folder ? entries(row) : row.unfinished ? @tr("Téléchargement inachevé") : "";
+    }
+
+    // What a line is, as a screen reader says it.
+    pure public function spoken(row: DownloadRow) -> string {
+        let kind = row.folder ? @tr("dossier de {} élément" | "dossier de {} éléments" % row.entries, row.entries-shown)
+            : row.unfinished ? @tr("{}, téléchargement inachevé", FileWords.kind(row.kind).to-lowercase())
+            : FileWords.kind(row.kind).to-lowercase();
+        return @tr("{}, {}, dernier changement le {}, {}, {}", row.name.whole, kind, DashboardWords.date(row.changed), Words.size(row.size), row.checked ? @tr("coché") : @tr("non coché"));
+    }
+
+    pure public function count(count: int) -> string {
+        return @tr("{n} élément" | "{n} éléments" % count);
+    }
+
+    // Why a download asked for stayed.
+    pure public function why(why: ReceiptWhy) -> string {
+        return why == ReceiptWhy.changed ? @tr("A changé depuis la lecture") : ReceiptWords.why(why);
+    }
+
+    // The focus moved by the user onto line `index`: a refusal of the file
+    // manager spoke of the download it leaves.
+    public function focus-on(index: int) {
+        if Downloads.current != index {
+            Downloads.current = index;
+            Downloads.open-refused = false;
+        }
+    }
+}
+
+// A name on one line, never read: too long, its start gives way, its end
+// (the extension) always shows.
+component NameLine inherits HorizontalLayout {
+    in property <CutName> name;
+    // Not shown whole.
+    out property <bool> cut: start.width < start.preferred-width;
+    start := Text {
+        horizontal-stretch: 0;
+        text: root.name.start;
+        accessible-role: none;
+        color: Theme.text;
+        font-weight: Theme.weight-medium;
+        overflow: elide;
+    }
+    Text {
+        horizontal-stretch: 0;
+        text: root.name.end;
+        accessible-role: none;
+        color: Theme.text;
+        font-weight: Theme.weight-medium;
+    }
+    Rectangle {
+        horizontal-stretch: 1;
+    }
+}
+
+component KindIcon inherits Icon {
+    in property <bool> folder;
+    in property <FileKindShown> kind;
+    source: DownloadsWords.icon(root.folder, root.kind);
+    colorize: Theme.text-2;
+    width: Theme.big-kind-icon;
+    height: Theme.big-kind-icon;
+}
+
+// One line of the list: a download.
+component DownloadLine inherits Rectangle {
+    in property <DownloadRow> line;
+    in property <int> index;
+    in property <bool> focused;
+    // Chosen with the pointer: the list takes the keyboard's focus.
+    callback chosen;
+
+    height: Theme.downloads-row-height;
+    background: Downloads.current == root.index ? Theme.accent-soft
+        : touch.has-hover ? Theme.surface-hover : transparent;
+    accessible-role: checkbox;
+    accessible-label: DownloadsWords.spoken(root.line);
+    accessible-checkable: true;
+    accessible-checked: root.line.checked;
+    accessible-enabled: !Downloads.frozen;
+    accessible-item-selectable: true;
+    accessible-item-selected: Downloads.current == root.index;
+    accessible-action-default => {
+        DownloadsWords.focus-on(root.index);
+        Downloads.toggle(root.index);
+    }
+
+    touch := TouchArea {
+        clicked => {
+            DownloadsWords.focus-on(root.index);
+            root.chosen();
+        }
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: Theme.border-width;
+        background: Theme.border;
+    }
+    FocusRing {
+        shown: root.focused;
+        border-radius: Theme.radius-small;
+    }
+    HorizontalLayout {
+        padding-left: Theme.spacing-l;
+        padding-right: Theme.spacing-l;
+        spacing: Theme.spacing-m;
+        Rectangle {
+            width: Theme.checkbox;
+            CheckMark {
+                checked: root.line.checked;
+                enabled: !Downloads.frozen;
+            }
+            // Wider than the box, as high as the line.
+            TouchArea {
+                x: -Theme.spacing-l;
+                width: parent.width + Theme.spacing-l + Theme.spacing-s;
+                clicked => {
+                    DownloadsWords.focus-on(root.index);
+                    root.chosen();
+                    Downloads.toggle(root.index);
+                }
+            }
+        }
+        KindIcon {
+            folder: root.line.folder;
+            kind: root.line.kind;
+            cross-axis-self-alignment: center;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: Theme.spacing-xxs;
+            name := NameLine {
+                name: root.line.name;
+            }
+            if DownloadsWords.note(root.line) != "": SilentDetail {
+                text: DownloadsWords.note(root.line);
+                wrap: no-wrap;
+                overflow: elide;
+            }
+        }
+        SilentDetail {
+            width: Theme.downloads-date-width;
+            text: DashboardWords.date(root.line.changed);
+            vertical-alignment: center;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+        Text {
+            width: Theme.disk-size-width;
+            text: Words.size(root.line.size);
+            accessible-role: none;
+            color: Theme.text;
+            font-weight: Theme.weight-semibold;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+    if name.cut && touch.has-hover: Tooltip {
+        text: @markdown("\{root.line.name.whole}");
+    }
+}
+
+// The downloads, by the keyboard too: the arrows move, Space checks one,
+// Enter shows it in its folder, or opens it when it is a folder.
+component DownloadsList inherits FocusScope {
+    accessible-role: list;
+    accessible-label: @tr("Téléchargements");
+
+    function move(index: int) {
+        DownloadsWords.focus-on(clamp(index, 0, Downloads.rows.length - 1));
+    }
+
+    // Line `current` brought into view: moved by the keyboard, or followed
+    // by Rust when the filter or the order moves its download.
+    property <int> current: Downloads.current;
+    changed current => {
+        let place = Downloads.current * Theme.downloads-row-height;
+        let height = Theme.downloads-row-height;
+        if place < -view.content-y {
+            view.content-y = -place;
+        } else if place + height > -view.content-y + view.visible-height {
+            view.content-y = max(-place, view.visible-height - place - height);
+        }
+    }
+
+    key-pressed(event) => {
+        if Downloads.rows.length == 0 {
+            return reject;
+        }
+        if event.text == Key.DownArrow {
+            root.move(Downloads.current + 1);
+            return accept;
+        }
+        if event.text == Key.UpArrow {
+            root.move(Downloads.current - 1);
+            return accept;
+        }
+        if event.text == Key.Home {
+            root.move(0);
+            return accept;
+        }
+        if event.text == Key.End {
+            root.move(Downloads.rows.length - 1);
+            return accept;
+        }
+        if event.text == Key.Space && !event.repeat && !Downloads.frozen {
+            Downloads.toggle(Downloads.current);
+            return accept;
+        }
+        if event.text == Key.Return && !event.repeat && !Downloads.opening {
+            Downloads.open(Downloads.current);
+            return accept;
+        }
+        reject
+    }
+
+    VerticalLayout {
+        HorizontalLayout {
+            padding-left: Theme.spacing-l;
+            padding-right: Theme.spacing-l;
+            spacing: Theme.spacing-m;
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            SortHeader {
+                width: Theme.downloads-date-width;
+                height: Theme.big-filter-height;
+                text: @tr("Dernier changement");
+                applied: Downloads.sort == DownloadsSort.changed;
+                descending: Downloads.descending;
+                enabled: !Downloads.frozen;
+                sorted => {
+                    Downloads.sort-by(DownloadsSort.changed);
+                }
+            }
+            SortHeader {
+                width: Theme.disk-size-width;
+                height: Theme.big-filter-height;
+                text: @tr("Taille");
+                applied: Downloads.sort == DownloadsSort.size;
+                descending: Downloads.descending;
+                trailing: true;
+                enabled: !Downloads.frozen;
+                sorted => {
+                    Downloads.sort-by(DownloadsSort.size);
+                }
+            }
+        }
+        Rectangle {
+            height: Theme.border-width;
+            background: Theme.border;
+        }
+        view := ListView {
+            vertical-stretch: 1;
+            for row[index] in Downloads.rows: DownloadLine {
+                line: row;
+                index: index;
+                focused: root.has-focus && Downloads.current == index;
+                chosen => {
+                    root.focus();
+                }
+            }
+        }
+    }
+}
+
+// What the panel says of the download with the focus. Its name goes to the
+// next line rather than being cut: the keyboard reads it whole here.
+component DownloadPanel inherits Card {
+    // The line shown: the one with the focus, within the lines.
+    property <int> at: clamp(Downloads.current, 0, max(0, Downloads.rows.length - 1));
+    property <DownloadRow> line: Downloads.rows[root.at];
+    width: Screen.narrow ? Theme.tool-panel-width-narrow : Theme.tool-panel-width;
+    accessible-role: groupbox;
+    accessible-label: @tr("Détails");
+    VerticalLayout {
+        padding: Theme.spacing-l;
+        spacing: Theme.spacing-m;
+        HorizontalLayout {
+            spacing: Theme.spacing-s;
+            KindIcon {
+                folder: root.line.folder;
+                kind: root.line.kind;
+                cross-axis-self-alignment: start;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.line.name.whole;
+                color: Theme.text;
+                font-size: Theme.font-heading;
+                font-weight: Theme.weight-semibold;
+                wrap: word-wrap;
+            }
+        }
+        VerticalLayout {
+            spacing: Theme.spacing-s;
+            Detail {
+                text: @tr("Type : {}", DownloadsWords.kind(root.line));
+            }
+            Detail {
+                text: @tr("Taille : {}", Words.size(root.line.size));
+            }
+            if root.line.folder: Detail {
+                text: @tr("Éléments : {}", root.line.entries-shown);
+            }
+            Detail {
+                text: @tr("Dernier changement : {}", DashboardWords.date(root.line.changed));
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+        }
+        ActionButton {
+            text: root.line.folder ? @tr("Ouvrir le dossier") : @tr("Montrer dans le dossier");
+            icon: @image-url("../assets/icons/folder-open.svg");
+            wrapped: true;
+            busy: Downloads.opening;
+            clicked => {
+                Downloads.open(root.at);
+            }
+        }
+        if Downloads.open-refused: Detail {
+            text: @tr("Le gestionnaire de fichiers n'a pas pu le montrer : il a peut-être changé depuis la lecture.");
+            color: Theme.warning;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// A download the confirmation names.
+component ChosenLine inherits Rectangle {
+    in property <ChosenDownload> download;
+    height: Theme.control-height;
+    accessible-role: list-item;
+    accessible-label: root.download.hidden ? @tr("{}, {}, hors du filtre", root.download.name.whole, Words.size(root.download.size))
+        : @tr("{}, {}", root.download.name.whole, Words.size(root.download.size));
+    HorizontalLayout {
+        padding-left: Theme.spacing-m;
+        padding-right: Theme.spacing-m;
+        spacing: Theme.spacing-m;
+        KindIcon {
+            folder: root.download.folder;
+            kind: root.download.kind;
+            cross-axis-self-alignment: center;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            NameLine {
+                name: root.download.name;
+            }
+        }
+        if root.download.hidden: Badge {
+            text: @tr("Hors du filtre");
+            cross-axis-self-alignment: center;
+            tone: Theme.text-2;
+            tone-soft: Theme.surface;
+        }
+        Text {
+            text: Words.size(root.download.size);
+            accessible-role: none;
+            color: Theme.text;
+            font-weight: Theme.weight-semibold;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The confirmation: what goes, named.
+// The focus on « Annuler »: two Enter in a row never move what was not
+// meant to. Closed by its buttons or Escape, never by a click outside.
+component DownloadsConfirmation inherits ModalFrame {
+    label: title.text;
+    init => {
+        back.focus();
+    }
+    escaped => {
+        Downloads.cancel-confirmation();
+    }
+    HorizontalLayout {
+        alignment: start;
+        Rectangle {
+            width: Theme.icon-box;
+            height: Theme.icon-box;
+            border-radius: Theme.radius-medium;
+            background: Theme.info-soft;
+            Icon {
+                source: @image-url("../assets/icons/trash-2.svg");
+                colorize: Theme.info;
+            }
+        }
+    }
+    title := Text {
+        text: @tr("Mettre {n} élément à la corbeille ?" | "Mettre {n} éléments à la corbeille ?" % Downloads.chosen);
+        accessible-role: none;
+        color: Theme.text;
+        font-size: Theme.font-title;
+        font-weight: Theme.weight-semibold;
+    }
+    Detail {
+        text: @tr("{}. La place est libérée quand la corbeille est vidée.", Words.size(Downloads.chosen-size));
+        color: Theme.text;
+    }
+    Rectangle {
+        background: Theme.surface-2;
+        border-radius: Theme.radius-medium;
+        VerticalLayout {
+            padding-top: Theme.spacing-xs;
+            padding-bottom: Theme.spacing-xs;
+            for download in Downloads.confirmed: ChosenLine {
+                download: download;
+            }
+            if Downloads.confirmed-more > 0: HorizontalLayout {
+                padding-left: Theme.spacing-m + Theme.big-kind-icon + Theme.spacing-m;
+                padding-right: Theme.spacing-m;
+                padding-top: Theme.spacing-xs;
+                padding-bottom: Theme.spacing-s;
+                Detail {
+                    text: Downloads.confirmed-more-hidden > 0 ? @tr("et {n} autre, hors du filtre" | "et {n} autres, dont {} hors du filtre" % Downloads.confirmed-more, Downloads.confirmed-more-hidden)
+                        : @tr("et {n} autre" | "et {n} autres" % Downloads.confirmed-more);
+                }
+            }
+        }
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: Theme.spacing-s;
+        back := ActionButton {
+            text: @tr("Annuler");
+            clicked => {
+                Downloads.cancel-confirmation();
+            }
+        }
+        ActionButton {
+            text: @tr("Mettre à la corbeille");
+            icon: @image-url("../assets/icons/trash-2.svg");
+            kind: ButtonKind.primary;
+            clicked => {
+                Downloads.confirm();
+            }
+        }
+    }
+}
+
+// The ages of the filter. A `FilterMenu` counts its first choice as -1.
+component AgeMenu inherits FilterMenu {
+    label: @tr("Dernier changement");
+    width: Theme.big-filter-width;
+    choices: Downloads.ages - 1;
+    active: Downloads.age - 1;
+    choose(choice) => {
+        Downloads.filter-age(choice + 1);
+    }
+    for rank in Downloads.ages: FilterChoice {
+        text: DownloadsWords.age(rank);
+        selected: Downloads.age == rank;
+        active: root.active == rank - 1;
+        keyed: root.keyed;
+        chosen => {
+            root.chosen(rank - 1);
+        }
+    }
+}
+
+// The folder being read. It takes the focus, for Escape to reach the page.
+component Reading inherits Card {
+    keys := FocusScope {
+        focus-on-tab-navigation: false;
+        accessible-role: progress-indicator;
+        accessible-label: @tr("Lecture en cours");
+        accessible-live-region: polite;
+        init => {
+            self.focus();
+        }
+        LoadingWheel {
+            turning: true;
+            width: Theme.icon-large;
+            height: Theme.icon-large;
+        }
+    }
+}
+
+// What the folder holds, or why nothing of it shows.
+component DownloadsBrowse inherits VerticalLayout {
+    callback open-settings;
+    property <bool> reading: Downloads.state == DownloadsState.reading;
+    property <bool> listed: Downloads.state == DownloadsState.read && Downloads.rows.length > 0;
+    property <bool> all-hidden: Downloads.state == DownloadsState.read && Downloads.rows.length == 0 && Downloads.found > 0;
+    // Some are chosen though the filter hides them all: still said, and moved.
+    property <bool> counted: listed || (all-hidden && Downloads.chosen > 0);
+    // Opened and closed by Rust; the page built again under it, the list
+    // shows it once it has the focus.
+    property <bool> confirming: Downloads.confirming;
+    changed confirming => {
+        if self.confirming {
+            confirmation.show();
+        } else {
+            confirmation.close();
+        }
+    }
+    confirmation := DownloadsConfirmation {
+        x: (root.width - Theme.modal-width) / 2;
+        y: root.height / 4;
+        width: Theme.modal-width;
+    }
+    property <length> menu-x;
+    property <length> menu-y;
+    age-menu := AgeMenu {
+        x: root.menu-x;
+        y: root.menu-y;
+    }
+
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding: Screen.page-margin;
+        padding-bottom: Theme.spacing-l;
+        spacing: Theme.spacing-l;
+        HorizontalLayout {
+            spacing: Theme.spacing-s;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: Theme.spacing-xs;
+                Title {
+                    text: @tr("Téléchargements");
+                }
+                // Empty, it keeps its room: the page never moves.
+                HorizontalLayout {
+                    spacing: Theme.spacing-m;
+                    Detail {
+                        horizontal-stretch: 0;
+                        text: Downloads.folder;
+                        wrap: no-wrap;
+                        overflow: elide;
+                    }
+                    Detail {
+                        horizontal-stretch: 1;
+                        text: root.listed ? @tr("{}, {}", DownloadsWords.count(Downloads.rows.length), Words.size(Downloads.rows-size)) : "";
+                        color: Theme.text;
+                        font-weight: Theme.weight-medium;
+                        wrap: no-wrap;
+                    }
+                }
+            }
+            if root.reading && Downloads.stoppable: ActionButton {
+                text: @tr("Arrêter");
+                icon: @image-url("../assets/icons/x.svg");
+                cross-axis-self-alignment: center;
+                clicked => {
+                    Downloads.stop();
+                }
+            }
+            // Never beside « Réessayer », which does the same.
+            if !(root.reading && Downloads.stoppable) && Downloads.state != DownloadsState.stopped
+                && Downloads.state != DownloadsState.no-folder && Downloads.state != DownloadsState.unreadable: ActionButton {
+                text: @tr("Actualiser");
+                icon: @image-url("../assets/icons/refresh-cw.svg");
+                enabled: !root.reading && !Downloads.frozen;
+                cross-axis-self-alignment: center;
+                clicked => {
+                    Downloads.refresh();
+                }
+            }
+        }
+        if Downloads.refused != ToolRefusal.none: RefusalBanner {
+            refused: Downloads.refused;
+            interrupted: @tr("La mise à la corbeille s'est interrompue : certains éléments y sont peut-être déjà.");
+        }
+        if root.listed || root.reading || root.all-hidden: HorizontalLayout {
+            spacing: Theme.spacing-s;
+            FilterList {
+                width: Theme.big-filter-width;
+                text: DownloadsWords.age(Downloads.age);
+                label: @tr("Dernier changement");
+                expanded: age-menu.is-open;
+                enabled: !Downloads.frozen;
+                opened => {
+                    root.menu-x = self.absolute-position.x - root.absolute-position.x;
+                    root.menu-y = self.absolute-position.y - root.absolute-position.y + self.height + Theme.spacing-xs;
+                    age-menu.show();
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            if root.counted: ActionButton {
+                text: @tr("Tout désélectionner");
+                kind: ButtonKind.ghost;
+                enabled: Downloads.chosen > 0 && !Downloads.frozen;
+                cross-axis-self-alignment: center;
+                clicked => {
+                    Downloads.deselect-all();
+                }
+            }
+        }
+        if root.listed: HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.spacing-l;
+            Card {
+                horizontal-stretch: 1;
+                DownloadsList {
+                    init => {
+                        self.focus();
+                        // After the focus, for it to be taken from the list,
+                        // and given back once closed.
+                        if root.confirming {
+                            confirmation.show();
+                        }
+                    }
+                }
+            }
+            DownloadPanel { }
+        }
+        if root.reading: Reading {
+            vertical-stretch: 1;
+        }
+        if root.all-hidden: ResultState {
+            icon: @image-url("../assets/icons/clock.svg");
+            title: DownloadsWords.nothing-older(Downloads.age);
+            action: @tr("Voir plus récent");
+            init => {
+                if root.confirming {
+                    confirmation.show();
+                }
+            }
+            acted => {
+                Downloads.filter-age(0);
+            }
+        }
+        if Downloads.state == DownloadsState.read && Downloads.found == 0: ResultState {
+            icon: @image-url("../assets/icons/circle-check.svg");
+            success: true;
+            title: @tr("Rien ne traîne dans Téléchargements");
+        }
+        if Downloads.state == DownloadsState.stopped: ResultState {
+            takes-focus: true;
+            icon: @image-url("../assets/icons/ban.svg");
+            title: @tr("Lecture arrêtée");
+            action: @tr("Réessayer");
+            action-icon: @image-url("../assets/icons/refresh-cw.svg");
+            acted => {
+                Downloads.refresh();
+            }
+        }
+        if Downloads.state == DownloadsState.no-folder: ResultState {
+            takes-focus: true;
+            icon: @image-url("../assets/icons/folder.svg");
+            title: @tr("Aucun dossier Téléchargements trouvé");
+            action: @tr("Réessayer");
+            action-icon: @image-url("../assets/icons/refresh-cw.svg");
+            acted => {
+                Downloads.refresh();
+            }
+        }
+        if Downloads.state == DownloadsState.excluded: ResultState {
+            takes-focus: true;
+            icon: @image-url("../assets/icons/ban.svg");
+            title: @tr("Téléchargements est exclu dans les Réglages");
+            action: @tr("Réglages");
+            action-icon: @image-url("../assets/icons/settings-2.svg");
+            acted => {
+                root.open-settings();
+            }
+        }
+        if Downloads.state == DownloadsState.other-disk: ResultState {
+            takes-focus: true;
+            icon: @image-url("../assets/icons/hard-drive.svg");
+            title: @tr("Téléchargements est sur un disque sans corbeille");
+            text: Downloads.open-refused ? @tr("Le gestionnaire de fichiers n'a pas pu l'ouvrir.") : "";
+            action: @tr("Ouvrir le dossier");
+            action-icon: @image-url("../assets/icons/folder-open.svg");
+            busy: Downloads.opening;
+            acted => {
+                Downloads.open-folder();
+            }
+        }
+        if Downloads.state == DownloadsState.unreadable: ResultState {
+            takes-focus: true;
+            icon: @image-url("../assets/icons/triangle-alert.svg");
+            warning: true;
+            title: @tr("Impossible de lire le dossier Téléchargements");
+            action: @tr("Réessayer");
+            action-icon: @image-url("../assets/icons/refresh-cw.svg");
+            acted => {
+                Downloads.refresh();
+            }
+        }
+        // The banner says it all.
+        if Downloads.state == DownloadsState.refused: Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+    if root.counted || root.reading: Footer {
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.spacing-s;
+            alignment: start;
+            if root.counted: Detail {
+                text: @tr("Choisi :");
+                vertical-alignment: center;
+            }
+            if root.counted: Text {
+                text: Words.size(Downloads.chosen-size);
+                color: Theme.text;
+                font-size: Theme.font-title;
+                font-weight: Theme.weight-semibold;
+                vertical-alignment: center;
+            }
+            if root.counted && Downloads.chosen > 0: Detail {
+                text: Downloads.chosen-hidden > 0 ? @tr("{n} élément, hors du filtre" | "{n} éléments, dont {} hors du filtre" % Downloads.chosen, Downloads.chosen-hidden)
+                    : DownloadsWords.count(Downloads.chosen);
+                vertical-alignment: center;
+            }
+        }
+        // The wheel in the button, said aloud.
+        Rectangle {
+            width: 0;
+            accessible-role: AccessibleRole.text;
+            accessible-label: Downloads.trashing ? @tr("Mise à la corbeille…") : "";
+            accessible-live-region: polite;
+        }
+        ActionButton {
+            text: @tr("Mettre à la corbeille");
+            icon: @image-url("../assets/icons/trash-2.svg");
+            kind: ButtonKind.primary;
+            large: true;
+            busy: Downloads.trashing;
+            enabled: root.counted && Downloads.chosen > 0 && !Downloads.confirming;
+            cross-axis-self-alignment: center;
+            clicked => {
+                Downloads.trash();
+            }
+        }
+    }
+}
+
+// A download that stayed, and why.
+component StayedLine inherits Rectangle {
+    in property <KeptDownload> kept;
+    height: Theme.downloads-row-height;
+    accessible-role: list-item;
+    accessible-label: @tr("{}, {}", root.kept.name.whole, DownloadsWords.why(root.kept.why));
+    Rectangle {
+        y: parent.height - self.height;
+        height: Theme.border-width;
+        background: Theme.border;
+    }
+    HorizontalLayout {
+        padding-left: Theme.spacing-l;
+        padding-right: Theme.spacing-l;
+        spacing: Theme.spacing-m;
+        KindIcon {
+            folder: root.kept.folder;
+            kind: root.kept.kind;
+            cross-axis-self-alignment: center;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            NameLine {
+                name: root.kept.name;
+            }
+        }
+        Rectangle {
+            width: Theme.downloads-why-width;
+            cross-axis-self-alignment: center;
+            HorizontalLayout {
+                spacing: Theme.spacing-s;
+                Icon {
+                    source: root.kept.why == ReceiptWhy.excluded ? @image-url("../assets/icons/ban.svg") : ReceiptWords.icon(root.kept.why);
+                    colorize: root.kept.why == ReceiptWhy.unchecked ? Theme.warning : Theme.text-2;
+                    width: Theme.icon-small;
+                    height: Theme.icon-small;
+                    cross-axis-self-alignment: center;
+                }
+                SilentDetail {
+                    horizontal-stretch: 1;
+                    text: DownloadsWords.why(root.kept.why);
+                    vertical-alignment: center;
+                    wrap: no-wrap;
+                    overflow: elide;
+                }
+            }
+        }
+    }
+}
+
+// What the trash took, and what stayed.
+component DownloadsReceipt inherits VerticalLayout {
+    // One moved unchecked is in the trash too: it did not stay.
+    property <string> kept-title: Downloads.moved > Downloads.trashed ? @tr("À vérifier") : @tr("Restés en place");
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding: Screen.page-margin;
+        padding-bottom: Theme.spacing-l;
+        spacing: Theme.spacing-l;
+        HorizontalLayout {
+            spacing: Theme.spacing-l;
+            Rectangle {
+                width: Theme.icon-box;
+                height: Theme.icon-box;
+                cross-axis-self-alignment: center;
+                border-radius: Theme.radius-medium;
+                background: Downloads.moved > 0 ? Theme.success-soft : Theme.surface-2;
+                Icon {
+                    source: Downloads.moved > 0 ? @image-url("../assets/icons/circle-check.svg") : @image-url("../assets/icons/info.svg");
+                    colorize: Downloads.moved > 0 ? Theme.success : Theme.text-2;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: Theme.spacing-xs;
+                Title {
+                    text: Downloads.moved == 0 ? @tr("Rien n'a été mis à la corbeille")
+                        : @tr("{n} élément mis à la corbeille, {}" | "{n} éléments mis à la corbeille, {}" % Downloads.moved, Words.size(Downloads.moved-size));
+                    accessible-live-region: polite;
+                }
+                Detail {
+                    text: Downloads.moved == 0 ? DashboardWords.moment-first(Downloads.trashed-at)
+                        : @tr("{}. La place est libérée quand la corbeille est vidée.", DashboardWords.moment-first(Downloads.trashed-at));
+                }
+            }
+        }
+        if Downloads.kept.length > 0: Card {
+            VerticalLayout {
+                HorizontalLayout {
+                    padding: Theme.spacing-l;
+                    Text {
+                        text: root.kept-title;
+                        accessible-role: none;
+                        color: Theme.text;
+                        font-size: Theme.font-heading;
+                        font-weight: Theme.weight-semibold;
+                    }
+                }
+                Rectangle {
+                    height: Theme.border-width;
+                    background: Theme.border;
+                }
+                ScrolledList {
+                    vertical-stretch: 1;
+                    label: root.kept-title;
+                    content-height: lines.preferred-height;
+                    lines := VerticalLayout {
+                        alignment: start;
+                        for kept in Downloads.kept: StayedLine {
+                            kept: kept;
+                        }
+                    }
+                }
+            }
+        }
+        if Downloads.kept.length == 0: Rectangle {
+            vertical-stretch: 1;
+        }
+    }
+    Footer {
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+        ActionButton {
+            init => {
+                self.focus();
+            }
+            text: @tr("Actualiser");
+            icon: @image-url("../assets/icons/refresh-cw.svg");
+            kind: ButtonKind.primary;
+            large: true;
+            cross-axis-self-alignment: center;
+            clicked => {
+                Downloads.refresh();
+            }
+        }
+    }
+}
+
+export component DownloadsPage inherits FocusScope {
+    callback open-settings;
+    focus-on-tab-navigation: false;
+    // From wherever the focus is in the page.
+    key-pressed(event) => {
+        if event.text == Key.Escape && Downloads.state == DownloadsState.reading {
+            Downloads.stop();
+            return accept;
+        }
+        reject
+    }
+    VerticalLayout {
+        if Downloads.state != DownloadsState.receipt: DownloadsBrowse {
+            vertical-stretch: 1;
+            open-settings => {
+                root.open-settings();
+            }
+        }
+        if Downloads.state == DownloadsState.receipt: DownloadsReceipt {
+            vertical-stretch: 1;
+        }
+    }
+}

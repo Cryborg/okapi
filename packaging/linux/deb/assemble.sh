@@ -76,8 +76,8 @@ Priority: optional
 Homepage: https://github.com/Cryborg/okapi
 Description: system cleaner and maintenance tool
  Okapi finds the caches, logs and leftovers that take up space and removes
- those you choose. It also shows what fills the disk, finds duplicates and
- large files, uninstalls applications and installs updates.
+ those you choose. It also shows what fills the disk, finds duplicates,
+ large files and old downloads, uninstalls applications and installs updates.
 CONTROL
 (cd -- "$root" && find usr -type f -exec md5sum {} + | LC_ALL=C sort --key=2) > "$work/md5sums"
 install --mode=0644 "$work/md5sums" "$root/DEBIAN/md5sums"

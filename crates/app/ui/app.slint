@@ -10,12 +10,14 @@ import { AppsPage } from "apps.slint";
 import { AppData, AppDetail, AppLine, AppOrigin, AppSource, Apps, AppsFilter, AppsTab, CopyLine, ForgetOutcome, LeftoverLine, Leftovers, LeftoversBlock, OldOutcome, OldRoom, OldVersionLine, OldVersions, SourceShown, UninstallStep, UninstallWhy } from "apps-model.slint";
 import { DuplicatesPage } from "duplicates.slint";
 import { DuplicateRow, Duplicates, KeptWhy, QuickRule, SearchStage } from "duplicates-model.slint";
-import { FoldersState, KeptShown, PersonalShown, ReceiptWhy, SearchPhase, ToolRefusal, ToolStep } from "user-files-model.slint";
+import { FileKindShown, FoldersState, KeptShown, PersonalShown, ReceiptWhy, SearchPhase, ToolRefusal, ToolStep } from "user-files-model.slint";
 import { LargeFilesPage } from "large-files.slint";
-import { AgeShown, ChosenFile, FileKindShown, KindCount, LargeFileRow, LargeFiles, LargeSort, LargeWhy } from "large-files-model.slint";
+import { AgeShown, ChosenFile, KindCount, LargeFileRow, LargeFiles, LargeSort, LargeWhy } from "large-files-model.slint";
 import {
     DiskDetail, DiskFiles, DiskLine, DiskLineKind, DiskLineState, DiskPhase, DiskRefusal, DiskStep, DiskUnreadable, DiskUsage, DiskVolumes,
 } from "disk-usage-model.slint";
+import { DownloadsPage } from "downloads.slint";
+import { ChosenDownload, CutName, DownloadRow, Downloads, DownloadsSort, DownloadsState, KeptDownload } from "downloads-model.slint";
 import { DiskHealthPage } from "disk-health.slint";
 import { DiskHealth, DiskHealthLine, DiskHealthReading, DiskReason, DiskState, DurationUnit } from "disk-health-model.slint";
 import { UpdatesPage } from "updates.slint";
@@ -47,6 +49,7 @@ export {
     DuplicateRow, Duplicates, KeptWhy, QuickRule, SearchStage,
     FoldersState, KeptShown, PersonalShown, ReceiptWhy, SearchPhase, ToolRefusal, ToolStep,
     AgeShown, ChosenFile, FileKindShown, KindCount, LargeFileRow, LargeFiles, LargeSort, LargeWhy,
+    ChosenDownload, CutName, DownloadRow, Downloads, DownloadsSort, DownloadsState, KeptDownload,
     DiskHealth, DiskHealthLine, DiskHealthReading, DiskReason, DiskState, DurationUnit,
     EntryError, LanguageChoice, PathKind, PathList, PathRow, Preferences, SaveRefusal, SettingsState, ThemeChoice,
     // Read by the tests, to see the theme applied.
@@ -162,6 +165,12 @@ export component AppWindow inherits Window {
             }
             if root.page == Page.large-files: LargeFilesPage {
                 vertical-stretch: 1;
+            }
+            if root.page == Page.downloads: DownloadsPage {
+                vertical-stretch: 1;
+                open-settings => {
+                    root.page = Page.settings;
+                }
             }
             if root.page == Page.disk-health: DiskHealthPage {
                 vertical-stretch: 1;

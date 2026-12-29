@@ -16,6 +16,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use okapi_engine::Exclusions;
 use okapi_platform::{PersonalFolder, PersonalKind, Trash};
+use okapi_tools::large_files::FileKind;
 
 use crate::cleaner::Problem;
 use crate::file_manager::{Open, open_in_file_manager};
@@ -105,6 +106,55 @@ pub(crate) fn folder_of(path: &Path, folders: &[Folder]) -> Option<usize> {
         .filter(|(_, folder)| path.starts_with(&folder.path))
         .max_by_key(|(_, folder)| folder.path.components().count())
         .map(|(rank, _)| rank)
+}
+
+pub(crate) fn kind_shown(kind: FileKind) -> ui::FileKindShown {
+    match kind {
+        FileKind::Video => ui::FileKindShown::Video,
+        FileKind::Image => ui::FileKindShown::Image,
+        FileKind::Music => ui::FileKindShown::Music,
+        FileKind::Document => ui::FileKindShown::Document,
+        FileKind::Archive => ui::FileKindShown::Archive,
+        FileKind::DiskImage => ui::FileKindShown::DiskImage,
+        FileKind::Other => ui::FileKindShown::Other,
+    }
+}
+
+/// What is chosen: its bytes on disk, how many, and those of them the
+/// filters hide.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Totals {
+    pub bytes: u64,
+    pub count: usize,
+    pub hidden: usize,
+}
+
+/// The ranks `checked` chooses, in the report's order.
+pub(crate) fn chosen(checked: &[bool]) -> Vec<usize> {
+    (0..checked.len()).filter(|&rank| checked[rank]).collect()
+}
+
+/// What the ranks `chosen` come to, each taking what `on_disk` says of it
+/// (nothing of the report, nothing counted), `shown` the ranks the list
+/// shows.
+pub(crate) fn totals(
+    chosen: &[usize],
+    shown: &[usize],
+    on_disk: impl Fn(usize) -> Option<u64>,
+) -> Totals {
+    let visible: BTreeSet<usize> = shown.iter().copied().collect();
+    let mut totals = Totals::default();
+    for (rank, bytes) in chosen
+        .iter()
+        .filter_map(|&rank| on_disk(rank).map(|bytes| (rank, bytes)))
+    {
+        totals.bytes = totals.bytes.saturating_add(bytes);
+        totals.count += 1;
+        if !visible.contains(&rank) {
+            totals.hidden += 1;
+        }
+    }
+    totals
 }
 
 /// Whether the trash takes a file on the filesystem `device`: on its own
@@ -591,5 +641,39 @@ mod tests {
         assert!(trashable(Some(1), 1));
         assert!(!trashable(Some(1), 2));
         assert!(trashable(None, 2));
+    }
+
+    #[test]
+    fn each_kind_has_its_own_word() {
+        let shown: Vec<ui::FileKindShown> =
+            FileKind::ALL.iter().map(|kind| kind_shown(*kind)).collect();
+        assert_eq!(
+            shown,
+            [
+                ui::FileKindShown::Video,
+                ui::FileKindShown::Image,
+                ui::FileKindShown::Music,
+                ui::FileKindShown::Document,
+                ui::FileKindShown::Archive,
+                ui::FileKindShown::DiskImage,
+                ui::FileKindShown::Other,
+            ]
+        );
+    }
+
+    #[test]
+    fn what_is_chosen_is_counted_once_with_what_the_filters_hide_of_it() {
+        let checked = chosen(&[true, false, true, true]);
+        assert_eq!(checked, [0, 2, 3]);
+        // The last is of no report: nothing counted.
+        let bytes = [5, 70, 600];
+        assert_eq!(
+            totals(&checked, &[1], |rank| bytes.get(rank).copied()),
+            Totals {
+                bytes: 605,
+                count: 2,
+                hidden: 2,
+            }
+        );
     }
 }

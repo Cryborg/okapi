@@ -143,6 +143,8 @@ pub struct Seams {
     pub duplicates: crate::duplicates::DuplicateSeams,
     /// What the large files screen reads and asks of the machine.
     pub large_files: crate::large_files::LargeFileSeams,
+    /// What the downloads screen reads and asks of the machine.
+    pub downloads: crate::user_files::SearchSeams,
     /// How the disk health screen reads the disks.
     pub disk_health: crate::disk_health::DiskHealthSeams,
     /// What the settings screen reads and asks of the machine.
@@ -203,6 +205,7 @@ impl Seams {
             settings: crate::settings::SettingsSeams::system(disk.home.clone()),
             duplicates: crate::duplicates::DuplicateSeams::system(disk.home.clone()),
             large_files: crate::large_files::LargeFileSeams::system(disk.home.clone()),
+            downloads: crate::user_files::SearchSeams::system(disk.home.clone()),
             apps: crate::apps::AppsSeams::system(disk.home.clone()),
             disk,
             disk_health: crate::disk_health::DiskHealthSeams::system(),
@@ -2356,6 +2359,7 @@ pub mod tests {
             // No folder read, no trash opened.
             duplicates: crate::duplicates::inert(),
             large_files: crate::large_files::inert(),
+            downloads: crate::user_files::inert(),
             // No disk asked of.
             disk_health: crate::disk_health::tests::none(),
             // No daemon asked: nothing on this system.
@@ -3917,7 +3921,7 @@ pub mod tests {
     }
 
     /// The screens the unfolded sidebar leads to, each a stop of Tab.
-    pub const SIDEBAR_ENTRIES: usize = 13;
+    pub const SIDEBAR_ENTRIES: usize = 14;
     /// The groups' titles of the unfolded sidebar, each a stop of Tab.
     pub const SIDEBAR_GROUPS: usize = okapi_store::SidebarGroup::ALL.len();
     /// The stops of Tab in the sidebar of a wide window, every group open:

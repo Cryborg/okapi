@@ -3,45 +3,54 @@
 // moved, a result without a list, and the files of a receipt that stayed.
 import { Theme, Screen } from "theme.slint";
 import { Words } from "cleaner-model.slint";
-import { ActionButton, Banner, Card, CheckMark, Detail, FocusRing, Icon, ScrolledList, SilentDetail } from "widgets.slint";
-import { FoldersState, KeptShown, PersonalShown, ReceiptWhy, ToolRefusal } from "user-files-model.slint";
+import { ActionButton, Banner, Card, CheckMark, Detail, FocusRing, Icon, MenuSurface, ScrolledList, SilentDetail } from "widgets.slint";
+import { FileKindShown, FoldersState, KeptShown, PersonalShown, ReceiptWhy, ToolRefusal } from "user-files-model.slint";
 
 // What a receipt says of a file that stayed, the same for the eye and the
 // ear.
-global ReceiptWords {
+export global ReceiptWords {
     // Why a file asked for stayed, and what that means.
-    pure public function why(kept: KeptShown) -> string {
-        if kept.why == ReceiptWhy.changed {
+    pure public function why(why: ReceiptWhy) -> string {
+        if why == ReceiptWhy.changed {
             return @tr("A changé depuis la recherche");
         }
-        if kept.why == ReceiptWhy.gone {
+        if why == ReceiptWhy.gone {
             return @tr("Introuvable");
         }
-        if kept.why == ReceiptWhy.keeper-changed {
+        if why == ReceiptWhy.keeper-changed {
             return @tr("La copie gardée a changé");
         }
-        if kept.why == ReceiptWhy.no-sure-keeper {
+        if why == ReceiptWhy.no-sure-keeper {
             return @tr("Pas d'autre copie sûre");
         }
-        if kept.why == ReceiptWhy.reference {
+        if why == ReceiptWhy.reference {
             return @tr("Dans un dossier à toujours garder");
         }
-        if kept.why == ReceiptWhy.other-device {
+        if why == ReceiptWhy.other-device {
             return @tr("Pas de corbeille sur ce disque");
         }
-        if kept.why == ReceiptWhy.refused {
+        if why == ReceiptWhy.refused {
             return @tr("Refusé par le système");
         }
-        if kept.why == ReceiptWhy.excluded {
+        if why == ReceiptWhy.excluded {
             return @tr("Exclu dans les Réglages");
         }
-        if kept.why == ReceiptWhy.unchecked {
+        if why == ReceiptWhy.unchecked {
             return @tr("Parti à la corbeille sans vérification");
         }
-        if kept.why == ReceiptWhy.unsupported {
+        if why == ReceiptWhy.unsupported {
             return @tr("Système non pris en charge");
         }
         return @tr("Refusé par Okapi");
+    }
+
+    pure public function icon(why: ReceiptWhy) -> image {
+        return why == ReceiptWhy.unchecked ? @image-url("../assets/icons/triangle-alert.svg")
+            : why == ReceiptWhy.gone ? @image-url("../assets/icons/search.svg")
+            : why == ReceiptWhy.changed ? @image-url("../assets/icons/rotate-ccw.svg")
+            : why == ReceiptWhy.other-device ? @image-url("../assets/icons/hard-drive.svg")
+            : why == ReceiptWhy.refused ? @image-url("../assets/icons/lock.svg")
+            : @image-url("../assets/icons/shield.svg");
     }
 
     // `okapi`: what a refusal of Okapi means, the tool's own. Nothing when
@@ -67,6 +76,236 @@ global ReceiptWords {
             return @tr("Ce système ne dit pas où sont ses montages : rien n'est déplacé sans le savoir.");
         }
         return okapi;
+    }
+}
+
+// What a file is, the same for the eye and the ear.
+export global FileWords {
+    // What a file is, on its line and in the panel.
+    pure public function kind(kind: FileKindShown) -> string {
+        if kind == FileKindShown.video {
+            return @tr("Vidéo");
+        }
+        if kind == FileKindShown.image {
+            return @tr("Image");
+        }
+        if kind == FileKindShown.music {
+            return @tr("Musique");
+        }
+        if kind == FileKindShown.document {
+            return @tr("Document");
+        }
+        if kind == FileKindShown.archive {
+            return @tr("Archive");
+        }
+        if kind == FileKindShown.disk-image {
+            return @tr("Image disque");
+        }
+        return @tr("Autre");
+    }
+
+    pure public function icon(kind: FileKindShown) -> image {
+        if kind == FileKindShown.video {
+            return @image-url("../assets/icons/film.svg");
+        }
+        if kind == FileKindShown.image {
+            return @image-url("../assets/icons/image.svg");
+        }
+        if kind == FileKindShown.music {
+            return @image-url("../assets/icons/music.svg");
+        }
+        if kind == FileKindShown.document {
+            return @image-url("../assets/icons/file-text.svg");
+        }
+        if kind == FileKindShown.archive {
+            return @image-url("../assets/icons/file-archive.svg");
+        }
+        if kind == FileKindShown.disk-image {
+            return @image-url("../assets/icons/disc.svg");
+        }
+        return @image-url("../assets/icons/file.svg");
+    }
+}
+
+// A list a filter opens: its text, set or not; it opens its menu.
+export component FilterList inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    in property <bool> set;
+    in property <bool> enabled: true;
+    in property <bool> expanded;
+    callback opened;
+
+    width: Screen.narrow ? Theme.big-filter-width-narrow : Theme.big-filter-width;
+    height: Theme.big-filter-height;
+    border-radius: Theme.radius-medium;
+    border-width: Theme.border-width;
+    border-color: root.set ? Theme.accent : Theme.border-strong;
+    background: root.set ? Theme.accent-soft : touch.has-hover && root.enabled ? Theme.surface-hover : Theme.surface;
+    opacity: root.enabled ? 1 : Theme.disabled-opacity;
+    accessible-role: combobox;
+    accessible-label: root.label;
+    accessible-value: root.text;
+    accessible-enabled: root.enabled;
+    accessible-expandable: true;
+    accessible-expanded: root.expanded;
+    accessible-action-default => {
+        if root.enabled {
+            root.opened();
+        }
+    }
+    forward-focus: keys;
+    // Never disabled itself: a scope disabled under the focus keeps its
+    // ring (as `ActionButton`).
+    keys := FocusScope {
+        focus-on-tab-navigation: root.enabled;
+        key-pressed(event) => {
+            if root.enabled && !event.repeat && (event.text == Key.Space || event.text == Key.Return || event.text == Key.DownArrow) {
+                root.opened();
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.opened();
+        }
+    }
+    FocusRing {
+        shown: keys.has-focus;
+        border-radius: Theme.radius-medium;
+    }
+    HorizontalLayout {
+        padding-left: Theme.spacing-m;
+        padding-right: Theme.spacing-s;
+        spacing: Theme.spacing-m;
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            accessible-role: none;
+            color: Theme.text;
+            font-weight: root.set ? Theme.weight-semibold : Theme.weight-regular;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Icon {
+            source: @image-url("../assets/icons/chevron-down.svg");
+            colorize: Theme.text-2;
+            width: Theme.icon-small;
+            height: Theme.icon-small;
+            cross-axis-self-alignment: center;
+        }
+    }
+}
+
+// One choice of a filter's menu: its text, its count, chosen or not, the
+// keyboard on it or not.
+export component FilterChoice inherits Rectangle {
+    in property <string> text;
+    in property <string> count;
+    in property <bool> selected;
+    in property <bool> active;
+    // The keyboard moved in the menu: the ring shows for it alone.
+    in property <bool> keyed;
+    callback chosen;
+
+    height: Theme.big-choice-height;
+    border-radius: Theme.radius-small;
+    background: root.selected ? Theme.accent-soft : touch.has-hover || root.active ? Theme.surface-hover : transparent;
+    accessible-role: list-item;
+    accessible-label: root.count != "" ? @tr("{}, {}", root.text, root.count) : root.text;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    accessible-action-default => {
+        root.chosen();
+    }
+    touch := TouchArea {
+        clicked => {
+            root.chosen();
+        }
+    }
+    FocusRing {
+        shown: root.active && root.keyed;
+        border-radius: Theme.radius-small;
+    }
+    HorizontalLayout {
+        padding-left: Theme.spacing-s;
+        padding-right: Theme.spacing-s;
+        spacing: Theme.spacing-s;
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            accessible-role: none;
+            color: Theme.text;
+            font-weight: root.selected ? Theme.weight-semibold : Theme.weight-regular;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if root.count != "": SilentDetail {
+            text: root.count;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The frame of a filter's menu, a list: the arrows move, Enter or Space
+// chooses; closed by a choice, Escape or a click outside (a menu, not a
+// modal). The choice the keyboard is on: -1 the first, then each of the
+// others.
+export component FilterMenu inherits PopupWindow {
+    in property <string> label;
+    in property <int> choices;
+    in-out property <int> active;
+    in-out property <bool> keyed;
+    callback choose(int);
+
+    width: Theme.big-menu-width;
+    close-policy: close-on-click-outside;
+    protected function chosen(choice: int) {
+        root.choose(choice);
+        root.close();
+    }
+    keys := FocusScope {
+        // Its choices are its only accessible children, in order: the one
+        // the keyboard is on has the reader's focus.
+        accessible-role: list;
+        accessible-label: root.label;
+        accessible-delegate-focus: root.active + 1;
+        init => {
+            self.focus();
+        }
+        key-pressed(event) => {
+            root.keyed = true;
+            if event.text == Key.DownArrow {
+                root.active = min(root.active + 1, root.choices - 1);
+                return accept;
+            }
+            if event.text == Key.UpArrow {
+                root.active = max(root.active - 1, -1);
+                return accept;
+            }
+            if event.text == Key.Home {
+                root.active = -1;
+                return accept;
+            }
+            if event.text == Key.End {
+                root.active = root.choices - 1;
+                return accept;
+            }
+            if !event.repeat && (event.text == Key.Space || event.text == Key.Return) {
+                root.chosen(root.active);
+                return accept;
+            }
+            reject
+        }
+        MenuSurface {
+            VerticalLayout {
+                padding: Theme.spacing-xs;
+                @children
+            }
+        }
     }
 }
 
@@ -255,12 +494,7 @@ component KeptLine inherits Rectangle {
         padding-bottom: Theme.spacing-s;
         spacing: Theme.spacing-m;
         Icon {
-            source: root.kept.why == ReceiptWhy.unchecked ? @image-url("../assets/icons/triangle-alert.svg")
-                : root.kept.why == ReceiptWhy.gone ? @image-url("../assets/icons/search.svg")
-                : root.kept.why == ReceiptWhy.changed ? @image-url("../assets/icons/rotate-ccw.svg")
-                : root.kept.why == ReceiptWhy.other-device ? @image-url("../assets/icons/hard-drive.svg")
-                : root.kept.why == ReceiptWhy.refused ? @image-url("../assets/icons/lock.svg")
-                : @image-url("../assets/icons/shield.svg");
+            source: ReceiptWords.icon(root.kept.why);
             colorize: root.kept.why == ReceiptWhy.unchecked ? Theme.warning : Theme.text-2;
             cross-axis-self-alignment: center;
         }
@@ -314,11 +548,17 @@ export component ResultState inherits Card {
     in property <image> icon;
     // The icon in the tone of success (nothing to do), else neutral.
     in property <bool> success;
+    // In the tone of a warning (something failed).
+    in property <bool> warning;
     in property <string> title;
     in property <string> text;
+    // None: nothing to do from there.
     in property <string> action;
     in property <image> action-icon;
     in property <bool> enabled: true;
+    in property <bool> busy;
+    // Follows a reading that held the focus: its button takes it.
+    in property <bool> takes-focus;
     callback acted;
     vertical-stretch: 1;
     VerticalLayout {
@@ -329,30 +569,37 @@ export component ResultState inherits Card {
             alignment: center;
             Icon {
                 source: root.icon;
-                colorize: root.success ? Theme.success : Theme.text-2;
+                colorize: root.success ? Theme.success : root.warning ? Theme.warning : Theme.text-2;
                 width: Theme.icon-large;
                 height: Theme.icon-large;
             }
         }
         Text {
             text: root.title;
+            accessible-live-region: polite;
             color: Theme.text;
             font-size: Theme.font-title;
             font-weight: Theme.weight-semibold;
             horizontal-alignment: center;
             wrap: word-wrap;
         }
-        Detail {
+        if root.text != "": Detail {
             text: root.text;
             horizontal-alignment: center;
             wrap: word-wrap;
         }
-        HorizontalLayout {
+        if root.action != "": HorizontalLayout {
             alignment: center;
             ActionButton {
                 text: root.action;
                 icon: root.action-icon;
                 enabled: root.enabled;
+                busy: root.busy;
+                init => {
+                    if root.takes-focus {
+                        self.focus();
+                    }
+                }
                 clicked => {
                     root.acted();
                 }
@@ -399,7 +646,7 @@ export component KeptCard inherits Card {
                 alignment: start;
                 for kept in root.kept: KeptLine {
                     kept: kept;
-                    why: ReceiptWords.why(kept);
+                    why: ReceiptWords.why(kept.why);
                     more: ReceiptWords.why-more(kept, root.okapi-refused);
                 }
             }

@@ -2831,6 +2831,191 @@ fn large_files(window: &ui::AppWindow, scene: LargeScene, language: Language) {
     }
 }
 
+/// `name` cut as the downloads screen cuts it: its last characters apart.
+fn cut_name(name: &str) -> ui::CutName {
+    let end = if name.chars().count() > 16 {
+        name.char_indices().rev().nth(11).map_or(0, |(at, _)| at)
+    } else {
+        name.len()
+    };
+    ui::CutName {
+        whole: name.into(),
+        start: name[..end].into(),
+        end: name[end..].into(),
+    }
+}
+
+/// A download last changed on `day` `month` `year`: a folder of `entries`,
+/// or a file of `kind`.
+fn download_row(
+    name: &str,
+    (kind, entries): (ui::FileKindShown, i32),
+    (day, month, year): (i32, i32, i32),
+    size: ui::Size,
+) -> ui::DownloadRow {
+    ui::DownloadRow {
+        name: cut_name(name),
+        folder: entries > 0,
+        entries,
+        entries_shown: entries.to_string().into(),
+        kind,
+        unfinished: std::path::Path::new(name).extension() == Some("part".as_ref()),
+        changed: ui::Moment {
+            day_of_month: day,
+            month,
+            year,
+            ..ui::Moment::default()
+        },
+        size,
+        checked: false,
+    }
+}
+
+/// The list of the downloads screen, the oldest first.
+fn download_rows(language: Language) -> Vec<ui::DownloadRow> {
+    use ui::FileKindShown::{Archive, DiskImage, Document, Image, Other, Video};
+    use ui::SizeUnit::{Gigabyte, Kilobyte, Megabyte};
+    vec![
+        download_row(
+            "ubuntu-24.04.2-desktop-amd64.iso",
+            (DiskImage, 0),
+            (3, 2, 2025),
+            size(6, 3, Gigabyte),
+        ),
+        download_row(
+            said(language, "photos-ecole", "school-photos"),
+            (Other, 332),
+            (12, 3, 2025),
+            size(389, 0, Megabyte),
+        ),
+        download_row(
+            said(language, "film-vacances.mp4.part", "holiday-film.mp4.part"),
+            (Video, 0),
+            (20, 5, 2025),
+            size(215, 0, Megabyte),
+        ),
+        download_row(
+            said(
+                language,
+                "Compte rendu de l'assemblée générale des copropriétaires du 14 juin, version corrigée et signée.pdf",
+                "Minutes of the general meeting of the co-owners of June 14, corrected and signed version.pdf",
+            ),
+            (Document, 0),
+            (16, 6, 2025),
+            size(1, 8, Megabyte),
+        ),
+        download_row(
+            "projet-main.zip",
+            (Archive, 0),
+            (2, 9, 2025),
+            size(48, 2, Megabyte),
+        ),
+        download_row(
+            "IMG_2034.jpg",
+            (Image, 0),
+            (8, 10, 2025),
+            size(840, 0, Kilobyte),
+        ),
+        download_row(
+            said(language, "polices", "fonts"),
+            (Other, 1),
+            (1, 11, 2025),
+            size(12, 4, Megabyte),
+        ),
+    ]
+}
+
+/// The downloads screen at `scene`.
+fn downloads(app: &ui::AppWindow, scene: &str, language: Language) {
+    use ui::SizeUnit::{Gigabyte, Megabyte};
+    let scene = scene.trim_end_matches("-small");
+    app.set_page(ui::Page::Downloads);
+    let page = app.global::<ui::Downloads>();
+    page.set_folder(said(language, "~/Téléchargements", "~/Downloads").into());
+    page.set_ages(5);
+    page.set_age(1);
+    let state = match scene {
+        "downloads-reading" => ui::DownloadsState::Reading,
+        "downloads-stopped" => ui::DownloadsState::Stopped,
+        "downloads-refused" => ui::DownloadsState::Refused,
+        "downloads-no-folder" => ui::DownloadsState::NoFolder,
+        "downloads-excluded" => ui::DownloadsState::Excluded,
+        "downloads-other-disk" => ui::DownloadsState::OtherDisk,
+        "downloads-unreadable" => ui::DownloadsState::Unreadable,
+        "downloads-receipt" | "downloads-receipt-none" => ui::DownloadsState::Receipt,
+        _ => ui::DownloadsState::Read,
+    };
+    page.set_state(state);
+    page.set_stoppable(true);
+    if scene == "downloads-refused" {
+        page.set_refused(ui::ToolRefusal::Unsaved);
+    }
+    if state == ui::DownloadsState::NoFolder {
+        page.set_folder("".into());
+    }
+    if state == ui::DownloadsState::Receipt {
+        downloads_receipt(&page, scene == "downloads-receipt-none", language);
+    }
+    if state != ui::DownloadsState::Read || scene == "downloads-empty" {
+        return;
+    }
+    page.set_found(9);
+    if scene == "downloads-nothing" {
+        return;
+    }
+    let mut rows = download_rows(language);
+    for checked in [1, 2, 4] {
+        rows[checked].checked = true;
+    }
+    let confirmed: Vec<ui::ChosenDownload> = [1, 2, 4]
+        .map(|at| ui::ChosenDownload {
+            name: rows[at].name.clone(),
+            folder: rows[at].folder,
+            kind: rows[at].kind,
+            size: rows[at].size.clone(),
+            hidden: at == 4,
+        })
+        .to_vec();
+    page.set_rows(ModelRc::new(VecModel::from(rows)));
+    page.set_rows_size(size(7, 0, Gigabyte));
+    page.set_current(if scene == "downloads-long" { 3 } else { 1 });
+    page.set_chosen(4);
+    page.set_chosen_hidden(1);
+    page.set_chosen_size(size(671, 0, Megabyte));
+    page.set_confirmed(ModelRc::new(VecModel::from(confirmed)));
+    page.set_confirmed_more(1);
+    page.set_confirming(scene == "downloads-confirm");
+    page.set_trashing(scene == "downloads-trashing");
+}
+
+/// The receipt of the downloads screen, or one of nothing moved.
+fn downloads_receipt(page: &ui::Downloads<'_>, none: bool, language: Language) {
+    let rows = download_rows(language);
+    let kept: Vec<ui::KeptDownload> = [
+        (1, ui::ReceiptWhy::Changed),
+        (3, ui::ReceiptWhy::Excluded),
+        (4, ui::ReceiptWhy::Refused),
+        (5, ui::ReceiptWhy::Gone),
+    ]
+    .map(|(at, why)| ui::KeptDownload {
+        name: rows[at].name.clone(),
+        folder: rows[at].folder,
+        kind: rows[at].kind,
+        why,
+    })
+    .to_vec();
+    page.set_kept(ModelRc::new(VecModel::from(kept)));
+    page.set_trashed(if none { 0 } else { 6 });
+    page.set_moved(if none { 0 } else { 6 });
+    page.set_moved_size(size(312, 0, ui::SizeUnit::Megabyte));
+    page.set_trashed_at(ui::Moment {
+        day: ui::DayKind::Today,
+        hour: 21,
+        minute: 14,
+        ..ui::Moment::default()
+    });
+}
+
 /// The screens reading what they show (the note beside their title), and
 /// the disk usage of an analysis stopped: the last screens `main` looks
 /// for, a name unknown said with them all.
@@ -2899,7 +3084,7 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
             app.global::<ui::OldVersions>().set_finding(true);
         }
         other => panic!(
-            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, sidebar-menu, sidebar-menu-small, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-many, disk-start-many-small, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, disk-health, disk-health-states, disk-health-reading, disk-health-unreadable, disk-health-absent, disk-health-none, home-alert, home-alert-two, home-alert-small, protection, protection-advice, protection-advice-small, protection-unknown, protection-reading, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick, duplicates-start-kept, duplicates-start-kept-refused, duplicates-kept, duplicates-quick-kept, duplicates-kept-absent (each also -small)"
+            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, sidebar-menu, sidebar-menu-small, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-many, disk-start-many-small, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, disk-health, disk-health-states, disk-health-reading, disk-health-unreadable, disk-health-absent, disk-health-none, home-alert, home-alert-two, home-alert-small, protection, protection-advice, protection-advice-small, protection-unknown, protection-reading, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick, duplicates-start-kept, duplicates-start-kept-refused, duplicates-kept, duplicates-quick-kept, duplicates-kept-absent, downloads-list, downloads-long, downloads-ages, downloads-nothing, downloads-empty, downloads-reading, downloads-stopped, downloads-refused, downloads-no-folder, downloads-excluded, downloads-other-disk, downloads-unreadable, downloads-confirm, downloads-trashing, downloads-receipt, downloads-receipt-none (each also -small)"
         ),
     }
 }
@@ -3020,6 +3205,7 @@ fn main() {
         other if let Some(scene) = DuplicateScene::named(other.trim_end_matches("-small")) => {
             duplicates(&app, scene, language);
         }
+        scene if scene.starts_with("downloads") => downloads(&app, scene, language),
         // Else a screen reading what it shows, an analysis stopped, or none.
         other => reading_scene(&app, other, language),
     }
@@ -3059,7 +3245,7 @@ fn once_shown(
     }
     if screen.starts_with("startup-keys") {
         // The line cut short, the fourth after the sidebar's stops.
-        let stops = if screen.ends_with("-small") { 9 } else { 18 };
+        let stops = if screen.ends_with("-small") { 9 } else { 19 };
         for _ in 0..stops + 4 {
             window.dispatch_event(slint::platform::WindowEvent::KeyPressed {
                 text: slint::platform::Key::Tab.into(),
@@ -3070,6 +3256,9 @@ fn once_shown(
         app.global::<ui::Startup>()
             .set_confirming_title("Update Notifier".into());
         app.global::<ui::Startup>().set_confirming(true);
+    }
+    if screen.starts_with("downloads-ages") {
+        pressed(app, said(language, "Dernier changement", "Last changed"));
     }
     if screen.starts_with("startup") {
         slint::platform::update_timers_and_animations();

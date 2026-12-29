@@ -719,6 +719,15 @@ fn where_files_share_their_data_no_space_is_unexplained_and_the_progress_is_unkn
 }
 
 #[test]
+fn an_analysis_that_opens_shows_no_progress_of_the_one_before() {
+    let window = analyzed_volume(&home(), "ext4", &[]);
+    disk(&window).invoke_analyze_volume(0);
+    assert_eq!(step(&window), ui::DiskStep::Opening);
+    assert!(!disk(&window).get_determinate());
+    assert!(!disk(&window).get_volume_bar());
+}
+
+#[test]
 fn stopping_an_analysis_that_opens_waits_for_nothing() {
     let home = home();
     let manager = Rc::default();

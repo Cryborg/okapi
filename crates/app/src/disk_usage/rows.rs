@@ -8,7 +8,7 @@ use std::ffi::OsString;
 use std::path::Path;
 
 use okapi_platform::{Device, Mount, MountClass, MountList};
-use okapi_tools::disk_usage::{Entry, FileEntry, FileKind, NodeId, NodeState};
+use okapi_tools::disk_usage::{Entry, FileEntry, FileKind, NodeId, NodeState, shares_data};
 
 /// How many readings of the screen (every half second) between two sorts
 /// while sizes change: two seconds.
@@ -389,13 +389,13 @@ pub(crate) const fn unexplained(taken: u64, seen: u64) -> u64 {
 
 /// Whether what the analysis of `root` could not see can be told: `root` is
 /// the mount point of a filesystem on a block device, mounted nowhere else
-/// (no btrfs subvolume mounted apart, no bind mount); a ZFS dataset never
-/// is (its space is its pool's).
+/// (no bind mount) and whose files never share their data.
 pub(crate) fn unexplained_told(root: &Path, mounts: &MountList) -> bool {
     let Some(mount) = mounts.mounts.iter().find(|mount| mount.mount_point == root) else {
         return false;
     };
     mount.class == MountClass::Block
+        && !shares_data(&mount.filesystem)
         && mounts
             .mounts
             .iter()

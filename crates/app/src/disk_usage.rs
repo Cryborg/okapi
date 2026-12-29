@@ -615,10 +615,9 @@ impl DiskUsageScreen {
         };
         let mounts = (self.0.borrow().seams.mounts)();
         let adds_up = !shares_data(&volume.filesystem);
-        let told = adds_up
-            && mounts
-                .as_ref()
-                .is_some_and(|mounts| rows::unexplained_told(&volume.mount_point, mounts));
+        let told = mounts
+            .as_ref()
+            .is_some_and(|mounts| rows::unexplained_told(&volume.mount_point, mounts));
         let shown = crate::dashboard::volume(volume);
         self.0.borrow_mut().mounts = mounts;
         self.start(&Target {
@@ -687,6 +686,8 @@ impl DiskUsageScreen {
             disk.set_refresh_refused(ui::DiskRefreshRefusal::None);
             disk.set_chosen(-1);
             disk.set_current(0);
+            disk.set_determinate(false);
+            disk.set_volume_bar(false);
             disk.set_phase(ui::DiskPhase::Running);
             disk.set_step(ui::DiskStep::Opening);
         });
@@ -1473,9 +1474,6 @@ impl DiskUsageScreen {
                 disk.set_unexplained(size(unexplained));
                 disk.set_free(size(volume.available));
                 disk.set_total(size(volume.total));
-            } else {
-                disk.set_determinate(false);
-                disk.set_volume_bar(false);
             }
         });
     }

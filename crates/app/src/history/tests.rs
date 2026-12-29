@@ -525,6 +525,48 @@ fn each_update_shows_how_it_ended_and_each_package_asked() {
 }
 
 #[test]
+fn another_installation_chosen_is_shown_from_its_top() {
+    // Catches the scroll of a long list kept for the next one, whose removed
+    // packages would be out of view.
+    i_slint_backend_testing::init_no_event_loop();
+    let directory = tempfile::tempdir().unwrap();
+    for hours in [2, 1] {
+        let packages = (0..80)
+            .map(|rank| package(&format!("package-{rank}"), "1", true, None))
+            .collect();
+        History::open(directory.path())
+            .unwrap()
+            .record_update(&UpdateEntry {
+                removed_packages: vec!["libold1".to_owned()],
+                ..update(hours, PackageSource::Deb, packages, None)
+            })
+            .unwrap();
+    }
+    let (window, _screen) = shown_history(seams(directory.path()));
+    slint::platform::update_timers_and_animations();
+    let asked = || {
+        ElementHandle::find_by_accessible_label(&window, "Demandées :")
+            .next()
+            .unwrap()
+            .absolute_position()
+    };
+    let top = asked();
+    window
+        .window()
+        .dispatch_event(slint::platform::WindowEvent::PointerScrolled {
+            position: slint::LogicalPosition::new(top.x + 20.0, top.y + 100.0),
+            delta_x: 0.0,
+            delta_y: -10.0,
+        });
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_secs(1));
+    slint::platform::update_timers_and_animations();
+    assert!(asked().y < top.y, "scrolled");
+    window.global::<ui::History>().invoke_choose(1);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(asked(), top);
+}
+
+#[test]
 fn the_sidebar_leads_to_the_history() {
     let crate::Screens { window, .. } = crate::wide_window(
         crate::cleaner::Seams {

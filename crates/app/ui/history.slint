@@ -499,7 +499,12 @@ component UninstallDetail inherits VerticalLayout {
 // what became of it.
 component UpdateDetail inherits VerticalLayout {
     in property <HistoryRow> operation;
+    property <int> chosen: History.chosen;
     spacing: Theme.spacing-s;
+    // Another installation is read from its top.
+    changed chosen => {
+        updated-view.content-y = 0;
+    }
     VerticalLayout {
         padding-left: Theme.spacing-xl;
         padding-right: Theme.spacing-xl;

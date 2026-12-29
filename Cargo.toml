@@ -26,7 +26,7 @@ signal-hook = { version = "0.4.6", default-features = false }
 jiff = "0.2.43"
 # The desktop portal, asked from the interface's loop: no blocking API; each
 # connection runs its own executor thread, on async-io.
-zbus = { version = "5.19.0", default-features = false, features = ["async-io"] }
+zbus = { version = "5.19.1", default-features = false, features = ["async-io"] }
 futures-lite = "2.6.1"
 # The deadline of a PackageKit transaction, raced against its signals: the
 # reactor zbus runs on already.

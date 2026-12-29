@@ -252,6 +252,16 @@ fn system_rows(folded: bool, language: Language) -> Vec<ui::ResultRow> {
         );
         line
     }));
+    // The trash of a key, after that of the home folder.
+    let trash = okapi_rules::label(language, "Trash");
+    rows.insert(
+        3,
+        ui::ResultRow {
+            label: format!("{trash} (KINGSTON)").into(),
+            hidden: folded,
+            ..row(System, "Trash", ToChoose, false, language)
+        },
+    );
     rows
 }
 

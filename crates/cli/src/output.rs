@@ -25,6 +25,9 @@ pub struct GroupSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub browser: Option<BrowserKind>,
     pub label: String,
+    /// Where the volume whose trash it is is mounted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volume: Option<String>,
     pub rules: Vec<String>,
     pub entries: Vec<EntrySummary>,
     pub bytes: u64,
@@ -61,6 +64,9 @@ fn summary(group: &ScanGroup, categories: &BTreeSet<Category>) -> GroupSummary {
     GroupSummary {
         browser: group.browser(),
         label: group.label().to_string(),
+        volume: group
+            .volume()
+            .map(|mount_point| mount_point.to_string_lossy().into_owned()),
         rules: group.origins().iter().map(qualified_rule_name).collect(),
         entries: group
             .items()
@@ -191,6 +197,7 @@ impl Shown<'_> {
                 output.line(&say(&Message::Group {
                     browser: group.browser,
                     label: &group.label,
+                    volume: group.volume.as_deref().map(Path::new),
                     custom_folder: group.custom_folder,
                     entries: group.entries.len(),
                     bytes: group.bytes,

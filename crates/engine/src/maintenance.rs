@@ -97,9 +97,10 @@ pub(crate) fn found(entries: &[RuleEntry<'_>], planning: &Planning<'_>) -> Vec<M
                     Effect::Delete(_) => return None,
                 },
                 // A folder of the user's is emptied, never maintained.
-                RuleEntry::File(_) | RuleEntry::Browser { .. } | RuleEntry::Custom(_) => {
-                    return None;
-                }
+                RuleEntry::File(_)
+                | RuleEntry::Browser { .. }
+                | RuleEntry::Custom(_)
+                | RuleEntry::VolumeTrash(_) => return None,
             };
             if !options.chooses(std::slice::from_ref(&origin)) {
                 return None;

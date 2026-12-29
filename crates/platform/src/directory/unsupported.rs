@@ -40,6 +40,15 @@ impl Directory {
     /// # Errors
     ///
     /// None.
+    pub fn ensure_modifiable(&self) -> io::Result<()> {
+        match *self {}
+    }
+
+    /// Never called: no directory exists.
+    ///
+    /// # Errors
+    ///
+    /// None.
     pub fn names(&self) -> io::Result<Vec<OsString>> {
         match *self {}
     }

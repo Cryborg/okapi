@@ -37,6 +37,8 @@ mod custom;
 // Its cleaning tests share the cleaning's helpers.
 #[cfg(target_os = "linux")]
 mod trash;
+#[cfg(target_os = "linux")]
+mod volumes;
 
 const HOUR: Duration = Duration::from_hours(1);
 

@@ -33,7 +33,7 @@ pub use desktop::{
     desktop_entry_of, desktop_lines, read_desktop_file,
 };
 pub use memory::{MemoryStatus, memory};
-pub use mounts::{Device, Mount, MountClass, MountList, mounts};
+pub use mounts::{Device, Mount, MountClass, MountList, media_folder, mounts};
 pub use processes::{ProcessList, ProcessMemory, lineage_cgroups, processes};
 pub use space::{Space, space};
 pub use system::{

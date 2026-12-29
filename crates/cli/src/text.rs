@@ -72,6 +72,8 @@ pub enum Message<'a> {
         /// A text of the rules; the path of a folder the user chose when
         /// `custom_folder`, never translated.
         label: &'a str,
+        /// Where the volume whose trash it is is mounted.
+        volume: Option<&'a Path>,
         custom_folder: bool,
         entries: usize,
         bytes: u64,
@@ -179,6 +181,7 @@ pub fn text(language: Language, message: &Message<'_>) -> String {
         Message::Group {
             browser,
             label,
+            volume,
             custom_folder,
             entries,
             bytes,
@@ -187,6 +190,8 @@ pub fn text(language: Language, message: &Message<'_>) -> String {
         } => {
             let label = if *custom_folder {
                 shown(label)
+            } else if let Some(mount_point) = volume {
+                on_volume(okapi_rules::label(language, label), mount_point)
             } else {
                 okapi_rules::group_label(language, *browser, label)
             };
@@ -751,6 +756,12 @@ fn variable_missing(language: Language, variable: Variable) -> String {
     }
 }
 
+/// The trash `label` of the volume mounted at `mount_point`, named after it.
+fn on_volume(label: &str, mount_point: &Path) -> String {
+    let volume = okapi_engine::volume_name(mount_point);
+    format!("{label} ({})", shown(volume.as_ref()))
+}
+
 /// A rule as the text names it: the label of a system target in the
 /// language, the identifier of an application rule.
 fn shown_rule(language: Language, origin: &Origin) -> String {
@@ -763,6 +774,13 @@ fn shown_rule(language: Language, origin: &Origin) -> String {
         // group's, not the rule's.
         Origin::Browser { browser, directory } => format!("{}/{directory}", browser.name()),
         Origin::Custom { folder } => shown(folder.path()),
+        Origin::VolumeTrash {
+            subcategory,
+            mount_point,
+        } => on_volume(
+            okapi_rules::label(language, subcategory.as_str()),
+            mount_point,
+        ),
     }
 }
 
@@ -1223,6 +1241,44 @@ mod tests {
     }
 
     #[test]
+    fn the_trash_of_a_volume_is_named_after_it_in_its_line_and_its_remarks() {
+        let trash = |mount_point: &str| Origin::VolumeTrash {
+            subcategory: okapi_rules::Label::try_from("Trash".to_owned()).unwrap(),
+            mount_point: PathBuf::from(mount_point),
+        };
+        let line = |language, mount_point: &str| {
+            text(
+                language,
+                &Message::Group {
+                    browser: None,
+                    label: "Trash",
+                    volume: Some(Path::new(mount_point)),
+                    custom_folder: false,
+                    entries: 2,
+                    bytes: 10,
+                    decision: Decision::NotPreselected,
+                    clean: false,
+                },
+            )
+        };
+        for (language, mount_point, name) in [
+            (
+                Language::French,
+                "/run/media/ana/KINGSTON",
+                "Corbeille (KINGSTON)",
+            ),
+            (Language::English, "/mnt/data", "Trash (/mnt/data)"),
+            // A volume's own name never writes to the terminal.
+            (Language::English, "/media/\u{1b}[2K", "Trash (\\u{1b}[2K)"),
+        ] {
+            assert_eq!(shown_rule(language, &trash(mount_point)), name);
+            let line = line(language, mount_point);
+            assert!(line.starts_with(name), "{line}");
+        }
+        assert_eq!(rule_name(&trash("/mnt/data")), "Trash:/mnt/data");
+    }
+
+    #[test]
     fn the_help_says_an_interruption_s_code() {
         for language in [Language::French, Language::English] {
             let help = text(
@@ -1338,6 +1394,7 @@ mod tests {
                     okapi_rules::ChromiumBrowserKind::Chrome,
                 )),
                 label: "pip Cache",
+                volume: None,
                 custom_folder: false,
                 entries: 1,
                 bytes: 10,
@@ -1347,6 +1404,7 @@ mod tests {
             Message::Group {
                 browser: None,
                 label: "/data/build",
+                volume: None,
                 custom_folder: true,
                 entries: 1,
                 bytes: 10,
@@ -1440,6 +1498,7 @@ mod tests {
                 &Message::Group {
                     browser: None,
                     label: "/data/build",
+                    volume: None,
                     custom_folder: true,
                     entries: 2,
                     bytes: 10,

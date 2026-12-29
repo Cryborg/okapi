@@ -7,10 +7,10 @@
 //! ancestors, never the trash of the home folder, a folder in it nor one
 //! holding it on its real path (a bind mount of the trash, or of a folder in
 //! it, seen elsewhere is not told), never the trash of a volume nor a folder
-//! in it, never a folder a browser keeps its data in nor one below it. All
-//! are compared by identity, so an alias or a bind mount of the folder itself
-//! changes nothing, but the trash of a volume, told by the names on the real
-//! path; and it lies on a filesystem whose dates and identities can be
+//! in it, never a folder a browser keeps its data in nor one below it. The
+//! trash of a volume is told by the names on the real path, all the others by
+//! identity, so an alias or a bind mount of the folder itself changes
+//! nothing; and it lies on a filesystem whose dates and identities can be
 //! trusted (not FAT, FUSE, a network share, a virtual machine's host or a
 //! stacked one), since its files' age is all that keeps the recent ones
 //! (invariant 2). What it holds is offered as any rule's root offers it,

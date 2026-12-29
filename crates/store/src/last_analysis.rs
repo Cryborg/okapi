@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use okapi_engine::{ScanOptions, ScanReport};
+use okapi_engine::{ScanGroup, ScanOptions, ScanReport};
 use serde::{Deserialize, Serialize};
 
 use crate::{History, StoreError, file, seconds};
@@ -20,9 +20,10 @@ pub struct LastAnalysis {
     /// When it started, in seconds since the clock's origin (negative
     /// before): what it found may have changed from then on.
     pub time: i64,
-    /// The bytes it offered.
+    /// The bytes it offered, the trashes of the mounted volumes left out
+    /// ([`ScanReport::groups_off_volumes`]).
     pub reclaimable_bytes: u64,
-    /// The entries it offered: a file, or a whole directory.
+    /// The entries it offered, the same ones: a file, or a whole directory.
     pub entries: u64,
 }
 
@@ -44,10 +45,12 @@ impl LastAnalysis {
     pub fn of(report: &ScanReport, options: &ScanOptions) -> Self {
         Self {
             time: seconds(options.now()),
-            reclaimable_bytes: report.total_size(),
+            reclaimable_bytes: report
+                .groups_off_volumes()
+                .map(ScanGroup::total_size)
+                .fold(0, u64::saturating_add),
             entries: report
-                .groups()
-                .iter()
+                .groups_off_volumes()
                 .map(|group| u64::try_from(group.items().len()).unwrap_or(u64::MAX))
                 .fold(0, u64::saturating_add),
         }

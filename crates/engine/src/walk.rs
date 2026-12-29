@@ -126,7 +126,8 @@ pub(crate) struct WalkContext<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HoldBack {
     Excluded,
-    /// A name the rules protect, or one a running session relies on.
+    /// A name the rules protect, one a running session relies on, or a folder
+    /// named as the trash of a volume.
     ProtectedName,
     Link,
     /// A socket, a pipe or a device.

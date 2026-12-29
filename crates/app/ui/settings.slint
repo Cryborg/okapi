@@ -233,6 +233,8 @@ component SettingRow inherits HorizontalLayout {
         }
     }
     VerticalLayout {
+        // The room to spare goes to the texts, never inside the control.
+        horizontal-stretch: 0;
         alignment: center;
         @children
     }

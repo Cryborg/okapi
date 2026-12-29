@@ -701,6 +701,40 @@ fn the_confirmation_waits_on_cancel_and_escape_closes_it() {
 }
 
 #[test]
+fn a_page_built_again_under_the_confirmation_leaves_it_the_focus() {
+    use slint::platform::Key;
+
+    let sandbox = Sandbox::new();
+    sandbox.write("Téléchargements/c.iso", 21, 1);
+    sandbox.write("Documents/c.iso", 21, 5);
+    let window = on_duplicates(seams(&sandbox, &Rc::default(), &no_exclusion(), None));
+    searched(&window);
+    duplicates(&window).invoke_trash();
+    slint::platform::update_timers_and_animations();
+    // A screen reader's actions on the sidebar, behind the confirmation.
+    button(&window, "Accueil").invoke_accessible_default_action();
+    assert!(!shows(&window, "Mettre à la corbeille"), "the page is gone");
+    button(&window, "Doublons").invoke_accessible_default_action();
+    assert!(shows(&window, "Mettre à la corbeille"), "built again");
+    assert!(duplicates(&window).get_confirming());
+    press(&window, Key::DownArrow);
+    assert_eq!(
+        duplicates(&window).get_current(),
+        0,
+        "the tree has no focus"
+    );
+    press(&window, Key::Return);
+    slint::platform::update_timers_and_animations();
+    assert!(!duplicates(&window).get_confirming(), "« Annuler » has it");
+    press(&window, Key::DownArrow);
+    assert_eq!(
+        duplicates(&window).get_current(),
+        1,
+        "given back to the tree"
+    );
+}
+
+#[test]
 fn a_receipt_where_nothing_went_says_so() {
     let sandbox = Sandbox::new();
     let downloaded = sandbox.write("Téléchargements/z.mkv", 22, 1);

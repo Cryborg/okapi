@@ -5,9 +5,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use okapi_engine::{Category, MaintenanceFound, Origin, OriginKey, ScanGroup};
-use okapi_rules::{BrowserKind, CleanupAction, Effect, Label, Language, RuleSet, TargetDeletion};
+use okapi_rules::{
+    AgeDays, BrowserKind, CleanupAction, Effect, Label, Language, RuleSet, TargetDeletion,
+};
 use okapi_tools::docker::Access;
 
 use crate::shown::from_home;
@@ -26,6 +29,26 @@ fn described(language: Language, descriptions: &[Label]) -> String {
         .map(|description| okapi_rules::description(language, description.as_str()))
         .collect::<Vec<_>>()
         .join(PARAGRAPH)
+}
+
+/// `description`, its `{days}` filled with the age the scan of `scanned_at`
+/// applied to what `group` offers (its rule's, or the user's when greater),
+/// in whole days: the youngest of its entries', so that nothing offered is
+/// younger than said.
+fn aged(description: String, group: &ScanGroup, scanned_at: SystemTime) -> String {
+    let youngest = group
+        .items()
+        .iter()
+        .filter_map(|item| scanned_at.duration_since(item.cutoff()).ok())
+        .min();
+    let filled = match youngest {
+        Some(age) => okapi_rules::filled(&description, &[("days", AgeDays::whole_days(age))]),
+        None => description,
+    };
+    if filled.contains('{') {
+        tracing::warn!(origins = ?group.origins(), description = %filled, "a placeholder of a group's description left unfilled");
+    }
+    filled
 }
 
 /// The values of the placeholders of the description of a rule that runs
@@ -199,13 +222,14 @@ impl GroupFacts {
     /// What the results need of `group`, its label in `language` (a folder
     /// the user chose by its path, `~` standing for `home`, never
     /// translated); `targets` names each rule the privileged helper may be
-    /// asked for.
+    /// asked for; `scanned_at` is the instant the scan measured ages from.
     #[must_use]
     pub fn of(
         group: &ScanGroup,
         language: Language,
         targets: &BTreeMap<Origin, String>,
         home: Option<&Path>,
+        scanned_at: SystemTime,
     ) -> Self {
         let english = group.label().as_str();
         let needs_admin = group.needs_admin();
@@ -223,7 +247,11 @@ impl GroupFacts {
         Self {
             label,
             label_alone,
-            description: described(language, group.descriptions()),
+            description: aged(
+                described(language, group.descriptions()),
+                group,
+                scanned_at,
+            ),
             browser: group.browser(),
             categories: Category::of_group(group.origins()),
             preselection: Preselection::of(
@@ -1135,7 +1163,14 @@ impl Results {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::time::Duration;
+
+    use okapi_engine::{Exclusions, ScanOptions};
+    use okapi_rules::Os;
+
     use super::*;
+    use crate::cleaner::tests::{Sandbox, settle_files};
 
     fn group(categories: &[Category], preselected: bool, needs_admin: bool) -> GroupFacts {
         GroupFacts {
@@ -2151,5 +2186,58 @@ mod tests {
         assert_eq!(results.explained, BTreeSet::from([8]));
         results.fold_row(6);
         assert_eq!(results.folded_browsers, BTreeSet::from([EDGE]));
+    }
+
+    const DAY: Duration = Duration::from_hours(24);
+
+    /// The description of the trash's line in French, its one entry long
+    /// there, scanned with the user's minimum age `min_age`.
+    fn trash_description(min_age: Duration) -> String {
+        let sandbox = Sandbox::new();
+        sandbox.file("home/.local/share/Trash/files/old");
+        let information = sandbox.file("home/.local/share/Trash/info/old.trashinfo");
+        fs::write(
+            information,
+            "[Trash Info]\nPath=/home/a/old\nDeletionDate=2020-01-01T00:00:00\n",
+        )
+        .unwrap();
+        settle_files();
+        // Far enough ahead for the inode date of what was just written.
+        let now = SystemTime::now() + 100 * DAY;
+        let options = ScanOptions::new(now, min_age, Exclusions::new(Sandbox::excluded()).unwrap())
+            .with_categories(BTreeSet::from([Category::System]));
+        let rules = RuleSet::embedded(Os::Linux).unwrap();
+        let report = okapi_engine::scan(&rules, &sandbox.variables(), &options);
+        let trash = report
+            .groups()
+            .iter()
+            .find(|group| group.is_trash())
+            .unwrap();
+        GroupFacts::of(
+            trash,
+            Language::French,
+            &BTreeMap::new(),
+            None,
+            options.now(),
+        )
+        .description
+    }
+
+    #[test]
+    fn the_trash_s_description_says_its_rule_s_age() {
+        let description = trash_description(Duration::from_hours(1));
+        assert!(
+            description.contains("depuis plus de 30 jours"),
+            "{description}"
+        );
+    }
+
+    #[test]
+    fn the_trash_s_description_says_the_user_s_greater_age() {
+        let description = trash_description(45 * DAY + Duration::from_hours(12));
+        assert!(
+            description.contains("depuis plus de 45 jours"),
+            "in whole days: {description}"
+        );
     }
 }

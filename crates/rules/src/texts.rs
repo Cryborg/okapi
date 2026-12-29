@@ -238,8 +238,8 @@ pub fn description(language: Language, english: &str) -> &str {
 }
 
 /// `text` with each placeholder `{name}` of `values` replaced by its value:
-/// a rule's text that shows a number its operation's code holds (the
-/// privileged helper's limits), never written twice. A placeholder without
+/// a rule's text that shows a number held elsewhere (the privileged helper's
+/// limits, the age a scan applied), never written twice. A placeholder without
 /// a value stays as written, for the caller's test to see.
 #[must_use]
 pub fn filled(text: &str, values: &[(&str, u64)]) -> String {
@@ -268,7 +268,7 @@ mod tests {
     use std::collections::BTreeSet;
 
     use super::*;
-    use crate::{CleanupAction, Effect, Label, Os, RuleSet};
+    use crate::{AgeDays, CleanupAction, Effect, Label, Os, RuleSet};
 
     /// A rule as a cleaning shows it: its label, whether its line is shown
     /// with its description, and its description.
@@ -456,6 +456,53 @@ mod tests {
                 .unwrap();
             assert_eq!(placeholders(&description), ["days", "gigabytes"], "{label}");
         }
+    }
+
+    #[test]
+    fn a_description_of_an_age_belongs_to_a_rule_that_sets_one() {
+        let rules = RuleSet::embedded(Os::Linux).unwrap();
+        let aged_label = |label: &Label, min_age: Option<AgeDays>, description: Option<&Label>| {
+            placeholders(description?.as_str())
+                .contains(&"days")
+                .then(|| {
+                    assert!(min_age.is_some(), "{label}");
+                    label.to_string()
+                })
+        };
+        let system = rules.system().clean_targets().iter().filter_map(|target| {
+            let Effect::Delete(deletion) = target.effect() else {
+                return None;
+            };
+            aged_label(
+                target.subcategory(),
+                deletion.min_age(),
+                target.description(),
+            )
+        });
+        let apps = rules
+            .apps()
+            .iter()
+            .chain(rules.gaming())
+            .chain(rules.gpu_cache())
+            .filter_map(|rule| {
+                let Effect::Delete(deletion) = rule.effect() else {
+                    return None;
+                };
+                aged_label(rule.name(), deletion.min_age(), rule.description())
+            });
+        let aged: BTreeSet<String> = system.chain(apps).collect();
+        assert_eq!(
+            aged,
+            BTreeSet::from(
+                [
+                    "Claude Logs",
+                    "Electron Runtime Cache",
+                    "Hugging Face Xet Cache",
+                    "Trash"
+                ]
+                .map(String::from)
+            )
+        );
     }
 
     #[test]

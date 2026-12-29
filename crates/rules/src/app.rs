@@ -28,9 +28,17 @@ impl AgeDays {
     pub fn duration(self) -> Duration {
         Duration::from_hours(u64::from(self.0) * HOURS_PER_DAY)
     }
+
+    /// The whole days in `age`, rounded down: what is older than `age` is
+    /// older than that many days.
+    #[must_use]
+    pub const fn whole_days(age: Duration) -> u64 {
+        age.as_secs() / (HOURS_PER_DAY * SECONDS_PER_HOUR)
+    }
 }
 
 const HOURS_PER_DAY: u64 = 24;
+const SECONDS_PER_HOUR: u64 = 60 * 60;
 
 impl TryFrom<u32> for AgeDays {
     type Error = ValidationError;

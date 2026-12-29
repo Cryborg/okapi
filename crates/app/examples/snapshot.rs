@@ -10,7 +10,7 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::rc::Rc;
 
-use okapi_rules::Language;
+use okapi_rules::{Effect, Language};
 use slint::platform::software_renderer::{
     MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType,
 };
@@ -96,10 +96,22 @@ fn description_of(label: &str, language: Language) -> slint::SharedString {
         .find_map(|(name, description)| (name.as_str() == label).then_some(description))
         .flatten()
         .unwrap();
-    // A maintenance's description shows its limits; another has no
-    // placeholder to fill.
+    // A maintenance's description shows its limits, a deletion's the age of
+    // its rule, the only one the made-up content has.
+    let rule_age = system
+        .clean_targets()
+        .iter()
+        .find(|target| target.subcategory().as_str() == label)
+        .and_then(|target| match target.effect() {
+            Effect::Delete(deletion) => deletion.min_age(),
+            Effect::Maintenance { .. } => None,
+        });
+    let age_values;
     let values = if label == "Docker Build Cache" {
         okapi_tools::docker::DESCRIPTION_VALUES
+    } else if let Some(age) = rule_age {
+        age_values = [("days", u64::from(age.days()))];
+        &age_values
     } else {
         okapi_helper::JOURNAL_DESCRIPTION_VALUES
     };

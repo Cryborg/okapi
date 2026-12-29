@@ -576,8 +576,8 @@ msgid "Temporary files that persist across reboots; safe to clean periodically"
 msgstr "Fichiers temporaires gardés d'un redémarrage à l'autre : on peut les vider de temps en temps sans risque."
 
 msgctxt "description"
-msgid "What has been in the trash for more than 30 days, by the date it was put there, each file or folder whole. Deleted for good: it can no longer be restored"
-msgstr "Ce qui est dans la corbeille depuis plus de 30 jours, d'après la date où il y a été mis, chaque fichier ou dossier en entier. Supprimé définitivement : il ne pourra plus être restauré."
+msgid "What has been in the trash for more than {days} days, by the date it was put there, each file or folder whole. Deleted for good: it can no longer be restored"
+msgstr "Ce qui est dans la corbeille depuis plus de {days} jours, d'après la date où il y a été mis, chaque fichier ou dossier en entier. Supprimé définitivement : il ne pourra plus être restauré."
 
 msgctxt "description"
 msgid "Thumbnails file managers make for previews (freedesktop spec): made again when a folder is opened again. The images themselves are not touched"
@@ -868,8 +868,8 @@ msgid "Claude Desktop and Claude Code caches, the downloaded copies of plugins i
 msgstr "Caches de Claude Desktop et de Claude Code, copies téléchargées des extensions comprises ; conversations, projets, points de reprise, configuration, sauvegardes et instantanés du shell sont gardés."
 
 msgctxt "description"
-msgid "Claude Desktop and Claude Code diagnostic logs older than one week; conversations, projects, file history, and session data are never scanned"
-msgstr "Journaux de diagnostic de Claude Desktop et de Claude Code de plus d'une semaine ; conversations, projets, historique des fichiers et données de session ne sont jamais parcourus."
+msgid "Claude Desktop and Claude Code diagnostic logs older than {days} days; conversations, projects, file history, and session data are never scanned"
+msgstr "Journaux de diagnostic de Claude Desktop et de Claude Code de plus de {days} jours ; conversations, projets, historique des fichiers et données de session ne sont jamais parcourus."
 
 msgctxt "description"
 msgid "Codex app and connector metadata caches; preserves sessions, archives, memories, attachments, generated images, credentials, configuration, plugins, and installed runtimes"
@@ -988,16 +988,16 @@ msgid "Poetry package metadata and downloaded distribution cache; the virtualenv
 msgstr "Métadonnées des paquets et archives téléchargées par Poetry ; le dossier virtualenvs à côté est laissé."
 
 msgctxt "description"
-msgid "Downloaded Electron runtime archives older than one week; re-downloaded on demand. Preserves installed apps and recent downloads."
-msgstr "Archives de l'environnement Electron téléchargées il y a plus d'une semaine : retéléchargées au besoin. Les applications installées et les téléchargements récents sont gardés."
+msgid "Downloaded Electron runtime archives older than {days} days; re-downloaded on demand. Preserves installed apps and recent downloads."
+msgstr "Archives de l'environnement Electron téléchargées il y a plus de {days} jours : retéléchargées au besoin. Les applications installées et les téléchargements récents sont gardés."
 
 msgctxt "description"
 msgid "Google Antigravity IDE cached data and compiled extension cache; preserves projects, history, sessions, and settings"
 msgstr "Données en cache et cache des extensions compilées de l'IDE Google Antigravity ; projets, historique, sessions et réglages sont gardés."
 
 msgctxt "description"
-msgid "Optional reset of Xet transfer caches older than seven days; preserves Hub models, datasets, and credentials. Future transfers may be slower."
-msgstr "Réinitialisation facultative des caches de transfert Xet de plus de sept jours ; modèles, jeux de données et identifiants du Hub sont gardés. Les prochains transferts peuvent être plus lents."
+msgid "Optional reset of Xet transfer caches older than {days} days; preserves Hub models, datasets, and credentials. Future transfers may be slower."
+msgstr "Réinitialisation facultative des caches de transfert Xet de plus de {days} jours ; modèles, jeux de données et identifiants du Hub sont gardés. Les prochains transferts peuvent être plus lents."
 
 msgctxt "description"
 msgid "LM Studio server diagnostic logs; preserves downloaded models, conversations, configuration, and application state"

@@ -556,6 +556,8 @@ fn ending_of(report: &ScanReport) -> Option<Outcome> {
 /// What the analysis thread hands back.
 struct Analyzed {
     report: ScanReport,
+    /// The instant the scan measured ages from.
+    scanned_at: SystemTime,
     /// The summary made for the Home page (kept when it could be), when
     /// the analysis is one to sum up.
     summary: Option<LastAnalysis>,
@@ -599,7 +601,11 @@ impl Planned {
             .target
             .as_ref()
             .and_then(|target| keep_summary(&report, &options, target));
-        Ok(Analyzed { report, summary })
+        Ok(Analyzed {
+            report,
+            scanned_at: options.now(),
+            summary,
+        })
     }
 }
 
@@ -1463,7 +1469,11 @@ impl CleanerScreen {
         }
         match received {
             Ok(Err(found)) => self.analysis_refused(found),
-            Ok(Ok(Analyzed { report, summary })) => {
+            Ok(Ok(Analyzed {
+                report,
+                scanned_at,
+                summary,
+            })) => {
                 tracing::info!(
                     groups = report.groups().len(),
                     bytes = report.total_size(),
@@ -1481,7 +1491,7 @@ impl CleanerScreen {
                     report.total_size(),
                 );
                 if matches!(outcome, Some(Outcome::Found { .. })) {
-                    self.hold(report, lines);
+                    self.hold(report, scanned_at, lines);
                 }
                 self.end(outcome);
                 if let Some(summary) = summary {
@@ -1716,7 +1726,7 @@ impl CleanerScreen {
     /// maintenances root runs, Docker's and the user's by hand); its results
     /// checked as the engine says, less the groups the user unchecked before
     /// (choices kept only ever uncheck).
-    fn hold(&self, report: ScanReport, lines: Vec<GroupFacts>) {
+    fn hold(&self, report: ScanReport, scanned_at: SystemTime, lines: Vec<GroupFacts>) {
         let mut state = self.0.borrow_mut();
         let chosen = state
             .task
@@ -1738,6 +1748,7 @@ impl CleanerScreen {
                     language,
                     &state.helper_targets,
                     state.seams.disk.home.as_deref(),
+                    scanned_at,
                 )
             })
             .chain(lines)

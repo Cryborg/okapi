@@ -87,7 +87,8 @@ def run(bench: Bench) -> None:
     bench.user(" && ".join(
         [f"fallocate -l {megabytes * files.MEBIBYTE} -- {path} && touch -d '{age}' -- {path}"
          for path, (megabytes, age) in LARGE.items()]
-        + [f"fallocate -l {SMALL_MEBIBYTES * files.MEBIBYTE} -- {SMALL}", f"ln -- {LINKED} {OTHER_NAME}", f"truncate --size={HOLE_SIZE} -- {HOLE}"]))
+        + [f"fallocate -l {SMALL_MEBIBYTES * files.MEBIBYTE} -- {SMALL}", f"ln -- {LINKED} {OTHER_NAME}",
+           f"truncate --size={HOLE_SIZE} -- {HOLE}"]))
     bench.log("five large files, one with two names, one on FAT, a hole of 1 GiB")
     digests = {path: files.checksum(bench, path) for path in (ISO, FILM)}
 

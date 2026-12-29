@@ -7,7 +7,7 @@ use std::time::Duration;
 use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Value};
 
 use super::udisks::{
-    ATA, AtaAttribute, BLOCK, DESTINATION, DRIVE, DRIVES, GET_MANAGED_OBJECTS, MANAGER,
+    ATA, AtaAttribute, BLOCK, COUNT, DESTINATION, DRIVE, DRIVES, GET_MANAGED_OBJECTS, MANAGER,
     MANAGER_OBJECT, NVME, OBJECT, OBJECT_MANAGER, PARTITION, SECTORS, SMART_GET_ATTRIBUTES,
 };
 use super::*;
@@ -68,6 +68,7 @@ impl Objects {
                 ("Size", value(1_000_u64)),
                 ("MediaRemovable", value(false)),
                 ("Optical", value(false)),
+                ("RotationRate", value(-1_i32)),
             ]),
         )
         .with(
@@ -149,6 +150,9 @@ fn ata_attributes() -> Vec<AtaAttribute> {
         attribute("attribute-197", 9, SECTORS),
         attribute("current-pending-sector", 9, SECTORS + 1),
         attribute("reallocated-sector-count", 6, SECTORS),
+        attribute("reported-uncorrect", 2, SECTORS),
+        attribute("power-cycle-count", 1250, COUNT),
+        attribute("total-lbas-written", 9, 7),
     ]
 }
 
@@ -159,6 +163,8 @@ fn nvme_attributes() -> HashMap<&'static str, Value<'static>> {
         ("spare_thresh", Value::from(5_u8)),
         ("media_errors", Value::from(0_u64)),
         ("num_err_log_entries", Value::from(77_u64)),
+        ("total_data_written", Value::from(52_382_614_016_000_u64)),
+        ("power_cycles", Value::from(182_u64)),
     ])
 }
 
@@ -256,7 +262,9 @@ fn each_disk_is_told_with_its_facts_and_when_it_was_read() {
                 health: Health::Fine,
                 facts: Facts {
                     powered_on_hours: Some(2),
+                    power_cycles: Some(1250),
                     replaced_sectors: Some(6),
+                    read_errors: Some(2),
                     ..Facts::default()
                 },
                 read_at: Some(SystemTime::UNIX_EPOCH + Duration::from_secs(UPDATED)),
@@ -268,6 +276,7 @@ fn each_disk_is_told_with_its_facts_and_when_it_was_read() {
                 health: Health::Fine,
                 facts: Facts {
                     wear: Some(13),
+                    written: Some(52_382_614_016_000),
                     powered_on_hours: Some(8685),
                     ..Facts::default()
                 },

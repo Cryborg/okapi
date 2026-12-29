@@ -315,8 +315,11 @@ fn line(disk: &Disk, now: SystemTime) -> ui::DiskHealthLine {
         state,
         reason,
         wear: shown(disk.facts.wear.unwrap_or(0)),
+        written: disk.facts.written.map(size).unwrap_or_default(),
+        has_written: disk.facts.written.is_some(),
         powered_on: shown(powered_on),
         powered_on_unit,
+        power_cycles: shown(disk.facts.power_cycles.unwrap_or(0)),
         replaced_sectors: shown(disk.facts.replaced_sectors.unwrap_or(0)),
         read_errors: shown(disk.facts.read_errors.unwrap_or(0)),
         read_hours_ago: disk

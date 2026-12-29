@@ -22,8 +22,11 @@ export struct DiskHealthLine {
     reason: DiskReason,
     // Each fact at 0: unknown, or nothing to say.
     wear: int,
+    written: Size,
+    has-written: bool,
     powered-on: int,
     powered-on-unit: DurationUnit,
+    power-cycles: int,
     replaced-sectors: int,
     read-errors: int,
     // Hours since its state was read, when that is long: 0 otherwise.

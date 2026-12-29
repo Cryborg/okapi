@@ -30,7 +30,8 @@ SECTOR = 512
 IDENTIFY_SUPPORTED, IDENTIFY_ENABLED = 164, 170
 ATTRIBUTES_START = 2
 ATTRIBUTE = struct.Struct("<BHBB6sx")
-REALLOCATED, PENDING = 5, 197
+REALLOCATED, POWER_CYCLES, PENDING = 5, 12, 197
+STARTS = 1250
 PREFAIL_ONLINE = 0b11
 THRESHOLD = 10
 
@@ -54,7 +55,7 @@ def smart_blob(*, healthy: bool, reallocated: int, pending: int) -> bytes:
     identify = bytearray(SECTOR)
     identify[IDENTIFY_SUPPORTED] = identify[IDENTIFY_ENABLED] = 1
     data, thresholds = bytearray(SECTOR), bytearray(SECTOR)
-    for index, (identifier, count) in enumerate(((REALLOCATED, reallocated), (PENDING, pending))):
+    for index, (identifier, count) in enumerate(((REALLOCATED, reallocated), (POWER_CYCLES, STARTS), (PENDING, pending))):
         offset = ATTRIBUTES_START + index * ATTRIBUTE.size
         ATTRIBUTE.pack_into(data, offset, identifier, PREFAIL_ONLINE, 100, 100, count.to_bytes(6, "little"))
         thresholds[offset], thresholds[offset + 1] = identifier, THRESHOLD

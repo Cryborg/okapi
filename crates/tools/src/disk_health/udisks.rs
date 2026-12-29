@@ -27,7 +27,8 @@ pub(super) const ATA: &str = "org.freedesktop.UDisks2.Drive.Ata";
 pub(super) const NVME: &str = "org.freedesktop.UDisks2.NVMe.Controller";
 pub(super) const BLOCK: &str = "org.freedesktop.UDisks2.Block";
 pub(super) const PARTITION: &str = "org.freedesktop.UDisks2.Partition";
-/// The unit of an ATA attribute counted in sectors.
+/// The unit of an ATA attribute that is a mere count, and of one in sectors.
+pub(super) const COUNT: i32 = 1;
 pub(super) const SECTORS: i32 = 3;
 
 type Properties = HashMap<String, OwnedValue>;
@@ -175,6 +176,11 @@ impl Udisks {
                 self_test: property(ata, "SmartSelftestStatus"),
                 powered_on_seconds: property(ata, "SmartPowerOnSeconds"),
                 attributes_failing: property(ata, "SmartNumAttributesFailing"),
+                // 0 for an SSD, -1 for a hard disk of a speed unknown.
+                rotating: interfaces
+                    .get(DRIVE)
+                    .and_then(|drive| property::<i32>(drive, "RotationRate"))
+                    .map(|rate| rate != 0),
                 attributes: self
                     .attributes(path, ATA, updated, device)
                     .map(|attributes: Vec<AtaAttribute>| ata_attributes(&attributes)),
@@ -199,6 +205,7 @@ impl Udisks {
                         spare: property(&attributes, "avail_spare"),
                         spare_threshold: property(&attributes, "spare_thresh"),
                         media_errors: property(&attributes, "media_errors"),
+                        written: property(&attributes, "total_data_written"),
                     },
                 ),
             })
@@ -271,15 +278,17 @@ fn devices(objects: &Objects) -> HashMap<OwnedObjectPath, String> {
 }
 
 fn ata_attributes(attributes: &[AtaAttribute]) -> AtaAttributes {
-    let sectors = |asked: &str| {
+    let counted = |asked: &str, asked_unit: i32| {
         attributes
             .iter()
-            .find(|(_, name, .., unit, _)| name == asked && *unit == SECTORS)
+            .find(|(_, name, .., unit, _)| name == asked && *unit == asked_unit)
             .and_then(|(.., count, _, _)| u64::try_from(*count).ok())
     };
     AtaAttributes {
-        reallocated: sectors("reallocated-sector-count"),
-        pending: sectors("current-pending-sector"),
+        reallocated: counted("reallocated-sector-count", SECTORS),
+        pending: counted("current-pending-sector", SECTORS),
+        uncorrectable: counted("reported-uncorrect", SECTORS),
+        power_cycles: counted("power-cycle-count", COUNT),
     }
 }
 

@@ -971,9 +971,6 @@ component BigPanel inherits Card {
                 text: @tr("Dossier : {}", root.line.full-folder);
                 wrap: word-wrap;
             }
-            Detail {
-                text: @tr("Taille : {}", Words.size(root.line.size));
-            }
             if root.line.differs: Detail {
                 text: @tr("Taille du fichier : {}", Words.size(root.line.file-size));
             }
@@ -1361,7 +1358,7 @@ component BigResult inherits VerticalLayout {
                         font-weight: Theme.weight-semibold;
                         vertical-alignment: center;
                     }
-                    Detail {
+                    if LargeFiles.chosen-files > 0: Detail {
                         text: LargeFiles.chosen-hidden > 0 ? @tr("{n} fichier, dont {} hors des filtres" | "{n} fichiers, dont {} hors des filtres" % LargeFiles.chosen-files, LargeFiles.chosen-hidden)
                             : @tr("{n} fichier" | "{n} fichiers" % LargeFiles.chosen-files);
                         vertical-alignment: center;

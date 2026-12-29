@@ -1108,3 +1108,135 @@ fn a_second_reading_stopped_leaves_the_first_whole() {
     assert_eq!(scan.view(NodeId::ROOT).unwrap(), before);
     assert_eq!(find(&scan, &["sub", "endless"]).total.files, 1);
 }
+
+/// The table of mounts of a machine without any below the root, itself on
+/// ext4.
+fn on_ext4(_root: &Path) -> (BTreeSet<PathBuf>, Option<String>) {
+    (BTreeSet::new(), Some("ext4".to_owned()))
+}
+
+/// `a` (a file of its own, and one that `b` names too) and `b`, below the
+/// root; what each takes of its own, itself included.
+fn sharing(root: &Path) -> [u64; 2] {
+    file(&root.join("a/own"), 3);
+    let shared = file(&root.join("a/shared"), 40);
+    fs::create_dir(root.join("b")).unwrap();
+    file(&root.join("b/own"), 7);
+    let own = ["a", "b"].map(|name| {
+        let taken = |path: PathBuf| fs::metadata(path).unwrap().blocks() * 512;
+        taken(root.join(name)) + taken(root.join(name).join("own"))
+    });
+    fs::hard_link(&shared, root.join("b/shared")).unwrap();
+    own
+}
+
+fn freed(scan: &UsageScan, names: &[&str]) -> Option<u64> {
+    find(scan, names).freed()
+}
+
+/// The analysis of `root`, on ext4 as far as it knows, once settled.
+fn settled_on_ext4(root: &Path, hook: Option<fn(&Path) -> bool>) -> UsageScan {
+    let scan = UsageScan::start_with(root, threads(1), on_ext4, hook).unwrap();
+    let started = Instant::now();
+    while !scan.settled() && started.elapsed() < WAIT {
+        std::thread::yield_now();
+    }
+    assert!(scan.settled());
+    scan
+}
+
+#[test]
+fn a_folder_frees_what_no_name_outside_it_keeps() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    let [a, b] = sharing(root);
+    let scan = settled_on_ext4(root, None);
+    assert_eq!(freed(&scan, &["a"]), Some(a));
+    assert_eq!(freed(&scan, &["b"]), Some(b));
+    assert_eq!(freed(&scan, &[]), Some(oracle(root).allocated));
+    let (files, _) = scan.files(find(&scan, &["a"]).id).unwrap();
+    assert_eq!(files.len(), 2);
+    for file in files {
+        let expected = if file.name == "own" {
+            file.allocated
+        } else {
+            0
+        };
+        assert_eq!(file.freed, Some(expected), "{}", file.name.display());
+    }
+
+    // The other name gone and `b` read again, the file is only in `a`, not
+    // read since: held until it is.
+    fs::remove_file(root.join("b/shared")).unwrap();
+    read_again(&scan, &["b"]);
+    assert_eq!(freed(&scan, &["a"]), Some(a));
+    read_again(&scan, &["a"]);
+    assert_eq!(
+        freed(&scan, &["a"]),
+        Some(find(&scan, &["a"]).total.allocated)
+    );
+}
+
+#[test]
+fn a_name_in_a_folder_unreadable_keeps_the_file_and_leaves_the_folder_partial() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    let [a, _] = sharing(&root.join("top"));
+    let closed = root.join("top/b");
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::read_dir(&closed).is_ok() {
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).unwrap();
+        eprintln!("skipped: root reads every folder");
+        return;
+    }
+    let scan = settled_on_ext4(root, None);
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(freed(&scan, &["top", "a"]), Some(a));
+    assert!(!find(&scan, &["top", "a"]).partial);
+    let top = find(&scan, &["top"]);
+    assert!(top.partial);
+    let shared = fs::metadata(root.join("top/a/shared")).unwrap().blocks() * 512;
+    assert_eq!(top.freed(), Some(top.total.allocated - shared));
+}
+
+/// Cancels the analysis as it reads its second folder below the root.
+fn cancel_at_second(path: &Path) -> bool {
+    static BELOW: AtomicUsize = AtomicUsize::new(0);
+    matches!(path.file_name().and_then(OsStr::to_str), Some("a" | "b"))
+        && BELOW.fetch_add(1, Ordering::SeqCst) == 1
+}
+
+#[test]
+fn an_analysis_stopped_says_what_its_folders_free_once_settled() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    let own = sharing(root);
+    let scan = settled_on_ext4(root, Some(cancel_at_second));
+    assert_eq!(scan.wait(Duration::ZERO), Some(Outcome::Cancelled));
+    assert!(find(&scan, &[]).partial);
+    let mut whole = 0;
+    for (name, own) in ["a", "b"].into_iter().zip(own) {
+        let folder = find(&scan, &[name]);
+        if !folder.partial {
+            whole += 1;
+            assert_eq!(folder.freed(), Some(own), "{name}");
+        }
+    }
+    assert_eq!(whole, 1, "one read, the other cut short");
+}
+
+#[test]
+fn what_a_removal_frees_is_not_told_where_files_share_their_data_otherwise() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    sharing(root);
+    let on_btrfs = |_: &Path| (BTreeSet::new(), Some("btrfs".to_owned()));
+    for mounts in [on_btrfs, no_mounts] {
+        let scan = UsageScan::start_with(root, threads(1), mounts, None).unwrap();
+        assert_eq!(scan.wait(WAIT), Some(Outcome::Complete));
+        assert_eq!(freed(&scan, &["a"]), None);
+        let (files, _) = scan.files(find(&scan, &["a"]).id).unwrap();
+        assert_eq!(files.len(), 2);
+        assert!(files.iter().all(|file| file.freed.is_none()));
+    }
+}

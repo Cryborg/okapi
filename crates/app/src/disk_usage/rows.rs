@@ -934,6 +934,7 @@ mod tests {
                 apparent: 4,
                 files: 2,
             },
+            held: Some(3),
             partial,
         };
         assert_eq!(folder_line(&entry(NodeState::Gone, false)), None);
@@ -968,6 +969,7 @@ mod tests {
             allocated: 100,
             apparent: 300,
             counted_in: Some(NodeId::ROOT),
+            freed: Some(0),
         });
         assert_eq!(elsewhere.state, LineState::CountedElsewhere(NodeId::ROOT));
         assert_eq!(

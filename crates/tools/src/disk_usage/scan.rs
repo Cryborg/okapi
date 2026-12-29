@@ -25,6 +25,9 @@ const MOST_THREADS: usize = 8;
 const CANCEL_LOOK_EVERY: usize = 1024;
 /// How often a directory being read again looks whether it is to stop.
 const STOP_LOOK_EVERY: Duration = Duration::from_millis(50);
+/// Filesystems where two files may share their data without a name in
+/// common (reflinks, snapshots): what removing one frees cannot be told.
+const SHARING_FILESYSTEMS: &[&str] = &["btrfs", "xfs", "zfs", "bcachefs"];
 
 /// The threads an analysis uses by default: one per processor, at most
 /// [`MOST_THREADS`].
@@ -170,6 +173,8 @@ struct Shared {
     /// said with their identity even with a single one left, those they had
     /// elsewhere still waiting in the tree this one goes into.
     known: HashSet<FileIdentity>,
+    /// What [`UsageScan::freed_told`] says.
+    freed_told: bool,
     root_device: u64,
     counts: Counts,
     started: Instant,
@@ -293,6 +298,9 @@ impl UsageScan {
             outcome: OnceLock::new(),
             mounts,
             known,
+            freed_told: filesystem
+                .as_deref()
+                .is_some_and(|filesystem| !SHARING_FILESYSTEMS.contains(&filesystem)),
             root_device: status.identity.device(),
             counts: Counts::default(),
             started: Instant::now(),
@@ -499,6 +507,12 @@ impl UsageScan {
         lock(&self.shared.work).in_flight == 0
     }
 
+    /// Whether what a removal would free can be told here: the filesystem
+    /// is known, and shares the data of files only by their names.
+    pub(crate) fn freed_told(&self) -> bool {
+        self.shared.freed_told
+    }
+
     /// The directory `of` and its subdirectories, with what each holds so
     /// far.
     #[must_use]
@@ -601,6 +615,7 @@ fn cancel(shared: &Shared) {
         work.stack.clear();
         work.in_flight -= left;
         let running = work.in_flight;
+        hold_once_settled(shared, &work);
         shared
             .outcome
             .set(Outcome::Cancelled)
@@ -610,6 +625,15 @@ fn cancel(shared: &Shared) {
     shared.changed.notify_all();
     if let Some((left, running)) = left {
         finished(shared, Outcome::Cancelled, left, running);
+    }
+}
+
+/// Tells what each directory holds that removing it would not free, once no
+/// thread reads any more: under the lock of `work`, for an analysis never to
+/// be seen settled without it.
+fn hold_once_settled(shared: &Shared, work: &Work) {
+    if work.in_flight == 0 && shared.freed_told {
+        shared.span.in_scope(|| lock(&shared.tree).hold());
     }
 }
 
@@ -661,6 +685,7 @@ impl Drop for Running<'_> {
                 work.in_flight += self.children.len();
                 work.stack.append(&mut self.children);
             }
+            hold_once_settled(self.shared, &work);
             let ended = work.in_flight == 0
                 && !self.shared.cancelled.load(Ordering::Acquire)
                 && self.shared.outcome.set(Outcome::Complete).is_ok();

@@ -14,6 +14,7 @@ use okapi_rules::{
     PathMatcher, RelativePath, SingleFileTarget, TemplatePath, TemplateVariables, Variable,
 };
 
+use crate::browser_folders::BrowserFolders;
 use crate::custom::{CustomFolder, CustomFolderRefusal, Guard, PersonalFolders, TrashFolder};
 use crate::options::ScanOptions;
 use crate::paths::{NotADirectory, is_absent, is_system_temporary, real_directory};
@@ -222,10 +223,8 @@ pub(crate) struct Planner<'a> {
     pub(crate) stats: ScanStats,
     /// The bases of each browser met, `None` when it has none to scan.
     pub(crate) browsers: BTreeMap<BrowserKind, Option<BrowserBases>>,
-    /// The directories a browser keeps its data in, by identity, as they
-    /// were opened (canonical): no other rule walks or empties them, nor
-    /// anything below them, whatever the browser's profiles.
-    pub(crate) reserved: BTreeMap<FileIdentity, PathBuf>,
+    /// No folder of the user's may be one of these, nor lie in one.
+    pub(crate) browser_folders: &'a BrowserFolders,
 }
 
 impl Planner<'_> {
@@ -328,8 +327,7 @@ impl Planner<'_> {
     }
 
     /// One installation of a Chromium browser and its locks, if it has a
-    /// base. Its base and its cache are reserved as soon as they are opened,
-    /// the cache even without a base.
+    /// base.
     fn chromium_install(
         &mut self,
         origin: &Origin,
@@ -341,14 +339,14 @@ impl Planner<'_> {
             .cache()
             .and_then(|cache| self.open_base(origin, cache))
             .and_then(|cache| {
-                let device = self.reserve(origin, &cache).ok()?;
+                let device = self.device(origin, &cache).ok()?;
                 Some((cache, device))
             });
         let Some(base) = base else {
             tracing::debug!(browser = kind.key(), base = %install.base(), "browser base absent or refused: its caches are left");
             return None;
         };
-        let Ok(base_device) = self.reserve(origin, &base) else {
+        let Ok(base_device) = self.device(origin, &base) else {
             tracing::debug!(browser = kind.key(), base = ?base, "browser base gone or unreadable: its caches are left");
             return None;
         };
@@ -444,9 +442,7 @@ impl Planner<'_> {
 
     /// One installation of a Firefox browser, with the locks of its
     /// profiles; `None` when it has no profile to clean or one of its bases
-    /// cannot be judged. Its cache is
-    /// reserved before anything is judged, and each of its bases as it is
-    /// opened, the ones after a base refused included.
+    /// cannot be judged.
     fn firefox_install(
         &mut self,
         origin: &Origin,
@@ -458,7 +454,7 @@ impl Planner<'_> {
             tracing::debug!(browser = kind.key(), cache = %install.cache(), "browser cache absent or refused: nothing to clean");
             return None;
         };
-        let Ok(cache_device) = self.reserve(origin, &cache) else {
+        let Ok(cache_device) = self.device(origin, &cache) else {
             tracing::debug!(browser = kind.key(), cache = ?cache, "browser cache gone or unreadable: nothing to clean");
             return None;
         };
@@ -476,7 +472,7 @@ impl Planner<'_> {
                 continue;
             };
             let Some(base_profiles) = self
-                .reserve(origin, &base)
+                .device(origin, &base)
                 .ok()
                 .and_then(|device| self.firefox_profiles(origin, &base, device))
             else {
@@ -577,22 +573,6 @@ impl Planner<'_> {
         Some(found)
     }
 
-    /// [`Self::device`] of a directory a browser keeps its data in, which no
-    /// other rule may then walk: reserved by its identity, if it has one.
-    fn reserve(&mut self, origin: &Origin, directory: &Path) -> Result<Option<u64>, ()> {
-        let identity = self.identity(origin, directory)?;
-        match identity {
-            Some(identity) => {
-                tracing::debug!(?origin, directory = ?directory, "browser data reserved");
-                self.reserved.insert(identity, directory.to_path_buf());
-            }
-            None => {
-                tracing::debug!(?origin, directory = ?directory, "browser data without an identity: not reserved");
-            }
-        }
-        Ok(identity.map(FileIdentity::device))
-    }
-
     /// The device of the directory `base`, `None` when it is not known; an
     /// error when `base` is gone or unreadable (reported).
     fn device(&mut self, origin: &Origin, base: &Path) -> Result<Option<u64>, ()> {
@@ -657,6 +637,7 @@ impl Planner<'_> {
             protected: self.protected,
             personal: self.planning.personal,
             trash: self.planning.trash,
+            browsers: self.browser_folders,
             user: self.planning.user,
             readers: self.planning.readers,
         };

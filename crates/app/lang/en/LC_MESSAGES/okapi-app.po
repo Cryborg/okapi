@@ -4067,6 +4067,10 @@ msgid "Corbeille"
 msgstr "Trash"
 
 msgctxt "PathListCard"
+msgid "Navigateur"
+msgstr "Browser"
+
+msgctxt "PathListCard"
 msgid "Corbeille illisible"
 msgstr "Unreadable trash"
 
@@ -4129,6 +4133,10 @@ msgstr "Okapi never empties Documents, Pictures, Downloads nor your other folder
 msgctxt "PathListCard"
 msgid "Okapi ne vide jamais comme dossier choisi la corbeille, ce qu'elle contient ni ce qui la contient : la ligne « Corbeille » du Nettoyeur vide la corbeille, choisissez un dossier à côté d'elle."
 msgstr "Okapi never empties as a chosen folder the trash, what it holds nor what holds it: the Cleaner's “Trash” line empties the trash, choose a folder beside it."
+
+msgctxt "PathListCard"
+msgid "Un navigateur range ses données dans ce dossier : choisissez-en un autre."
+msgstr "A browser keeps its data in this folder: choose another one."
 
 msgctxt "PathListCard"
 msgid "Okapi ne sait pas lire votre corbeille : il ne peut vérifier aucun dossier à nettoyer."

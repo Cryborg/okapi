@@ -574,8 +574,10 @@ fn a_folder_chosen_below_a_browsers_cache_is_refused() {
     assert!(
         matches!(
             report.issues(),
-            [ScanIssue::UnsafeRoot { path, reason: crate::report::UnsafeReason::BrowserData, .. }]
-                if *path == fixture.path(&format!("{SNAP_CACHE}/a.default"))
+            [ScanIssue::CustomFolderRefused {
+                origin: crate::report::Origin::Custom { folder },
+                refusal: crate::custom::CustomFolderRefusal::Browser,
+            }] if *folder == chosen
         ),
         "{:?}",
         report.issues()

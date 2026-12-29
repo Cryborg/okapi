@@ -1687,6 +1687,15 @@ fn settings(window: &ui::AppWindow) {
     preferences.set_folder_entry_error(ui::EntryError::Personal);
 }
 
+/// The settings as `scene` names them.
+fn settings_scene(window: &ui::AppWindow, scene: &str) {
+    match scene {
+        "settings-trash" => settings_trash(window),
+        "settings-browser" => settings_browser(window),
+        _ => settings(window),
+    }
+}
+
 /// The settings, the trash refused as a folder to clean, and one listed
 /// whose trash cannot be read.
 fn settings_trash(window: &ui::AppWindow) {
@@ -1704,6 +1713,19 @@ fn settings_trash(window: &ui::AppWindow) {
     ])));
     preferences.set_folder_entry("~/.local/share".into());
     preferences.set_folder_entry_error(ui::EntryError::Trash);
+}
+
+/// The settings, a browser's folder refused as a folder to clean, and one
+/// listed.
+fn settings_browser(window: &ui::AppWindow) {
+    settings(window);
+    let preferences = window.global::<ui::Preferences>();
+    preferences.set_folders(ModelRc::new(VecModel::from(vec![ui::PathRow {
+        text: "~/.cache/google-chrome".into(),
+        kind: ui::PathKind::Browser,
+    }])));
+    preferences.set_folder_entry("~/.mozilla/firefox".into());
+    preferences.set_folder_entry_error(ui::EntryError::Browser);
 }
 
 /// The Home page being customized: Disques picked up with the keyboard
@@ -2342,7 +2364,7 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
             app.global::<ui::OldVersions>().set_finding(true);
         }
         other => panic!(
-            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-trash, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick (each also -small)"
+            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-trash, settings-browser, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick (each also -small)"
         ),
     }
 }
@@ -2428,8 +2450,7 @@ fn main() {
         old if old.starts_with("apps-old-versions") && !old.ends_with("-reading") => {
             apps_old_versions(&app, old, language);
         }
-        "settings" => settings(&app),
-        "settings-trash" => settings_trash(&app),
+        "settings" | "settings-trash" | "settings-browser" => settings_scene(&app, screen),
         "history" | "history-small" => history(&app, false, language),
         "history-update" => history_update(&app, language),
         "history-empty" => history(&app, true, language),

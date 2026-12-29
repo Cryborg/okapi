@@ -6,7 +6,8 @@
 //! of the user's personal folders (Documents, Pictures...) nor one of their
 //! ancestors, never the trash of the home folder, a folder in it nor one
 //! holding it on its real path (a bind mount of the trash, or of a folder in
-//! it, seen elsewhere is not told), all compared by identity, so an alias or a
+//! it, seen elsewhere is not told), never a folder a browser keeps its data
+//! in nor one below it, all compared by identity, so an alias or a
 //! bind mount of the folder itself changes nothing; and it lies on a
 //! filesystem whose dates and identities can be
 //! trusted (not FAT, FUSE, a network share, a virtual machine's host or a
@@ -21,9 +22,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use okapi_platform::{FileIdentity, ROOT_USER, filesystem_may_alias, filesystem_undated};
-use okapi_rules::{TemplateVariables, Variable};
+use okapi_rules::{RuleSet, TemplateVariables, Variable};
 use thiserror::Error;
 
+use crate::browser_folders::BrowserFolders;
 use crate::paths::{NotADirectory, is_absent, is_plain_absolute, real_directory};
 use crate::protection::{ProtectedRoots, identities_up};
 use crate::walk::{IdentityReader, Readers};
@@ -68,6 +70,9 @@ pub enum CustomFolderRefusal {
     Trash,
     /// The trash cannot be read: no folder may be told out of it.
     TrashUnknown(io::ErrorKind),
+    /// A browser keeps its data there, or in a folder that holds it: only
+    /// the browser's own rules, which wait for it to close, empty its caches.
+    Browser,
     /// The personal folders cannot be read: none may be told apart.
     PersonalUnknown(io::ErrorKind),
     /// It lies on a filesystem without a change date of its own (FAT,
@@ -102,25 +107,33 @@ impl CustomFolder {
 
     /// Whether a scan would walk it now, as the settings screen asks when it
     /// is added and shown: the variables' directories of `variables`, the
-    /// personal folders they name, the trash of their data folder, the user
-    /// the process acts as, the system's readers. The user's exclusions are
-    /// not judged here: one that covers it is said by the scan (`Excluded`).
+    /// personal folders they name, the trash of their data folder, the
+    /// folders of the browsers `rules` know, the user the process acts as,
+    /// the system's readers. The user's exclusions are not judged here: one
+    /// that covers it is said by the scan (`Excluded`).
     ///
     /// # Errors
     ///
     /// Why it would be refused; [`CustomFolderRefusal::Unreadable`] when a
     /// variable's directory cannot be read (nothing could be scanned then).
-    pub fn check(&self, variables: &TemplateVariables) -> Result<(), CustomFolderRefusal> {
+    pub fn check(
+        &self,
+        rules: &RuleSet,
+        variables: &TemplateVariables,
+    ) -> Result<(), CustomFolderRefusal> {
         let protected = ProtectedRoots::of(variables).map_err(|unreadable| {
             tracing::warn!(%unreadable, "variables unreadable: no folder to clean can be judged");
             CustomFolderRefusal::Unreadable(unreadable.error)
         })?;
         let personal = PersonalFolders::read(variables, Readers::SYSTEM.identity);
         let trash = TrashFolder::read(variables, Readers::SYSTEM.identity);
+        let browsers =
+            BrowserFolders::of_rules(rules.browsers(), variables, Readers::SYSTEM.identity);
         let guard = Guard {
             protected: &protected,
             personal: &personal,
             trash: &trash,
+            browsers: &browsers,
             user: okapi_platform::effective_user(),
             readers: Readers::SYSTEM,
         };
@@ -169,12 +182,23 @@ impl CustomFolder {
         if let Some(variable) = guard.protected.folder_refusal(identity) {
             return Err(CustomFolderRefusal::Protected(variable));
         }
-        if let Some(refusal) = guard
-            .personal
-            .refusal(identity)
-            .or_else(|| guard.trash.refusal(identity, &real, guard.readers.identity))
-        {
+        if let Some(refusal) = guard.personal.refusal(identity) {
             return Err(refusal);
+        }
+        let up = identities_up(&real, guard.readers.identity).map_err(|(path, error)| {
+            tracing::debug!(folder = %self.0.display(), path = %path.display(), ?error, "custom folder's ancestors unreadable");
+            CustomFolderRefusal::Unreadable(error)
+        })?;
+        let up: Vec<FileIdentity> = up.into_iter().map(|(_, identity)| identity).collect();
+        if let Some(refusal) = guard.trash.refusal(identity, &up) {
+            return Err(refusal);
+        }
+        if let Some(browser_data) = up
+            .iter()
+            .find_map(|identity| guard.browsers.of_identity(*identity))
+        {
+            tracing::debug!(folder = %self.0.display(), browser_data = %browser_data.display(), "custom folder in a browser's data");
+            return Err(CustomFolderRefusal::Browser);
         }
         // Below it, a walk never enters another filesystem: judging its own
         // is enough. One that cannot be told is no fault of the folder's:
@@ -206,6 +230,7 @@ pub(crate) struct Guard<'a> {
     pub(crate) protected: &'a ProtectedRoots,
     pub(crate) personal: &'a PersonalFolders,
     pub(crate) trash: &'a TrashFolder,
+    pub(crate) browsers: &'a BrowserFolders,
     /// Who will remove what it holds, and must own it.
     pub(crate) user: Option<u32>,
     pub(crate) readers: Readers,
@@ -328,31 +353,14 @@ impl TrashFolder {
             })
     }
 
-    /// Why the folder of identity `identity` at the real path `real` is
-    /// refused: it is the trash, holds it or lies in it.
-    fn refusal(
-        &self,
-        identity: FileIdentity,
-        real: &Path,
-        identity_of: IdentityReader,
-    ) -> Option<CustomFolderRefusal> {
-        let trash = match &self.0 {
-            Ok(Some(trash)) => trash,
-            Ok(None) => return None,
-            Err(error) => return Some(CustomFolderRefusal::TrashUnknown(*error)),
-        };
-        if trash.holding.contains(&identity) {
-            return Some(CustomFolderRefusal::Trash);
-        }
-        match identities_up(real, identity_of) {
-            Ok(up) => up
-                .iter()
-                .any(|(_, identity)| *identity == trash.identity)
+    /// Why the folder of identity `identity`, `up` its own identity and its
+    /// real ancestors', is refused: it is the trash, holds it or lies in it.
+    fn refusal(&self, identity: FileIdentity, up: &[FileIdentity]) -> Option<CustomFolderRefusal> {
+        match &self.0 {
+            Ok(Some(trash)) => (trash.holding.contains(&identity) || up.contains(&trash.identity))
                 .then_some(CustomFolderRefusal::Trash),
-            Err((path, error)) => {
-                tracing::debug!(folder = %real.display(), path = %path.display(), ?error, "custom folder's ancestors unreadable");
-                Some(CustomFolderRefusal::Unreadable(error))
-            }
+            Ok(None) => None,
+            Err(error) => Some(CustomFolderRefusal::TrashUnknown(*error)),
         }
     }
 }

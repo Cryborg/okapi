@@ -579,6 +579,7 @@ fn the_check_judges_a_folder_against_the_variables_and_the_personal_folders() {
     if okapi_platform::running_as_root() {
         return;
     }
+    let rules = okapi_rules::RuleSet::embedded(okapi_rules::Os::Linux).unwrap();
     let fixture = Fixture::new();
     fixture.directory("guest/.config");
     let variables = fixture.variables(&[
@@ -586,17 +587,17 @@ fn the_check_judges_a_folder_against_the_variables_and_the_personal_folders() {
         (Variable::Config, "guest/.config"),
     ]);
     assert_eq!(
-        folder(&fixture.path("guest/Documents")).check(&variables),
+        folder(&fixture.path("guest/Documents")).check(&rules, &variables),
         Err(CustomFolderRefusal::Absent)
     );
     fixture.directory("guest/Documents");
     assert_eq!(
-        folder(&fixture.path("guest/Documents")).check(&variables),
+        folder(&fixture.path("guest/Documents")).check(&rules, &variables),
         Err(CustomFolderRefusal::Personal),
         "no user-dirs.dirs: the default names are guarded"
     );
     assert_eq!(
-        folder(&fixture.path("guest")).check(&variables),
+        folder(&fixture.path("guest")).check(&rules, &variables),
         Err(CustomFolderRefusal::Protected(Variable::Home))
     );
     // The trash of its data folder, at the adding as at each scan.
@@ -607,9 +608,140 @@ fn the_check_judges_a_folder_against_the_variables_and_the_personal_folders() {
         (Variable::LocalShare, "guest/.local/share"),
     ]);
     assert_eq!(
-        folder(&fixture.path("guest/.local/share/Trash/files")).check(&variables),
+        folder(&fixture.path("guest/.local/share/Trash/files")).check(&rules, &variables),
         Err(CustomFolderRefusal::Trash)
     );
+}
+
+/// A home folder `guest`, its variables where a Linux session puts them.
+fn guest(fixture: &Fixture) -> okapi_rules::TemplateVariables {
+    for directory in ["guest/.config", "guest/.cache", "guest/.local/share", "tmp"] {
+        fixture.directory(directory);
+    }
+    fixture.variables(&[
+        (Variable::Home, "guest"),
+        (Variable::TempDirectory, "tmp"),
+        (Variable::Config, "guest/.config"),
+        (Variable::Cache, "guest/.cache"),
+        (Variable::LocalShare, "guest/.local/share"),
+    ])
+}
+
+/// At the adding and at a scan alike, by the embedded rules.
+#[test]
+fn a_folder_where_a_browser_keeps_its_data_is_refused_when_added_and_when_scanned() {
+    if okapi_platform::running_as_root() {
+        return;
+    }
+    let rules = okapi_rules::RuleSet::embedded(okapi_rules::Os::Linux).unwrap();
+    let fixture = Fixture::new();
+    let variables = guest(&fixture);
+    let refused = [
+        // Without any cache of Firefox's.
+        "guest/.mozilla/firefox",
+        "guest/.mozilla/firefox/a.default/storage",
+        "guest/.config/google-chrome/Default",
+        "guest/.cache/google-chrome",
+        "guest/snap/firefox/common/.cache/mozilla/firefox/a.default",
+        "guest/.var/app/org.mozilla.firefox/cache/mozilla/firefox",
+        "guest/.var/app/com.google.Chrome/config/google-chrome/Default",
+    ]
+    .map(|path| folder(&fixture.directory(path)));
+    symlink(fixture.path("guest/.mozilla"), fixture.path("guest/alias")).unwrap();
+    let aliased = folder(&fixture.path("guest/alias/firefox/a.default"));
+    let judged: Vec<&CustomFolder> = refused.iter().chain([&aliased]).collect();
+    for folder in &judged {
+        assert_eq!(
+            folder.check(&rules, &variables),
+            Err(CustomFolderRefusal::Browser),
+            "{}",
+            folder.path().display()
+        );
+    }
+    // Beside one, or holding one: left to its other judges.
+    for path in [
+        "guest/.config/google-chrome-beta",
+        "guest/.mozilla",
+        "guest/.var/app/org.mozilla.firefox",
+    ] {
+        assert_ne!(
+            folder(&fixture.directory(path)).check(&rules, &variables),
+            Err(CustomFolderRefusal::Browser),
+            "{path}"
+        );
+    }
+    let options = fixture
+        .options(Exclusions::none())
+        .with_categories(BTreeSet::from([Category::Custom]))
+        .with_custom_folders(judged.iter().map(|folder| (*folder).clone()).collect());
+    let mut expected: Vec<(PathBuf, CustomFolderRefusal)> = judged
+        .iter()
+        .map(|folder| (folder.path().to_path_buf(), CustomFolderRefusal::Browser))
+        .collect();
+    expected.sort_by(|left, right| left.0.cmp(&right.0));
+    let mut found = refusals(&crate::scan(&rules, &variables, &options));
+    found.sort_by(|left, right| left.0.cmp(&right.0));
+    assert_eq!(found, expected);
+}
+
+/// The browser's folder is a link: its profiles are where it leads.
+#[test]
+fn a_folder_where_a_link_of_a_browser_leads_is_refused() {
+    if okapi_platform::running_as_root() {
+        return;
+    }
+    let rules = okapi_rules::RuleSet::embedded(okapi_rules::Os::Linux).unwrap();
+    let fixture = Fixture::new();
+    let variables = guest(&fixture);
+    let profile = folder(&fixture.directory("data/firefox/a.default"));
+    fixture.directory("guest/.mozilla");
+    assert_ne!(
+        profile.check(&rules, &variables),
+        Err(CustomFolderRefusal::Browser),
+        "no browser there yet"
+    );
+    symlink(
+        fixture.path("data/firefox"),
+        fixture.path("guest/.mozilla/firefox"),
+    )
+    .unwrap();
+    assert_eq!(
+        profile.check(&rules, &variables),
+        Err(CustomFolderRefusal::Browser)
+    );
+}
+
+/// The folder holding where the link leads is walked around it, as around
+/// the browser's folder itself.
+#[test]
+fn a_folder_holding_where_a_link_of_a_browser_leads_is_walked_around_it() {
+    let fixture = Fixture::new();
+    let old = fixture.file("data/old", 1, 2 * HOUR);
+    fixture.file("data/firefox/a.default/logins.json", 1, 2 * HOUR);
+    fixture.directory("home/.mozilla");
+    symlink(
+        fixture.path("data/firefox"),
+        fixture.path("home/.mozilla/firefox"),
+    )
+    .unwrap();
+    let browser: okapi_rules::FirefoxBrowser = serde_json::from_str(&format!(
+        r#"{{"key": "firefox", "bases": ["{}"], "cache": "{}"}}"#,
+        fixture.path("home/.mozilla/firefox").display(),
+        fixture.path("cache/mozilla/firefox").display(),
+    ))
+    .unwrap();
+    let directory: okapi_rules::BrowserCacheDirectory =
+        serde_json::from_str(r#"{"dir": "cache2", "label": "Cache"}"#).unwrap();
+    let data = folder(&fixture.path("data"));
+    let entries = vec![
+        RuleEntry::Custom(&data),
+        RuleEntry::Browser {
+            browser: crate::roots::BrowserRule::Firefox(&browser),
+            directory: &directory,
+            shared: false,
+        },
+    ];
+    assert_eq!(offered_paths(&Run::new(&fixture, entries).scan()), [old]);
 }
 
 /// Through [`crate::scan`] itself: the folders are planned only when their

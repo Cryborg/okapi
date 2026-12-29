@@ -21,8 +21,8 @@ use jiff::Timestamp;
 use okapi_platform::{MountList, Space};
 use okapi_rules::Language;
 use okapi_tools::disk_usage::{
-    AgainError, FileEntry, FilesError, NodeId, NodeState, Outcome, ReadAgain, ScanError, UsageScan,
-    View, default_threads, shares_data,
+    AgainError, Extent, FileEntry, FilesError, NodeId, NodeState, Outcome, ReadAgain, ScanError,
+    UsageScan, View, default_threads, shares_data,
 };
 use okapi_tools::monitor::{Unavailable, Volume, VolumeKind, VolumeSpace};
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
@@ -665,7 +665,7 @@ impl DiskUsageScreen {
             .spawn(move || {
                 // Given up, or the screen gone: then nobody waits, and the
                 // analysis refused stops as it is dropped.
-                let _ = sender.send(UsageScan::start(&root, threads));
+                let _ = sender.send(UsageScan::start(&root, threads, Extent::Disk));
             });
         if let Err(error) = spawned {
             tracing::warn!(%error, "disk usage not started");
@@ -1388,12 +1388,11 @@ impl DiskUsageScreen {
             .mounts
             .as_ref()
             .map_or(&[][..], |mounts| &mounts.mounts[..]);
-        let mount = mounts.iter().find(|mount| mount.mount_point == path);
-        let root_device = state
+        if state
             .target
             .as_ref()
-            .and_then(|target| rows::disk_of(&target.root, mounts));
-        if mount.is_some_and(|mount| Some(mount.device) == root_device) {
+            .is_some_and(|target| rows::is_mounted_apart(path, &target.root, mounts))
+        {
             return (ui::DiskLineState::MountedApart, String::new());
         }
         // Named as the volumes offered name it, when it is one of them.
@@ -1771,7 +1770,7 @@ impl DiskUsageScreen {
                 line.state,
                 LineState::Read | LineState::Partial | LineState::CountedElsewhere(_)
             );
-        let analyzable = line.state == LineState::OtherMount && self.volume_at(&path).is_some();
+        let analyzable = state == ui::DiskLineState::OtherMount && self.volume_at(&path).is_some();
         let language = self.0.borrow().language;
         let ended = matches!(self.0.borrow().phase, Phase::Ended(_));
         let freed = freed_shown(&line, ended);

@@ -1,13 +1,15 @@
-//! The mount points below a folder, read in the table of mounts once: a
-//! walk never even reads one (`EntryStatus::other_mount` judges the rest).
+//! The table of mounts, read once for a walk, and the mount points below a
+//! folder: a walk never even reads one (`EntryStatus::other_mount` judges the
+//! rest), but the parts of its disk an analysis enters
+//! ([`crate::disk_usage`]).
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use okapi_platform::mount_of;
+use okapi_platform::{MountList, mount_of};
 
-/// The mount points strictly below `root`, and the filesystem `root` is on.
-pub(crate) fn mounts_below(root: &Path) -> (BTreeSet<PathBuf>, Option<String>) {
+/// The mounts of this process; none, said, when they cannot be read.
+pub(crate) fn table() -> MountList {
     match okapi_platform::mounts() {
         Ok(list) => {
             if list.malformed > 0 {
@@ -16,19 +18,32 @@ pub(crate) fn mounts_below(root: &Path) -> (BTreeSet<PathBuf>, Option<String>) {
                     "mounts partly unreadable: a mount missed is read for being one"
                 );
             }
-            let filesystem = mount_of(root, &list.mounts).map(|mount| mount.filesystem.clone());
-            let below = list
-                .mounts
-                .into_iter()
-                .map(|mount| mount.mount_point)
-                .filter(|point| point.starts_with(root) && point != root)
-                .collect();
-            (below, filesystem)
+            list
         }
         Err(error) => {
             // Each directory is still read for being a mount root.
             tracing::warn!(%error, "mounts unreadable: a mount that stopped answering may hold the walk");
-            (BTreeSet::new(), None)
+            MountList::default()
         }
     }
+}
+
+/// The mount points of `list` strictly below `root`, and the filesystem
+/// `root` is on.
+pub(crate) fn points_below(root: &Path, list: &MountList) -> (BTreeSet<PathBuf>, Option<String>) {
+    let filesystem = mount_of(root, &list.mounts).map(|mount| mount.filesystem.clone());
+    let below = list
+        .mounts
+        .iter()
+        .map(|mount| &mount.mount_point)
+        .filter(|point| point.starts_with(root) && *point != root)
+        .cloned()
+        .collect();
+    (below, filesystem)
+}
+
+/// [`points_below`], in the table as it is now.
+#[cfg(any(feature = "duplicates", feature = "large-files"))]
+pub(crate) fn mounts_below(root: &Path) -> (BTreeSet<PathBuf>, Option<String>) {
+    points_below(root, &table())
 }

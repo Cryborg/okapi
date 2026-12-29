@@ -313,6 +313,7 @@ mod tests {
                 major: 8,
                 minor: id,
             },
+            root: PathBuf::from("/"),
             mount_point: PathBuf::from(mount_point),
             filesystem: filesystem.to_owned(),
             source: format!("/dev/sd{id}"),

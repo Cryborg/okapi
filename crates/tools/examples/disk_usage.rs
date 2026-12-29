@@ -11,7 +11,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use okapi_tools::disk_usage::{NodeId, UsageScan, default_threads};
+use okapi_tools::disk_usage::{Extent, NodeId, UsageScan, default_threads};
 
 /// How many subfolders are printed.
 const SHOWN: usize = 10;
@@ -21,7 +21,7 @@ fn main() {
         .nth(1)
         .map_or_else(|| std::env::var_os("HOME").unwrap().into(), PathBuf::from);
     let started = Instant::now();
-    let scan = UsageScan::start(&root, default_threads()).unwrap();
+    let scan = UsageScan::start(&root, default_threads(), Extent::Disk).unwrap();
     let outcome = loop {
         if let Some(outcome) = scan.wait(Duration::from_secs(1)) {
             break outcome;

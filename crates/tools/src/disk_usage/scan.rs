@@ -1,6 +1,7 @@
 //! The analysis itself: a few detached threads share a stack of directories
 //! to read, depth first. A directory is opened from its parent, never through
-//! a link, and checked to be the one listed; a mount point is never entered.
+//! a link, and checked to be the one listed; a mount point is never entered,
+//! but the parts of the disk analyzed that [`super::parts`] tells.
 
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
@@ -12,10 +13,13 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use okapi_platform::{Directory, EntryStatus, EntryType, FileIdentity, Unreached, reach_with};
+use okapi_platform::{
+    Directory, EntryStatus, EntryType, FileIdentity, MountList, Unreached, reach_path, reach_with,
+};
 
+use super::parts::{Parts, parts_below, still_below};
 use super::tree::{Child, LinkedName, NodeId, NodeState, Recorded, Size, Tree, View};
-use crate::mounts::mounts_below;
+use crate::mounts::{points_below, table};
 
 /// The most threads [`default_threads`] gives: more only adds contention on
 /// one disk.
@@ -46,6 +50,16 @@ pub fn default_threads() -> NonZeroUsize {
 /// The threads for `processors` processors.
 fn threads_for(processors: usize) -> NonZeroUsize {
     NonZeroUsize::new(processors.min(MOST_THREADS)).unwrap_or(NonZeroUsize::MIN)
+}
+
+/// How far an analysis goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Extent {
+    /// The mount of its folder: nothing mounted below it.
+    Mount,
+    /// The disk of its folder: the parts of it mounted below too (btrfs
+    /// subvolumes), none counted twice.
+    Disk,
 }
 
 /// Why an analysis did not start.
@@ -125,6 +139,7 @@ struct Counts {
     /// Entries whose blocks the system did not give: their length is taken
     /// for what they take on disk.
     allocated_unknown: AtomicU64,
+    entered_mounts: AtomicU64,
     other_mounts: AtomicU64,
     counted_before: AtomicU64,
 }
@@ -148,6 +163,9 @@ enum Source {
         name: OsString,
         expected: FileIdentity,
     },
+    /// A part of the disk mounted there, reached from the filesystem root by
+    /// its path: it must still be the directory `expected` listed there.
+    Part { expected: FileIdentity },
 }
 
 /// A directory to read.
@@ -163,6 +181,27 @@ struct Work {
     in_flight: usize,
 }
 
+/// What the table of mounts says of the folder analyzed, read once.
+struct Mounted {
+    /// The mount points below it: never touched, but those of `parts`, a
+    /// mount that stopped answering would hold a thread for good.
+    points: BTreeSet<PathBuf>,
+    /// Those entered.
+    parts: Parts,
+    filesystem: Option<String>,
+}
+
+impl Mounted {
+    fn new(folder: &Path, table: &MountList, parts: Parts) -> Self {
+        let (points, filesystem) = points_below(folder, table);
+        Self {
+            points,
+            parts,
+            filesystem,
+        }
+    }
+}
+
 /// What the threads of one analysis share.
 struct Shared {
     tree: Mutex<Tree>,
@@ -173,16 +212,13 @@ struct Shared {
     /// How it ended, set once, under the lock of `work`: a cancellation
     /// after the end changes nothing.
     outcome: OnceLock<Outcome>,
-    /// The mount points below the root, read once: never touched, a mount
-    /// that stopped answering would hold a thread for good.
-    mounts: BTreeSet<PathBuf>,
+    mounted: Mounted,
     /// The files that had several names when the folder was read before:
     /// said with their identity even with a single one left, those they had
     /// elsewhere still waiting in the tree this one goes into.
     known: HashSet<FileIdentity>,
     /// What [`UsageScan::freed_told`] says.
     freed_told: bool,
-    root_device: u64,
     counts: Counts,
     started: Instant,
     span: tracing::Span,
@@ -216,32 +252,34 @@ impl std::fmt::Debug for UsageScan {
 }
 
 impl UsageScan {
-    /// Starts analyzing `root` on `threads` threads, and returns once the
-    /// root is opened: never on the interface's thread (a root on a mount
-    /// that stopped answering would hold it).
+    /// Starts analyzing `root`, as far as `extent`, on `threads` threads, and
+    /// returns once the root is opened: never on the interface's thread (a
+    /// root on a mount that stopped answering would hold it).
     ///
     /// # Errors
     ///
     /// [`ScanError::Root`] when `root` is not a directory or cannot be
     /// opened (a link is analyzed where it leads; no link below it is
     /// followed); [`ScanError::Thread`] when the system gives no thread.
-    pub fn start(root: &Path, threads: NonZeroUsize) -> Result<Self, ScanError> {
+    pub fn start(root: &Path, threads: NonZeroUsize, extent: Extent) -> Result<Self, ScanError> {
         Self::start_with(
             root,
             threads,
-            mounts_below,
+            extent,
+            |_| table(),
             #[cfg(test)]
             None,
         )
     }
 
-    /// [`Self::start`], the mount points below the root read by `mounts`.
+    /// [`Self::start`], the table of mounts read by `table`, given the root.
     /// The folder given is analyzed where it is (`/home` may be a link): no
     /// link below it is followed.
     pub(crate) fn start_with(
         root: &Path,
         threads: NonZeroUsize,
-        mounts: fn(&Path) -> (BTreeSet<PathBuf>, Option<String>),
+        extent: Extent,
+        table: impl FnOnce(&Path) -> MountList,
         #[cfg(test)] before_read: Option<fn(&Path) -> bool>,
     ) -> Result<Self, ScanError> {
         let span = tracing::info_span!("disk_usage", root = %root.display());
@@ -255,12 +293,18 @@ impl UsageScan {
             tracing::warn!(%error, "folder to analyze not opened");
             ScanError::Root(error)
         })?;
+        let table = table(&canonical);
+        let parts = match extent {
+            Extent::Mount => Parts::new(),
+            Extent::Disk => parts_below(&canonical, &table.mounts),
+        };
+        let mounted = Mounted::new(&canonical, &table, parts);
         Self::read(
             canonical,
             directory,
             &status,
             threads,
-            mounts,
+            mounted,
             HashSet::new(),
             #[cfg(test)]
             before_read,
@@ -274,17 +318,17 @@ impl UsageScan {
         directory: Directory,
         status: &EntryStatus,
         threads: NonZeroUsize,
-        mounts: fn(&Path) -> (BTreeSet<PathBuf>, Option<String>),
+        mounted: Mounted,
         known: HashSet<FileIdentity>,
         #[cfg(test)] before_read: Option<fn(&Path) -> bool>,
     ) -> Result<Self, ScanError> {
         let span = tracing::Span::current();
-        let (mounts, filesystem) = mounts(&canonical);
         tracing::info!(
             root = %canonical.display(),
-            filesystem = filesystem.as_deref().unwrap_or("unknown"),
+            filesystem = mounted.filesystem.as_deref().unwrap_or("unknown"),
             threads = threads.get(),
-            mounts = mounts.len(),
+            mounts = mounted.points.len(),
+            parts = ?mounted.parts,
             "disk usage analysis started"
         );
         let shared = Arc::new(Shared {
@@ -303,12 +347,12 @@ impl UsageScan {
             changed: Condvar::new(),
             cancelled: AtomicBool::new(false),
             outcome: OnceLock::new(),
-            mounts,
             known,
-            freed_told: filesystem
+            freed_told: mounted
+                .filesystem
                 .as_deref()
                 .is_some_and(|filesystem| !shares_data(filesystem)),
-            root_device: status.identity.device(),
+            mounted,
             counts: Counts::default(),
             started: Instant::now(),
             span,
@@ -358,6 +402,7 @@ impl UsageScan {
             of,
             threads,
             stop,
+            table,
             #[cfg(test)]
             None,
         )
@@ -368,6 +413,7 @@ impl UsageScan {
         of: NodeId,
         threads: NonZeroUsize,
         stop: &AtomicBool,
+        table: impl FnOnce() -> MountList,
         #[cfg(test)] before_read: Option<fn(&Path) -> bool>,
     ) -> Result<ReadAgain, AgainError> {
         let path = self.path(of).unwrap_or_default();
@@ -378,6 +424,7 @@ impl UsageScan {
             path,
             threads,
             stop,
+            table,
             #[cfg(test)]
             before_read,
         );
@@ -395,6 +442,7 @@ impl UsageScan {
         path: PathBuf,
         threads: NonZeroUsize,
         stop: &AtomicBool,
+        table: impl FnOnce() -> MountList,
         #[cfg(test)] before_read: Option<fn(&Path) -> bool>,
     ) -> Result<ReadAgain, AgainError> {
         if !self.settled() {
@@ -402,6 +450,9 @@ impl UsageScan {
         }
         let directory = self.open(of)?;
         let status = directory.status().map_err(FilesError::from)?;
+        let table = table();
+        let parts = still_below(&self.shared.mounted.parts, &path, &table.mounts);
+        let mounted = Mounted::new(&path, &table, parts);
         // Its lock let go before the reading starts.
         let known = lock(&self.shared.tree).linked_files();
         let scan = Self::read(
@@ -409,7 +460,7 @@ impl UsageScan {
             directory,
             &status,
             threads,
-            mounts_below,
+            mounted,
             known,
             #[cfg(test)]
             before_read,
@@ -556,20 +607,30 @@ impl UsageScan {
 
     /// Opens the directory `of` again, read by the analysis, from the
     /// filesystem root, name by name, never through a link ([`reach_with`]):
-    /// the root and each directory below it must still be the one the
-    /// analysis read there, none below the root a mount point;
-    /// [`FilesError::Gone`] when one is gone.
+    /// the root, or the last mount entered on the way, and each directory
+    /// below it must still be the one the analysis read there, none below it
+    /// a mount point; [`FilesError::Gone`] when one is gone.
     pub(crate) fn open(&self, of: NodeId) -> Result<Directory, FilesError> {
         let lineage = lock(&self.shared.tree)
             .read_lineage(of)
             .ok_or(FilesError::NotRead)?;
-        let names: Vec<&OsStr> = lineage.iter().map(|(name, _)| name.as_os_str()).collect();
+        let (mut base, mut identity) = (self.root.clone(), self.root_identity);
+        let mut below = lineage.as_slice();
+        let mut path = self.root.clone();
+        for (index, (name, listed)) in lineage.iter().enumerate() {
+            path.push(name);
+            if self.shared.mounted.parts.contains_key(&path) {
+                (base, identity) = (path.clone(), *listed);
+                below = &lineage[index + 1..];
+            }
+        }
+        let names: Vec<&OsStr> = below.iter().map(|(name, _)| name.as_os_str()).collect();
         let listed = |index: usize, status: &EntryStatus| {
-            lineage
+            below
                 .get(index)
                 .is_some_and(|&(_, expected)| still_listed(status, expected))
         };
-        match reach_with(&self.root, self.root_identity, &names, listed) {
+        match reach_with(&base, identity, &names, listed) {
             Ok(Some(reached)) => Ok(reached.directory),
             Ok(None) => Err(FilesError::Gone),
             Err(Unreached::Changed) => Err(FilesError::Changed),
@@ -579,7 +640,7 @@ impl UsageScan {
 
     /// Whether `path` is a mount point below the root, read at the start.
     pub(crate) fn is_mount(&self, path: &Path) -> bool {
-        self.shared.mounts.contains(path)
+        self.shared.mounted.points.contains(path)
     }
 
     /// The names of the subdirectories of `of` the analysis met.
@@ -662,6 +723,7 @@ fn finished(shared: &Shared, outcome: Outcome, left: usize, running: usize) {
         changed = read(&counts.changed),
         panicked = read(&counts.panicked),
         allocated_unknown = read(&counts.allocated_unknown),
+        entered_mounts = read(&counts.entered_mounts),
         other_mounts = read(&counts.other_mounts),
         counted_before = read(&counts.counted_before),
         left,
@@ -783,14 +845,15 @@ impl From<Unreached> for Failure {
 
 /// Whether a directory below the root, read again as `status`, is still the
 /// one listed as `expected` and no mount point: the rule [`UsageScan::open`]
-/// gives the way back down. The root may be one, as `/` is: [`reach_with`]
-/// judges it by its identity alone.
+/// gives the way back down. Where that way starts may be one, as `/` is, or a
+/// part of the disk mounted apart: [`reach_with`] judges it by its identity
+/// alone.
 fn still_listed(status: &EntryStatus, expected: FileIdentity) -> bool {
     status.identity == expected && status.mount_root != Some(true)
 }
 
-/// Opens the task's directory, checked to be the one listed, and reads it.
-fn open(source: Source) -> Result<(Directory, EntryStatus), Failure> {
+/// Opens the task's directory, at `path`, checked to be the one listed.
+fn open(source: Source, path: &Path) -> Result<(Directory, EntryStatus), Failure> {
     match source {
         Source::Root(directory) => {
             let status = directory.status()?;
@@ -801,6 +864,15 @@ fn open(source: Source) -> Result<(Directory, EntryStatus), Failure> {
             name,
             expected,
         } => okapi_platform::enter(&parent, &name, expected)?.ok_or(Failure::Gone),
+        Source::Part { expected } => {
+            let directory = reach_path(path)?.ok_or(Failure::Gone)?;
+            let status = directory.status()?;
+            if status.identity == expected {
+                Ok((directory, status))
+            } else {
+                Err(Failure::Changed)
+            }
+        }
     }
 }
 
@@ -827,18 +899,21 @@ struct Listed {
     subdirectories: Vec<(usize, Source, PathBuf)>,
 }
 
-/// Reads the entry `name` of `directory`, at `parent`.
+/// Reads the entry `name` of `directory`, at `parent` and on `device`.
 fn read_entry(
     shared: &Shared,
     parent: &Path,
     directory: &Arc<Directory>,
+    device: u64,
     name: OsString,
     listed: &mut Listed,
 ) {
     let path = parent.join(&name);
-    // A mount point is never even read: one that stopped answering would
-    // hold this thread for good.
-    if shared.mounts.contains(&path) {
+    let mount_point = shared.mounted.points.contains(&path);
+    let part = mount_point && shared.mounted.parts.contains_key(&path);
+    // Any other mount point is never even read: one that stopped answering
+    // would hold this thread for good.
+    if mount_point && !part {
         count(&shared.counts.other_mounts, 1);
         tracing::debug!(path = %path.display(), "mount not entered");
         listed.children.push(Child {
@@ -859,20 +934,24 @@ fn read_entry(
         }
     };
     if status.kind == EntryType::Directory {
-        let other_mount = status.other_mount(shared.root_device);
+        let other_mount = !part && status.other_mount(device);
         if other_mount {
             count(&shared.counts.other_mounts, 1);
             tracing::debug!(path = %path.display(), "mount not entered");
         } else {
-            listed.subdirectories.push((
-                listed.children.len(),
+            let expected = status.identity;
+            let source = if part {
+                Source::Part { expected }
+            } else {
                 Source::Child {
                     parent: Arc::clone(directory),
                     name: name.clone(),
-                    expected: status.identity,
-                },
-                path,
-            ));
+                    expected,
+                }
+            };
+            listed
+                .subdirectories
+                .push((listed.children.len(), source, path));
         }
         listed.children.push(Child {
             name,
@@ -948,10 +1027,14 @@ fn read_directory(shared: &Shared, task: Task) -> Vec<Task> {
     {
         cancel(shared);
     }
-    let (directory, status) = match open(task.source) {
+    let part = matches!(task.source, Source::Part { .. });
+    let (directory, status) = match open(task.source, &task.path) {
         Ok(opened) => opened,
         Err(failure) => return fail(failure),
     };
+    if part {
+        count(&shared.counts.entered_mounts, 1);
+    }
     let own = Size {
         files: 0,
         ..file_size(&status)
@@ -973,7 +1056,14 @@ fn read_directory(shared: &Shared, task: Task) -> Vec<Task> {
             listed.incomplete = true;
             break;
         }
-        read_entry(shared, &task.path, &directory, name, &mut listed);
+        read_entry(
+            shared,
+            &task.path,
+            &directory,
+            status.identity.device(),
+            name,
+            &mut listed,
+        );
     }
     let Listed {
         own,
@@ -1027,17 +1117,22 @@ mod tests {
         false
     }
 
-    fn no_mounts(_root: &Path) -> (BTreeSet<PathBuf>, Option<String>) {
-        (BTreeSet::new(), None)
+    fn no_mounts(_root: &Path) -> MountList {
+        MountList::default()
     }
 
     #[test]
     fn an_analysis_dropped_is_stopped() {
         let temporary = tempfile::tempdir().unwrap();
         std::fs::create_dir(temporary.path().join("slow")).unwrap();
-        let scan =
-            UsageScan::start_with(temporary.path(), NonZeroUsize::MIN, no_mounts, Some(slow))
-                .unwrap();
+        let scan = UsageScan::start_with(
+            temporary.path(),
+            NonZeroUsize::MIN,
+            Extent::Disk,
+            no_mounts,
+            Some(slow),
+        )
+        .unwrap();
         let shared = Arc::clone(&scan.shared);
         drop(scan);
         assert_eq!(shared.outcome.get(), Some(&Outcome::Cancelled));
@@ -1050,6 +1145,7 @@ mod tests {
         let scan = UsageScan::start_with(
             temporary.path(),
             NonZeroUsize::MIN,
+            Extent::Disk,
             no_mounts,
             Some(settling),
         )
@@ -1080,9 +1176,14 @@ mod tests {
     fn an_analysis_running_has_no_outcome_yet() {
         let temporary = tempfile::tempdir().unwrap();
         std::fs::create_dir(temporary.path().join("slow")).unwrap();
-        let scan =
-            UsageScan::start_with(temporary.path(), NonZeroUsize::MIN, no_mounts, Some(slow))
-                .unwrap();
+        let scan = UsageScan::start_with(
+            temporary.path(),
+            NonZeroUsize::MIN,
+            Extent::Disk,
+            no_mounts,
+            Some(slow),
+        )
+        .unwrap();
         assert_eq!(scan.wait(Duration::from_millis(10)), None);
         assert_eq!(scan.wait(Duration::from_secs(20)), Some(Outcome::Complete));
     }

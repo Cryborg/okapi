@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::Path;
 
-use okapi_platform::{Device, Mount, MountClass, MountList};
+use okapi_platform::{Mount, MountClass, MountList, mount_of};
 use okapi_tools::disk_usage::{Entry, FileEntry, FileKind, NodeId, NodeState, shares_data};
 
 /// How many readings of the screen (every half second) between two sorts
@@ -49,7 +49,7 @@ pub(crate) enum LineState {
     Unreadable(std::io::ErrorKind),
     /// Changed while it was read: no size.
     Changed,
-    /// Another disk, or a part of this one mounted apart: never entered.
+    /// Another disk, or a part of this one mounted apart, not entered.
     OtherMount,
     /// A name of a file counted in the folder `NodeId`: no size here.
     CountedElsewhere(NodeId),
@@ -391,7 +391,7 @@ pub(crate) const fn unexplained(taken: u64, seen: u64) -> u64 {
 /// the mount point of a filesystem on a block device, mounted nowhere else
 /// (no bind mount) and whose files never share their data.
 pub(crate) fn unexplained_told(root: &Path, mounts: &MountList) -> bool {
-    let Some(mount) = mounts.mounts.iter().find(|mount| mount.mount_point == root) else {
+    let Some(mount) = mounted_at(root, &mounts.mounts) else {
         return false;
     };
     mount.class == MountClass::Block
@@ -399,18 +399,21 @@ pub(crate) fn unexplained_told(root: &Path, mounts: &MountList) -> bool {
         && mounts
             .mounts
             .iter()
-            .filter(|other| other.device == mount.device)
+            .filter(|other| other.shares_disk_with(mount))
             .count()
             == 1
 }
 
-/// The disk `path` is on: the device of the deepest mount that holds it.
-pub(crate) fn disk_of(path: &Path, mounts: &[Mount]) -> Option<Device> {
-    mounts
-        .iter()
-        .filter(|mount| path.starts_with(&mount.mount_point))
-        .max_by_key(|mount| mount.mount_point.components().count())
-        .map(|mount| mount.device)
+/// The mount seen at `point`: the last of several hides the others.
+fn mounted_at<'a>(point: &Path, mounts: &'a [Mount]) -> Option<&'a Mount> {
+    mounts.iter().rfind(|mount| mount.mount_point == point)
+}
+
+/// Whether what is mounted at `path` is of the disk `root` is on.
+pub(crate) fn is_mounted_apart(path: &Path, root: &Path, mounts: &[Mount]) -> bool {
+    mounted_at(path, mounts)
+        .zip(mount_of(root, mounts))
+        .is_some_and(|(mount, start)| mount.shares_disk_with(start))
 }
 
 /// The folders from the root down to the one shown.
@@ -483,6 +486,7 @@ impl Navigation {
 mod tests {
     use std::path::PathBuf;
 
+    use okapi_platform::Device;
     use okapi_tools::disk_usage::Size;
 
     use super::*;
@@ -988,9 +992,10 @@ mod tests {
                 major: 8,
                 minor: device,
             },
+            root: PathBuf::from("/"),
             mount_point: PathBuf::from(point),
             filesystem: "ext4".into(),
-            source: "/dev/sda".into(),
+            source: format!("/dev/sda{device}"),
             class,
         }
     }
@@ -1008,6 +1013,11 @@ mod tests {
         assert!(unexplained_told(Path::new("/data"), &alone));
         assert!(unexplained_told(Path::new("/"), &alone));
         assert!(!unexplained_told(Path::new("/home/me"), &alone), "a folder");
+        let automounted = list(vec![
+            mount(9, "/data", MountClass::Virtual),
+            mount(2, "/data", MountClass::Block),
+        ]);
+        assert!(unexplained_told(Path::new("/data"), &automounted));
         let subvolumes = list(vec![
             mount(1, "/", MountClass::Block),
             mount(1, "/home", MountClass::Block),
@@ -1027,25 +1037,29 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_is_on_the_disk_of_the_deepest_mount_holding_it() {
+    fn a_mount_of_the_disk_analyzed_is_told_from_another_disk() {
+        let subvolume = |device, point| Mount {
+            filesystem: "btrfs".into(),
+            source: "/dev/sda1".into(),
+            ..mount(device, point, MountClass::Block)
+        };
         let mounts = [
-            mount(1, "/", MountClass::Block),
-            mount(2, "/home", MountClass::Block),
+            subvolume(1, "/"),
+            subvolume(1, "/home"),
+            subvolume(2, "/.snapshots"),
             mount(3, "/home/me/usb", MountClass::Block),
+            mount(3, "/home/me/usb/again", MountClass::Block),
+            mount(3, "/srv", MountClass::Block),
+            subvolume(4, "/srv"),
         ];
-        let device = |minor| Some(Device { major: 8, minor });
-        assert_eq!(disk_of(Path::new("/home/me"), &mounts), device(2));
-        assert_eq!(
-            disk_of(Path::new("/home/me/usb/photos"), &mounts),
-            device(3)
-        );
-        assert_eq!(disk_of(Path::new("/srv"), &mounts), device(1));
-        assert_eq!(
-            disk_of(Path::new("/homework"), &mounts),
-            device(1),
-            "by components"
-        );
-        assert_eq!(disk_of(Path::new("/srv"), &[]), None);
+        let apart = |path, root| is_mounted_apart(Path::new(path), Path::new(root), &mounts);
+        assert!(apart("/home", "/"));
+        assert!(apart("/.snapshots", "/"), "its own device, as on openSUSE");
+        assert!(!apart("/home/me/usb", "/"));
+        assert!(!apart("/home/me/usb/again", "/"));
+        assert!(apart("/home/me/usb/again", "/home/me/usb"));
+        assert!(apart("/srv", "/"), "the last mounted there is the one seen");
+        assert!(!apart("/mnt", "/"), "mounted since");
     }
 
     #[test]

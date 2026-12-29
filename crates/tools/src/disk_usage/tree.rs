@@ -67,7 +67,7 @@ pub enum NodeState {
     /// nothing any more, and that is no doubt (a cache always loses some).
     /// One replaced by a file or a link is [`Self::Changed`].
     Gone,
-    /// The root of another mount: never entered, it adds nothing.
+    /// The root of another mount, not entered: it adds nothing.
     OtherMount,
 }
 

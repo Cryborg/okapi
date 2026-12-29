@@ -2,9 +2,9 @@
 //! node keeps the total of its whole subtree, kept up to date as directories
 //! are read, so that a view of a directory costs only its children. A file
 //! of several names is counted once, under the first of them by path: the
-//! same whatever the order the directories are read in.
+//! same whatever the order the directories are read in, or read again.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io;
 
@@ -131,6 +131,8 @@ pub(crate) struct LinkedName {
     pub(crate) identity: FileIdentity,
     pub(crate) name: OsString,
     pub(crate) size: Size,
+    /// How many names the file has on the disk.
+    pub(crate) links: u64,
 }
 
 /// A name of a file, in the directory that lists it.
@@ -141,11 +143,24 @@ struct Name {
 }
 
 /// A file of several names: what it takes, counted in the directory of the
-/// first of its names met, by path.
+/// first of them by path. The others wait for that one to go.
 #[derive(Debug)]
 struct Linked {
     size: Size,
+    /// How many names it had on the disk when it was first met.
+    links: u64,
     first: Name,
+    others: Vec<Name>,
+}
+
+impl Linked {
+    fn names(&self) -> impl Iterator<Item = &Name> {
+        std::iter::once(&self.first).chain(&self.others)
+    }
+
+    fn into_names(self) -> impl Iterator<Item = Name> {
+        std::iter::once(self.first).chain(self.others)
+    }
 }
 
 /// What recording a directory did.
@@ -160,8 +175,9 @@ pub(crate) struct Recorded {
 }
 
 /// The directories met, the root first; a child always comes after its
-/// parent.
-#[derive(Debug)]
+/// parent. Those a second reading replaced stay, out of the reach of the
+/// root, for [`Tree::successor`] to know them.
+#[derive(Debug, Default)]
 pub(crate) struct Tree {
     nodes: Vec<Node>,
     /// The files of several names met.
@@ -254,21 +270,188 @@ impl Tree {
                 linked.identity,
                 Linked {
                     size: linked.size,
+                    links: linked.links,
                     first: met,
+                    others: Vec::new(),
                 },
             );
             return Some(linked.size);
         };
-        if self.path_of(&met) < self.path_of(&known.first) {
-            // As counted: a file that grew meanwhile leaves no remainder.
-            let (size, counter) = (known.size, known.first.directory);
+        let earlier = self.path_of(&met) < self.path_of(&known.first);
+        // As counted: a file that grew meanwhile leaves no remainder.
+        let (size, counter) = (known.size, known.first.directory);
+        if earlier {
             self.uncount(counter, size);
             self.count(id, size);
-            if let Some(known) = self.linked.get_mut(&linked.identity) {
-                known.first = met;
-            }
+        }
+        if let Some(known) = self.linked.get_mut(&linked.identity) {
+            let other = if earlier {
+                std::mem::replace(&mut known.first, met)
+            } else {
+                met
+            };
+            known.others.push(other);
         }
         None
+    }
+
+    /// The files of several names met.
+    pub(crate) fn linked_files(&self) -> HashSet<FileIdentity> {
+        self.linked.keys().copied().collect()
+    }
+
+    /// Counts a file of `size`, counted nowhere, under the first of
+    /// `names`; one without a name left is forgotten.
+    fn settle(&mut self, identity: FileIdentity, size: Size, links: u64, mut names: Vec<Name>) {
+        let Some(first) = (0..names.len()).min_by(|one, other| {
+            self.path_of(&names[*one])
+                .cmp(&self.path_of(&names[*other]))
+        }) else {
+            return;
+        };
+        let first = names.swap_remove(first);
+        self.count(first.directory, size);
+        self.linked.insert(
+            identity,
+            Linked {
+                size,
+                links,
+                first,
+                others: names,
+            },
+        );
+    }
+
+    /// Takes `identity` out of the files of several names, and what it takes
+    /// off where it was counted.
+    fn unsettle(&mut self, identity: FileIdentity) -> Option<Linked> {
+        let linked = self.linked.remove(&identity)?;
+        self.uncount(linked.first.directory, linked.size);
+        Some(linked)
+    }
+
+    /// The directory `id` and every one below it.
+    fn subtree(&self, id: NodeId) -> HashSet<NodeId> {
+        let mut found = HashSet::new();
+        let mut waiting = vec![id];
+        while let Some(id) = waiting.pop() {
+            found.insert(id);
+            waiting.extend(self.children(id));
+        }
+        found
+    }
+
+    /// Whether `read` can take the place of `id`: the same directory, read
+    /// both times, `id` itself not replaced since.
+    fn is_same_read(&self, id: NodeId, read: &Self) -> bool {
+        let read = read.node(NodeId::ROOT);
+        self.node(id).zip(read).is_some_and(|(before, now)| {
+            self.successor(id) == Some(id)
+                && before.identity == now.identity
+                && before.state == NodeState::Read
+                && now.state == NodeState::Read
+        })
+    }
+
+    /// Puts `read`, the directory `id` read again whole, in the place of
+    /// what `id` held: `id` stays, the directories below it are new ones
+    /// ([`Self::successor`]), its ancestors follow. A file with names on
+    /// both sides stays counted once, under the first of those known: those
+    /// outside are forgotten once `read` has every name on the disk.
+    /// `false`, nothing changed, when `read` is not that directory.
+    pub(crate) fn replace(&mut self, id: NodeId, read: Self) -> bool {
+        let shift = self.nodes.len().saturating_sub(1);
+        if !self.is_same_read(id, &read) || u32::try_from(shift + read.nodes.len()).is_err() {
+            return false;
+        }
+        self.forget_names_in(&self.subtree(id));
+        // The root of `read` is `id`, those below it follow the nodes there.
+        let moved = |NodeId(index): NodeId| match index {
+            0 => id,
+            // Below the count checked above.
+            index => NodeId(index + u32::try_from(shift).unwrap_or(u32::MAX)),
+        };
+        let mut nodes = read.nodes.into_iter().map(|node| Node {
+            parent: node.parent.map(moved),
+            first_child: moved(NodeId(node.first_child)).0,
+            ..node
+        });
+        let Some(root) = nodes.next() else {
+            return false;
+        };
+        self.nodes.extend(nodes);
+        let parent = self.nodes[id.index()].parent;
+        let node = &mut self.nodes[id.index()];
+        let (total, doubts) = (node.total, node.doubts);
+        *node = Node {
+            name: std::mem::take(&mut node.name),
+            parent,
+            ..root
+        };
+        let change = i64::from(node.doubts) - i64::from(doubts);
+        let now = node.total;
+        if let Some(parent) = parent {
+            self.uncount(parent, total);
+            self.count(parent, now);
+            self.add_doubts(parent, change);
+        }
+        for (identity, linked) in read.linked {
+            let (size, links) = (linked.size, linked.links);
+            let mut names: Vec<Name> = linked
+                .into_names()
+                .map(|name| Name {
+                    directory: moved(name.directory),
+                    ..name
+                })
+                .collect();
+            // Counted in what was read: counted again among all its names.
+            if let Some(first) = names.first() {
+                self.uncount(first.directory, size);
+            }
+            let outside = self.unsettle(identity);
+            // As many names here as on the disk: those outside went.
+            if usize::try_from(links).unwrap_or(usize::MAX) > names.len() {
+                names.extend(outside.into_iter().flat_map(Linked::into_names));
+            }
+            self.settle(identity, size, links, names);
+        }
+        true
+    }
+
+    /// Forgets the names in `directories` of the files of several names:
+    /// each is counted among those left.
+    fn forget_names_in(&mut self, directories: &HashSet<NodeId>) {
+        let touched: Vec<FileIdentity> = self
+            .linked
+            .iter()
+            .filter(|(_, linked)| {
+                linked
+                    .names()
+                    .any(|name| directories.contains(&name.directory))
+            })
+            .map(|(identity, _)| *identity)
+            .collect();
+        for identity in touched {
+            if let Some(linked) = self.unsettle(identity) {
+                let (size, links) = (linked.size, linked.links);
+                let left = linked
+                    .into_names()
+                    .filter(|name| !directories.contains(&name.directory))
+                    .collect();
+                self.settle(identity, size, links, left);
+            }
+        }
+    }
+
+    /// The directory now at the path of `id`, itself unless it was replaced
+    /// ([`Self::replace`]); `None` when there is none any more.
+    pub(crate) fn successor(&self, id: NodeId) -> Option<NodeId> {
+        self.names(id)?
+            .iter()
+            .try_fold(NodeId::ROOT, |parent, name| {
+                self.children(parent)
+                    .find(|child| self.node(*child).is_some_and(|node| node.name == *name))
+            })
     }
 
     /// Records the directory `id` read: what it holds itself (`own`: its
@@ -692,6 +875,7 @@ mod tests {
             identity: FileIdentity::new(1, 1000),
             name: name.into(),
             size: size(100, 0),
+            links: 2,
         }
     }
 
@@ -784,5 +968,117 @@ mod tests {
         tree.record(a, size(0, 1), vec![grown], false, Vec::new());
         assert_eq!(total(&tree, b), (0, 1, false));
         assert_eq!(total(&tree, NodeId::ROOT), (100, 2, false));
+    }
+
+    /// The folder `b`, read again on its own: `children` below it.
+    fn read_again(name: &str, own: Size, linked: Vec<LinkedName>, children: Vec<Child>) -> Tree {
+        let identity = directory(name).identity.unwrap();
+        let mut tree = Tree::new(name.into(), identity);
+        tree.record(NodeId::ROOT, own, linked, false, children);
+        tree
+    }
+
+    #[test]
+    fn a_folder_read_again_replaces_what_it_held_up_to_the_root() {
+        let mut tree = tree();
+        let [a, b] = record(
+            &mut tree,
+            NodeId::ROOT,
+            size(4, 1),
+            false,
+            vec![directory("a"), directory("b")],
+        )
+        .try_into()
+        .unwrap();
+        record(&mut tree, a, size(30, 3), false, Vec::new());
+        let [kept, gone] = record(
+            &mut tree,
+            b,
+            size(200, 2),
+            false,
+            vec![directory("kept"), directory("gone")],
+        )
+        .try_into()
+        .unwrap();
+        record(&mut tree, kept, size(1000, 7), false, Vec::new());
+        tree.fail(gone, NodeState::Changed);
+        assert_eq!(total(&tree, NodeId::ROOT), (1234, 13, true));
+
+        let mut read = read_again("b", size(50, 1), Vec::new(), vec![directory("kept")]);
+        let [inner] = record(
+            &mut read,
+            NodeId(1),
+            size(600, 2),
+            false,
+            vec![directory("inner")],
+        )
+        .try_into()
+        .unwrap();
+        record(&mut read, inner, size(7, 1), false, Vec::new());
+        assert!(tree.replace(b, read));
+        assert_eq!(total(&tree, b), (657, 4, false));
+        assert_eq!(total(&tree, a), (30, 3, false), "untouched");
+        assert_eq!(total(&tree, NodeId::ROOT), (691, 8, false), "no doubt left");
+        let now = tree.successor(kept).unwrap();
+        assert_ne!(now, kept);
+        assert_eq!(total(&tree, now), (607, 3, false));
+        assert_eq!(tree.child_names(now), ["inner"]);
+        let inner = tree.children(now).next().unwrap();
+        assert_eq!(tree.names(inner).unwrap(), ["b", "kept", "inner"]);
+        assert_eq!(tree.successor(gone), None);
+        let late = read_again("kept", size(9, 9), Vec::new(), Vec::new());
+        assert!(!tree.replace(kept, late), "replaced itself since");
+        assert_eq!(total(&tree, NodeId::ROOT), (691, 8, false));
+        assert_eq!([a, b].map(|id| tree.successor(id)), [Some(a), Some(b)]);
+    }
+
+    #[test]
+    fn a_folder_that_is_another_one_replaces_nothing() {
+        let (mut tree, a, _) = two_names(true);
+        let other = read_again("z", size(9, 9), Vec::new(), Vec::new());
+        assert!(!tree.replace(a, other));
+        let unread = Tree::new("a".into(), directory("a").identity.unwrap());
+        assert!(!tree.replace(a, unread), "never read");
+        assert_eq!(total(&tree, a), (101, 1, false));
+        assert_eq!(total(&tree, NodeId::ROOT), (121, 2, false));
+    }
+
+    #[test]
+    fn a_file_named_inside_and_outside_stays_counted_once_when_either_is_read_again() {
+        for first_a in [true, false] {
+            for (folder, own) in [("a", size(1, 1)), ("b", size(20, 1))] {
+                let (mut tree, a, b) = two_names(first_a);
+                let id = if folder == "a" { a } else { b };
+                let read = read_again(folder, own, vec![linked("shared")], Vec::new());
+                assert!(tree.replace(id, read));
+                assert_eq!(total(&tree, a), (101, 1, false), "{folder} read again");
+                assert_eq!(total(&tree, b), (20, 1, false), "{folder} read again");
+                assert_eq!(total(&tree, NodeId::ROOT), (121, 2, false));
+            }
+        }
+    }
+
+    #[test]
+    fn a_file_whose_first_name_went_is_counted_under_the_next_one() {
+        let (mut tree, a, b) = two_names(true);
+        let read = |name, own, linked| read_again(name, own, linked, Vec::new());
+        assert!(tree.replace(a, read("a", size(1, 0), Vec::new())));
+        assert_eq!(total(&tree, a), (1, 0, false));
+        assert_eq!(total(&tree, b), (120, 1, false));
+        assert_eq!(total(&tree, NodeId::ROOT), (121, 1, false));
+        assert_eq!(tree.counted_in(linked("shared").identity), Some(b));
+        // Back, larger: its size as last read, where it is counted again.
+        let grown = LinkedName {
+            size: size(900, 0),
+            ..linked("shared")
+        };
+        assert!(tree.replace(a, read("a", size(1, 1), vec![grown])));
+        assert_eq!(total(&tree, a), (901, 1, false));
+        assert_eq!(total(&tree, b), (20, 1, false));
+        // Gone from both: forgotten.
+        assert!(tree.replace(a, read("a", size(1, 0), Vec::new())));
+        assert!(tree.replace(b, read("b", size(20, 0), Vec::new())));
+        assert_eq!(total(&tree, NodeId::ROOT), (21, 0, false));
+        assert_eq!(tree.counted_in(linked("shared").identity), None);
     }
 }

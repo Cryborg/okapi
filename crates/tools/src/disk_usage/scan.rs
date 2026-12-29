@@ -2,7 +2,7 @@
 //! to read, depth first. A directory is opened from its parent, never through
 //! a link, and checked to be the one listed; a mount point is never entered.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::num::NonZeroUsize;
@@ -23,6 +23,8 @@ const MOST_THREADS: usize = 8;
 /// How many entries of a directory are read between two looks at the
 /// cancellation.
 const CANCEL_LOOK_EVERY: usize = 1024;
+/// How often a directory being read again looks whether it is to stop.
+const STOP_LOOK_EVERY: Duration = Duration::from_millis(50);
 
 /// The threads an analysis uses by default: one per processor, at most
 /// [`MOST_THREADS`].
@@ -56,6 +58,27 @@ pub enum FilesError {
     Gone,
     #[error(transparent)]
     Io(#[from] io::Error),
+}
+
+/// Why a directory was not read again ([`UsageScan::read_again`]).
+#[derive(Debug, thiserror::Error)]
+pub enum AgainError {
+    #[error("stopped")]
+    Stopped,
+    #[error("the analysis still reads")]
+    Unsettled,
+    #[error(transparent)]
+    Folder(#[from] FilesError),
+    #[error(transparent)]
+    Start(#[from] ScanError),
+}
+
+/// A directory of an analysis, read again whole: for
+/// [`UsageScan::replace`].
+#[derive(Debug)]
+pub struct ReadAgain {
+    of: NodeId,
+    tree: Tree,
 }
 
 /// How an analysis ended.
@@ -143,6 +166,10 @@ struct Shared {
     /// The mount points below the root, read once: never touched, a mount
     /// that stopped answering would hold a thread for good.
     mounts: BTreeSet<PathBuf>,
+    /// The files that had several names when the folder was read before:
+    /// said with their identity even with a single one left, those they had
+    /// elsewhere still waiting in the tree this one goes into.
+    known: HashSet<FileIdentity>,
     root_device: u64,
     counts: Counts,
     started: Instant,
@@ -216,6 +243,30 @@ impl UsageScan {
             tracing::warn!(%error, "folder to analyze not opened");
             ScanError::Root(error)
         })?;
+        Self::read(
+            canonical,
+            directory,
+            &status,
+            threads,
+            mounts,
+            HashSet::new(),
+            #[cfg(test)]
+            before_read,
+        )
+    }
+
+    /// Reads `directory`, opened at `canonical` and read as `status`, on
+    /// `threads` threads, `known` the files known to have had several names.
+    fn read(
+        canonical: PathBuf,
+        directory: Directory,
+        status: &EntryStatus,
+        threads: NonZeroUsize,
+        mounts: fn(&Path) -> (BTreeSet<PathBuf>, Option<String>),
+        known: HashSet<FileIdentity>,
+        #[cfg(test)] before_read: Option<fn(&Path) -> bool>,
+    ) -> Result<Self, ScanError> {
+        let span = tracing::Span::current();
         let (mounts, filesystem) = mounts(&canonical);
         tracing::info!(
             root = %canonical.display(),
@@ -241,10 +292,11 @@ impl UsageScan {
             cancelled: AtomicBool::new(false),
             outcome: OnceLock::new(),
             mounts,
+            known,
             root_device: status.identity.device(),
             counts: Counts::default(),
             started: Instant::now(),
-            span: span.clone(),
+            span,
             #[cfg(test)]
             before_read,
         });
@@ -267,6 +319,138 @@ impl UsageScan {
             root: canonical,
             root_identity: status.identity,
         })
+    }
+
+    /// Reads the directory `of` again, whole, apart from the analysis: what
+    /// it holds changes only with [`Self::replace`]. Reached as
+    /// [`Self::files`] reaches it, and checked to be there still once read.
+    /// `stop`, once `true`, stops it. It waits for the disk: never called on
+    /// the interface's thread.
+    ///
+    /// # Errors
+    ///
+    /// [`AgainError::Stopped`]; [`AgainError::Unsettled`] while a thread of
+    /// the analysis reads; [`AgainError::Folder`] when `of` was not read, is
+    /// gone, is no longer the directory the analysis read, or cannot be
+    /// listed; [`AgainError::Start`] when the system gives no thread.
+    pub fn read_again(
+        &self,
+        of: NodeId,
+        threads: NonZeroUsize,
+        stop: &AtomicBool,
+    ) -> Result<ReadAgain, AgainError> {
+        self.read_again_with(
+            of,
+            threads,
+            stop,
+            #[cfg(test)]
+            None,
+        )
+    }
+
+    pub(crate) fn read_again_with(
+        &self,
+        of: NodeId,
+        threads: NonZeroUsize,
+        stop: &AtomicBool,
+        #[cfg(test)] before_read: Option<fn(&Path) -> bool>,
+    ) -> Result<ReadAgain, AgainError> {
+        let path = self.path(of).unwrap_or_default();
+        let span = tracing::info_span!(parent: self.span(), "again", path = %path.display());
+        let _entered = span.enter();
+        let read = self.read_apart(
+            of,
+            path,
+            threads,
+            stop,
+            #[cfg(test)]
+            before_read,
+        );
+        match &read {
+            Ok(_) => {}
+            Err(AgainError::Stopped) => tracing::info!("folder not read again: stopped"),
+            Err(error) => tracing::warn!(%error, "folder not read again"),
+        }
+        read
+    }
+
+    fn read_apart(
+        &self,
+        of: NodeId,
+        path: PathBuf,
+        threads: NonZeroUsize,
+        stop: &AtomicBool,
+        #[cfg(test)] before_read: Option<fn(&Path) -> bool>,
+    ) -> Result<ReadAgain, AgainError> {
+        if !self.settled() {
+            return Err(AgainError::Unsettled);
+        }
+        let directory = self.open(of)?;
+        let status = directory.status().map_err(FilesError::from)?;
+        // Its lock let go before the reading starts.
+        let known = lock(&self.shared.tree).linked_files();
+        let scan = Self::read(
+            path,
+            directory,
+            &status,
+            threads,
+            mounts_below,
+            known,
+            #[cfg(test)]
+            before_read,
+        )?;
+        let outcome = loop {
+            // Its threads end on their own as it is dropped.
+            if stop.load(Ordering::Acquire) {
+                return Err(AgainError::Stopped);
+            }
+            if let Some(outcome) = scan.wait(STOP_LOOK_EVERY) {
+                break outcome;
+            }
+        };
+        if outcome == Outcome::Cancelled {
+            return Err(AgainError::Stopped);
+        }
+        let tree = std::mem::take(&mut *lock(&scan.shared.tree));
+        match tree.view(NodeId::ROOT).map(|view| view.directory.state) {
+            Some(NodeState::Read) => {}
+            Some(NodeState::Unreadable(kind)) => {
+                return Err(FilesError::Io(kind.into()).into());
+            }
+            Some(NodeState::Gone) => return Err(FilesError::Gone.into()),
+            _ => return Err(FilesError::Changed.into()),
+        }
+        // Moved or removed meanwhile, what was read is of another place.
+        self.open(of)?;
+        Ok(ReadAgain { of, tree })
+    }
+
+    /// Puts a directory read again in the place of what it held: its
+    /// ancestors follow, the directories below it are new ones
+    /// ([`Self::successor`]). In memory only. `false`, nothing changed, when
+    /// it is not of this analysis, or was replaced since.
+    pub fn replace(&self, again: ReadAgain) -> bool {
+        let ReadAgain { of, tree } = again;
+        let _entered = self.span().enter();
+        let started = Instant::now();
+        let mut held = lock(&self.shared.tree);
+        let before = held.view(of).map(|view| view.directory.total);
+        let replaced = held.replace(of, tree);
+        let after = held.view(of).map(|view| view.directory.total);
+        drop(held);
+        if replaced {
+            tracing::info!(?of, ?before, ?after, elapsed = ?started.elapsed(), "folder replaced as read again");
+        } else {
+            tracing::warn!(?of, "folder read again not the one there: kept as it was");
+        }
+        replaced
+    }
+
+    /// The directory now where `of` was: itself, unless one above it was
+    /// read again ([`Self::replace`]); `None` when it is there no more.
+    #[must_use]
+    pub fn successor(&self, of: NodeId) -> Option<NodeId> {
+        lock(&self.shared.tree).successor(of)
     }
 
     /// Stops the analysis, if it runs: what was read stays. A thread held in
@@ -669,11 +853,12 @@ fn read_entry(
         count(&shared.counts.allocated_unknown, 1);
     }
     let mut size = file_size(&status);
-    if status.links > 1 {
+    if status.links > 1 || shared.known.contains(&status.identity) {
         listed.linked.push(LinkedName {
             identity: status.identity,
             name,
             size: Size { files: 0, ..size },
+            links: status.links,
         });
         size = Size {
             files: size.files,

@@ -1785,6 +1785,22 @@ msgid "Changer"
 msgstr "Change"
 
 msgctxt "Browse"
+msgid "Réanalyse en cours"
+msgstr "Analyzing again"
+
+msgctxt "Browse"
+msgid "Réanalyser ce dossier"
+msgstr "Analyze this folder again"
+
+msgctxt "Browse"
+msgid "Ce dossier a été supprimé ou remplacé depuis l'analyse. Réanalysez le dossier qui le contient."
+msgstr "This folder was removed or replaced since the analysis. Analyze the folder that contains it again."
+
+msgctxt "Browse"
+msgid "Ce dossier n'a pas pu être réanalysé : ses tailles datent de l'analyse précédente."
+msgstr "This folder could not be analyzed again: its sizes are from the previous analysis."
+
+msgctxt "Browse"
 msgid "Analyser à nouveau"
 msgstr "Analyze again"
 

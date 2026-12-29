@@ -2502,6 +2502,11 @@ fn main() {
         // With the keys, running first: its end gives the list the focus.
         "disk-scanning" | "disk-result-keys" => disk(&app, ui::DiskStep::Scanning, language),
         "disk-result" | "disk-result-small" => disk(&app, ui::DiskStep::Result, language),
+        "disk-refreshing" | "disk-refreshing-small" => {
+            disk(&app, ui::DiskStep::Result, language);
+            app.global::<ui::DiskUsage>().set_refreshing(true);
+            app.global::<ui::DiskUsage>().set_refreshing_here(true);
+        }
         other if let Some(state) = updates_state(other) => updates(&app, state, language),
         "apps" => apps(&app, true, false, language),
         "apps-small" => apps(&app, false, false, language),

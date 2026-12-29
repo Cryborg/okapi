@@ -1,8 +1,8 @@
 //! The disk usage screen: an analysis of the home folder or of a volume
 //! (`okapi_tools::disk_usage`) on threads of its own, read every half second
 //! folder by folder, its lines sorted and gathered (`rows`), the folder
-//! chosen opened in the file manager through the desktop portal
-//! (`crate::portal`).
+//! shown read again on its own when asked, the one chosen opened in the
+//! file manager through the desktop portal (`crate::portal`).
 //! Nothing here removes anything.
 
 mod rows;
@@ -13,14 +13,16 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Duration;
 
 use jiff::Timestamp;
-use okapi_platform::MountList;
+use okapi_platform::{MountList, Space};
 use okapi_rules::Language;
 use okapi_tools::disk_usage::{
-    FileEntry, FilesError, NodeId, Outcome, ScanError, UsageScan, View, default_threads,
+    AgainError, FileEntry, FilesError, NodeId, NodeState, Outcome, ReadAgain, ScanError, UsageScan,
+    View, default_threads,
 };
 use okapi_tools::monitor::{Unavailable, Volume, VolumeKind, VolumeSpace};
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
@@ -144,6 +146,26 @@ struct FilesReading {
     wait: slint::Timer,
 }
 
+/// A folder being read again, apart from what the screen shows:
+/// stopped as it is dropped.
+struct Refreshing {
+    folder: NodeId,
+    receiver: Receiver<Result<Refreshed, AgainError>>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for Refreshing {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+    }
+}
+
+/// A folder read again, and the space of the volume analyzed then.
+struct Refreshed {
+    again: ReadAgain,
+    space: Option<Space>,
+}
+
 /// The files of a folder, as read again: a failure is kept, never read
 /// again on each reading.
 #[derive(Debug)]
@@ -196,6 +218,7 @@ struct State {
     shown: Vec<Shown>,
     files: Option<(NodeId, Files)>,
     files_reading: Option<FilesReading>,
+    refreshing: Option<Refreshing>,
     /// The call to the file manager awaited.
     calls: Calls,
     timer: slint::Timer,
@@ -273,6 +296,7 @@ impl DiskUsageScreen {
             shown: Vec::new(),
             files: None,
             files_reading: None,
+            refreshing: None,
             calls: Calls::default(),
             timer: slint::Timer::default(),
             minutes_timer: slint::Timer::default(),
@@ -295,6 +319,7 @@ impl DiskUsageScreen {
         disk.on_stop(on(Self::stop));
         disk.on_change(on(Self::change));
         disk.on_again(on(Self::again));
+        disk.on_refresh(on(Self::refresh));
         disk.on_up(on(Self::up));
         disk.on_close_detail(on(Self::close_detail));
         disk.on_open_chosen(on(Self::open_chosen));
@@ -325,22 +350,27 @@ impl DiskUsageScreen {
                 Self(state).list_focus(focused);
             }
         });
-        let weak = Rc::downgrade(&screen.0);
+        screen.measure_trail(&disk);
+        screen.set_step(ui::DiskStep::Start);
+        screen
+    }
+
+    /// Cuts the trail to its room, told by the page as it is drawn.
+    fn measure_trail(&self, disk: &ui::DiskUsage<'_>) {
+        let weak = Rc::downgrade(&self.0);
         disk.on_trail_room(move |room, ellipsis| {
             if let Some(state) = weak.upgrade() {
                 state.borrow_mut().trail.room(room, ellipsis);
                 Self(state).cut_trail();
             }
         });
-        let weak = Rc::downgrade(&screen.0);
+        let weak = Rc::downgrade(&self.0);
         disk.on_trail_measured(move |index, width| {
             if let (Some(state), Ok(index)) = (weak.upgrade(), usize::try_from(index)) {
                 state.borrow_mut().trail.measured(index, width);
                 Self(state).cut_trail();
             }
         });
-        screen.set_step(ui::DiskStep::Start);
-        screen
     }
 
     fn point(&self, index: Option<usize>) {
@@ -437,6 +467,7 @@ impl DiskUsageScreen {
         self.0.borrow_mut().tick += 1;
         self.take_opening();
         self.take_files();
+        self.take_refreshed();
         self.follow_end();
         self.show_folder(false);
     }
@@ -648,6 +679,7 @@ impl DiskUsageScreen {
             let disk = window.global::<ui::DiskUsage>();
             disk.set_start_refused(ui::DiskRefusal::None);
             disk.set_open_refused(false);
+            disk.set_refresh_refused(ui::DiskRefreshRefusal::None);
             disk.set_chosen(-1);
             disk.set_current(0);
             disk.set_phase(ui::DiskPhase::Running);
@@ -743,7 +775,11 @@ impl DiskUsageScreen {
             let current = self.0.borrow().navigation.current();
             self.read_files(current);
         }
-        if matches!(self.0.borrow().phase, Phase::Ended(_)) {
+        let resting = {
+            let state = self.0.borrow();
+            matches!(state.phase, Phase::Ended(_)) && state.refreshing.is_none()
+        };
+        if resting {
             let settled = scan.settled();
             let readings = {
                 let mut state = self.0.borrow_mut();
@@ -799,6 +835,7 @@ impl DiskUsageScreen {
         state.files_reading = None;
         state.minutes_timer.stop();
         drop(state);
+        self.end_refresh();
         self.forget_open_call();
     }
 
@@ -814,6 +851,10 @@ impl DiskUsageScreen {
     }
 
     fn stop(&self) {
+        if self.end_refresh() {
+            tracing::info!("folder read again stopped by the user");
+            return;
+        }
         let opening = self.0.borrow().opening.is_some();
         if opening {
             tracing::info!("disk usage stopped while opening");
@@ -894,6 +935,184 @@ impl DiskUsageScreen {
         }
     }
 
+    /// Reads the folder shown again, whole, on a thread of its own: what the
+    /// screen shows stays until it is read.
+    fn refresh(&self) {
+        let scan = {
+            let state = self.0.borrow();
+            if state.refreshing.is_some() || !matches!(state.phase, Phase::Ended(_)) {
+                return;
+            }
+            state.scan.clone()
+        };
+        let Some(scan) = scan else {
+            return;
+        };
+        let (folder, threads, volume) = {
+            let state = self.0.borrow();
+            let volume = state
+                .target
+                .as_ref()
+                .filter(|target| target.volume.is_some())
+                .map(|target| target.root.clone());
+            (state.navigation.current(), state.seams.threads, volume)
+        };
+        tracing::info!(?folder, "folder shown asked again");
+        let (sender, receiver) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        let spawned = std::thread::Builder::new()
+            .name("okapi-disk-usage-again".into())
+            .spawn(move || {
+                let refreshed = scan
+                    .read_again(folder, threads, &stopped)
+                    .map(|again| Refreshed {
+                        again,
+                        space: volume.and_then(|root| space_of(&root)),
+                    });
+                // Stopped, or the screen gone: then nobody waits.
+                let _ = sender.send(refreshed);
+            });
+        if let Err(error) = spawned {
+            tracing::warn!(%error, "folder not read again");
+            self.refresh_refused(ui::DiskRefreshRefusal::Unreadable);
+            return;
+        }
+        {
+            let mut state = self.0.borrow_mut();
+            state.refreshing = Some(Refreshing {
+                folder,
+                receiver,
+                stop,
+            });
+            state.reopening = None;
+            state.settle_readings = 0;
+        }
+        self.refresh_refused(ui::DiskRefreshRefusal::None);
+        self.show_refreshing();
+        self.watch();
+    }
+
+    fn refresh_refused(&self, refusal: ui::DiskRefreshRefusal) {
+        self.with_window(|window| {
+            window
+                .global::<ui::DiskUsage>()
+                .set_refresh_refused(refusal);
+        });
+    }
+
+    /// Lets the folder being read again go, if one is: nothing shown
+    /// changed.
+    fn end_refresh(&self) -> bool {
+        let ended = self.0.borrow_mut().refreshing.take().is_some();
+        if ended {
+            self.show_refreshing();
+        }
+        ended
+    }
+
+    /// Whether a folder is being read again, and whether it is the one shown.
+    fn show_refreshing(&self) {
+        let (refreshing, here) = {
+            let state = self.0.borrow();
+            let folder = state
+                .refreshing
+                .as_ref()
+                .map(|refreshing| refreshing.folder);
+            (folder.is_some(), folder == Some(state.navigation.current()))
+        };
+        self.with_window(|window| {
+            let disk = window.global::<ui::DiskUsage>();
+            disk.set_refreshing(refreshing);
+            disk.set_refreshing_here(here);
+        });
+    }
+
+    /// The folder read again, when it is: put in the place of what it held.
+    fn take_refreshed(&self) {
+        let (folder, taken) = {
+            let state = self.0.borrow();
+            let Some(refreshing) = &state.refreshing else {
+                return;
+            };
+            let taken = match refreshing.receiver.try_recv() {
+                Ok(refreshed) => Some(refreshed),
+                Err(TryRecvError::Disconnected) => {
+                    tracing::error!("thread reading a folder again ended without word");
+                    None
+                }
+                Err(TryRecvError::Empty) => return,
+            };
+            (refreshing.folder, taken)
+        };
+        self.end_refresh();
+        let scan = self.0.borrow().scan.clone();
+        // The analysis said why it could not (`UsageScan::read_again`).
+        let refusal = match (taken, scan) {
+            (Some(Ok(refreshed)), Some(scan)) => {
+                if scan.replace(refreshed.again) {
+                    self.renew(&scan, refreshed.space);
+                    return;
+                }
+                ui::DiskRefreshRefusal::Changed
+            }
+            (Some(Err(AgainError::Folder(FilesError::Gone | FilesError::Changed))), _) => {
+                ui::DiskRefreshRefusal::Changed
+            }
+            _ => ui::DiskRefreshRefusal::Unreadable,
+        };
+        // Said of the folder shown: one left since is only traced.
+        if self.0.borrow().navigation.current() == folder {
+            self.refresh_refused(refusal);
+        }
+    }
+
+    /// Shows the analysis once a folder of it was replaced: the folder
+    /// shown, its lines, the one chosen and the one with the focus stay
+    /// where they were, whatever their folders are now.
+    fn renew(&self, scan: &UsageScan, space: Option<Space>) {
+        let readable = |id| {
+            scan.successor(id).filter(|now| {
+                scan.view(*now)
+                    .is_some_and(|view| view.directory.state == NodeState::Read)
+            })
+        };
+        let same = {
+            let mut state = self.0.borrow_mut();
+            let state = &mut *state;
+            if let (Some(space), Some(volume)) = (
+                space,
+                state
+                    .target
+                    .as_mut()
+                    .and_then(|target| target.volume.as_mut()),
+            ) {
+                volume.total = space.total;
+                volume.available = space.available;
+            }
+            state.order.sort_next();
+            // Listed until they are read again: no line goes and comes back.
+            if let Some((of, _)) = &mut state.files
+                && let Some(now) = scan.successor(*of)
+            {
+                *of = now;
+            }
+            state.files_reading = None;
+            let same = state.navigation.renew(readable);
+            if !same {
+                Self::forget_folder(state);
+            }
+            same
+        };
+        if same {
+            self.show_folder(true);
+        } else {
+            self.after_move(Some(0));
+        }
+        let current = self.0.borrow().navigation.current();
+        self.read_files(current);
+    }
+
     /// What is analyzed, as the header says it.
     fn show_target(&self) {
         let (volume, path) = {
@@ -936,7 +1155,7 @@ impl DiskUsageScreen {
         }
         // A folder read since it was shown pending: its files now, once,
         // listed or not.
-        let files_wanted = view.directory.state == okapi_tools::disk_usage::NodeState::Read
+        let files_wanted = view.directory.state == NodeState::Read
             && self
                 .0
                 .borrow()
@@ -1002,10 +1221,13 @@ impl DiskUsageScreen {
                 .iter()
                 .position(|shown| shown.is(&focused))
         });
-        if let (Some(at), Some(was)) = (moved_to, focus)
-            && at != was
-        {
-            self.with_window(|window| window.global::<ui::DiskUsage>().set_current(shown(at)));
+        // Its line gone, on the last one at most.
+        let last = self.0.borrow().shown.len().saturating_sub(1);
+        if let Some(was) = focus {
+            let at = moved_to.unwrap_or(was.min(last));
+            if at != was {
+                self.with_window(|window| window.global::<ui::DiskUsage>().set_current(shown(at)));
+            }
         }
     }
 
@@ -1129,7 +1351,7 @@ impl DiskUsageScreen {
             detail: detail.into(),
             count: 0,
             expanded: false,
-            enterable: line.kind == LineKind::Folder && line.is_sized(),
+            enterable: matches!(line.kind, LineKind::Folder(_)) && line.is_sized(),
         }
     }
 
@@ -1358,7 +1580,7 @@ impl DiskUsageScreen {
                 self.show_folder(true);
             }
             Some(Shown::Line(Line {
-                key: Key::Folder(folder),
+                kind: LineKind::Folder(folder),
                 state: LineState::Read | LineState::Partial,
                 ..
             })) => self.open_folder(folder, Some(0)),
@@ -1426,10 +1648,9 @@ impl DiskUsageScreen {
         };
         self.after_move(None);
         // The focus back on the folder left.
-        let index =
-            self.0.borrow().shown.iter().position(
-                |shown| matches!(shown, Shown::Line(line) if line.key == Key::Folder(left)),
-            );
+        let index = self.0.borrow().shown.iter().position(
+            |shown| matches!(shown, Shown::Line(line) if line.kind == LineKind::Folder(left)),
+        );
         self.with_window(|window| {
             window
                 .global::<ui::DiskUsage>()
@@ -1454,11 +1675,13 @@ impl DiskUsageScreen {
     fn after_move(&self, focus: Option<usize>) {
         self.with_window(|window| {
             let disk = window.global::<ui::DiskUsage>();
+            disk.set_refresh_refused(ui::DiskRefreshRefusal::None);
             disk.set_chosen(-1);
             if let Some(focus) = focus {
                 disk.set_current(shown(focus));
             }
         });
+        self.show_refreshing();
         self.show_folder(true);
     }
 
@@ -1509,7 +1732,7 @@ impl DiskUsageScreen {
         };
         let detail = match chosen {
             Chosen::Unexplained => Some(unexplained_detail()),
-            Chosen::Line(key) => self.line_detail(scan, index, &key),
+            Chosen::Line(_) => self.line_detail(scan, index),
         };
         match detail {
             Some(detail) => self.with_window(|window| {
@@ -1521,8 +1744,8 @@ impl DiskUsageScreen {
         }
     }
 
-    /// What the panel says of the line at `index`, `key`.
-    fn line_detail(&self, scan: &UsageScan, index: usize, key: &Key) -> Option<ui::DiskDetail> {
+    /// What the panel says of the line at `index`.
+    fn line_detail(&self, scan: &UsageScan, index: usize) -> Option<ui::DiskDetail> {
         let Some(Shown::Line(line)) = self.shown_at(index) else {
             return None;
         };
@@ -1532,9 +1755,9 @@ impl DiskUsageScreen {
             return None;
         };
         let path = folder.join(&line.name);
-        let folders = match key {
-            Key::Folder(id) => scan.view(*id).map_or(0, |view| view.children.len()),
-            Key::File(_) => 0,
+        let folders = match line.kind {
+            LineKind::Folder(id) => scan.view(id).map_or(0, |view| view.children.len()),
+            LineKind::File | LineKind::Link | LineKind::Other => 0,
         };
         let cache = self
             .0
@@ -1613,19 +1836,19 @@ impl DiskUsageScreen {
             Shown::Line(line) if line.key == *chosen => Some(line),
             _ => None,
         })?;
-        Some(match (&line.key, line.kind) {
-            (Key::Folder(id), _) => OpenRequest {
+        Some(match line.kind {
+            LineKind::Folder(id) => OpenRequest {
                 path: folder.join(&line.name),
                 folder: true,
-                expected: scan.identity(*id),
+                expected: scan.identity(id),
             },
-            (Key::File(_), LineKind::Link) => OpenRequest {
+            LineKind::Link => OpenRequest {
                 path: folder,
                 folder: true,
                 expected: scan.identity(current),
             },
-            (Key::File(name), _) => OpenRequest {
-                path: folder.join(name),
+            LineKind::File | LineKind::Other => OpenRequest {
+                path: folder.join(&line.name),
                 folder: false,
                 expected: None,
             },
@@ -1658,6 +1881,14 @@ impl DiskUsageScreen {
         let folder = scan.path(state.navigation.current())?;
         Some(folder.join(line.name))
     }
+}
+
+/// The space now of the volume mounted at `root`: what was removed from it
+/// is no unexplained space.
+fn space_of(root: &Path) -> Option<Space> {
+    okapi_platform::space(root)
+        .inspect_err(|error| tracing::warn!(root = %root.display(), %error, "space of the volume not read again"))
+        .ok()
 }
 
 /// What the page says of the files of `folder`, as last read.
@@ -1710,7 +1941,7 @@ fn offered(volume: &Volume) -> bool {
 impl From<LineKind> for ui::DiskLineKind {
     fn from(kind: LineKind) -> Self {
         match kind {
-            LineKind::Folder => Self::Folder,
+            LineKind::Folder(_) => Self::Folder,
             LineKind::File => Self::File,
             LineKind::Link => Self::Link,
             LineKind::Other => Self::Other,

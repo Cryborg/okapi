@@ -18,6 +18,10 @@ export enum DiskRefusal { none, folder, volume }
 // again, or it is no longer the folder the analysis read.
 export enum DiskFiles { listed, changed, unreadable, partial }
 
+// Why the folder shown was not read again: removed or replaced since, or
+// it could not be read.
+export enum DiskRefreshRefusal { none, changed, unreadable }
+
 // What a line is.
 export enum DiskLineKind { folder, file, link, other, others, unexplained }
 
@@ -138,6 +142,11 @@ export global DiskUsage {
     in property <DiskRefusal> start-refused;
     in property <bool> open-refused;
     in property <DiskFiles> files-state;
+    // A folder is read again, and whether it is the one shown; or why that
+    // one was not.
+    in property <bool> refreshing;
+    in property <bool> refreshing-here;
+    in property <DiskRefreshRefusal> refresh-refused;
     // A call to the file manager is on its way.
     in property <bool> opening;
 
@@ -146,6 +155,8 @@ export global DiskUsage {
     callback stop();
     callback change();
     callback again();
+    // Reads the folder shown again, it alone.
+    callback refresh();
     callback enter(int);
     callback up();
     callback go-to(int);

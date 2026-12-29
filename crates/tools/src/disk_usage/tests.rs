@@ -830,3 +830,281 @@ fn a_root_that_is_a_file_is_refused_and_a_link_is_followed_there_only() {
     let scan = analyzed(&root.join("link"), 1);
     assert_eq!(scan.root(), root.join("folder").canonicalize().unwrap());
 }
+
+/// The folder `names` of `scan` read again and put in its place.
+fn read_again(scan: &UsageScan, names: &[&str]) {
+    let of = find(scan, names).id;
+    let again = scan
+        .read_again(of, threads(4), &AtomicBool::new(false))
+        .unwrap();
+    assert!(scan.replace(again));
+}
+
+/// Every folder of `scan` holds what the disk does.
+fn assert_as_the_disk(scan: &UsageScan, root: &Path) {
+    let mut waiting = vec![(NodeId::ROOT, root.to_path_buf())];
+    while let Some((id, path)) = waiting.pop() {
+        let view = scan.view(id).unwrap();
+        assert!(!view.directory.partial, "{}", path.display());
+        let files: Vec<PathBuf> = fs::read_dir(&path)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_dir())
+            .collect();
+        assert_eq!(view.children.len(), files.len(), "{}", path.display());
+        for child in view.children {
+            waiting.push((child.id, path.join(&child.name)));
+        }
+    }
+    assert_eq!(
+        scan.view(NodeId::ROOT).unwrap().directory.total,
+        oracle(root)
+    );
+}
+
+#[test]
+fn a_folder_read_again_is_as_a_whole_analysis_would_find_it() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    let shared = file(&root.join("m/deep/shared"), 5);
+    for name in ["a", "z"] {
+        fs::create_dir(root.join(name)).unwrap();
+        fs::hard_link(&shared, root.join(name).join("shared")).unwrap();
+    }
+    file(&root.join("m/removed/f"), 7);
+    file(&root.join("m/deep/f"), 3);
+    let scan = analyzed(root, 4);
+    let before = scan.view(NodeId::ROOT).unwrap();
+
+    fs::remove_dir_all(root.join("m/removed")).unwrap();
+    file(&root.join("m/new/deeper/f"), 9);
+    file(&root.join("m/deep/f"), 30);
+    let again = scan
+        .read_again(find(&scan, &["m"]).id, threads(4), &AtomicBool::new(false))
+        .unwrap();
+    assert_eq!(scan.view(NodeId::ROOT).unwrap(), before, "not before");
+    assert!(scan.replace(again));
+    assert_as_the_disk(&scan, root);
+    let whole = analyzed(root, 4);
+    for names in [&["a"][..], &["m"], &["m", "deep"], &["m", "new"], &["z"]] {
+        assert_eq!(
+            find(&scan, names).total,
+            find(&whole, names).total,
+            "{names:?}"
+        );
+    }
+
+    // The name counted goes, then the next one: read again one by one.
+    for (name, counter) in [("a", &["m", "deep"][..]), ("m", &["z"])] {
+        let gone = root.join(name).join(if name == "m" { "deep" } else { "" });
+        fs::remove_file(gone.join("shared")).unwrap();
+        read_again(&scan, &[name]);
+        assert_as_the_disk(&scan, root);
+        assert_eq!(
+            find(&scan, counter).total,
+            find(&analyzed(root, 4), counter).total
+        );
+    }
+    // The files of a folder below the one read again are read as before.
+    let (files, _) = scan.files(find(&scan, &["m", "new", "deeper"]).id).unwrap();
+    assert_eq!(files.len(), 1);
+}
+
+#[test]
+fn a_file_of_two_names_with_one_gone_is_counted_once_where_the_other_is() {
+    for (gone, left) in [("a", "b"), ("b", "a")] {
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path();
+        let shared = file(&root.join("a/shared"), 50);
+        fs::create_dir(root.join("b")).unwrap();
+        fs::hard_link(&shared, root.join("b/shared")).unwrap();
+        let scan = analyzed(root, 2);
+        fs::remove_file(root.join(gone).join("shared")).unwrap();
+        // The folder of the name gone, not read again, still tells that name
+        // in its files.
+        read_again(&scan, &[left]);
+        let whole = analyzed(root, 2);
+        for names in [&[][..], &["a"], &["b"]] {
+            assert_eq!(
+                find(&scan, names).total.allocated,
+                find(&whole, names).total.allocated,
+                "{gone} gone: {names:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn both_names_of_a_file_in_the_folder_read_again_are_known() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    let shared = file(&root.join("m/a/shared"), 50);
+    fs::create_dir(root.join("m/b")).unwrap();
+    fs::hard_link(&shared, root.join("m/b/shared")).unwrap();
+    fs::create_dir(root.join("a")).unwrap();
+    fs::hard_link(&shared, root.join("a/shared")).unwrap();
+    let scan = analyzed(root, 2);
+    // The one outside goes, `a` not read again: the two left are all.
+    fs::remove_file(root.join("a/shared")).unwrap();
+    read_again(&scan, &["m"]);
+    let whole = analyzed(root, 2);
+    for name in ["a", "m"] {
+        assert_eq!(
+            find(&scan, &[name]).total.allocated,
+            find(&whole, &[name]).total.allocated,
+            "{name}"
+        );
+    }
+    read_again(&scan, &["a"]);
+    assert_as_the_disk(&scan, root);
+    fs::remove_file(&shared).unwrap();
+    read_again(&scan, &["m", "a"]);
+    assert_as_the_disk(&scan, root);
+}
+
+/// The folder `held` is being read, and may end.
+static HELD: AtomicBool = AtomicBool::new(false);
+static RELEASED: AtomicBool = AtomicBool::new(false);
+
+fn hold_held(path: &Path) -> bool {
+    if path.file_name() == Some(OsStr::new("held")) {
+        HELD.store(true, Ordering::SeqCst);
+        hold_until(&RELEASED);
+    }
+    false
+}
+
+#[test]
+fn nothing_is_read_again_while_a_thread_of_the_analysis_stopped_still_reads() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    file(&root.join("held/f"), 1);
+    let scan = UsageScan::start_with(root, threads(1), no_mounts, Some(hold_held)).unwrap();
+    hold_until(&HELD);
+    scan.cancel();
+    let again = || scan.read_again(NodeId::ROOT, threads(1), &AtomicBool::new(false));
+    assert!(matches!(again(), Err(AgainError::Unsettled)));
+    RELEASED.store(true, Ordering::SeqCst);
+    let started = Instant::now();
+    while !scan.settled() && started.elapsed() < WAIT {
+        std::thread::yield_now();
+    }
+    assert!(again().is_ok());
+}
+
+#[test]
+fn a_folder_no_longer_the_one_analyzed_is_not_read_again() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    let elsewhere = tempfile::tempdir().unwrap();
+    file(&elsewhere.path().join("big"), 100);
+    for name in ["gone", "link", "other"] {
+        file(&root.join(name).join("f"), 1);
+    }
+    let scan = analyzed(root, 2);
+    let before = scan.view(NodeId::ROOT).unwrap();
+    let gone = find(&scan, &["gone"]).id;
+    for name in ["gone", "link", "other"] {
+        fs::rename(root.join(name), elsewhere.path().join(name)).unwrap();
+    }
+    symlink(elsewhere.path().join("link"), root.join("link")).unwrap();
+    file(&root.join("other/f"), 50);
+    let again = |of| {
+        scan.read_again(of, threads(2), &AtomicBool::new(false))
+            .unwrap_err()
+    };
+    assert!(matches!(again(gone), AgainError::Folder(FilesError::Gone)));
+    for name in ["link", "other"] {
+        assert!(
+            matches!(
+                again(find(&scan, &[name]).id),
+                AgainError::Folder(FilesError::Changed)
+            ),
+            "{name}"
+        );
+    }
+    assert_eq!(scan.view(NodeId::ROOT).unwrap(), before);
+}
+
+#[test]
+fn a_folder_that_can_no_longer_be_opened_is_not_read_again() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    file(&root.join("closed/f"), 1);
+    let scan = analyzed(root, 2);
+    let before = scan.view(NodeId::ROOT).unwrap();
+    let closed = root.join("closed");
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::read_dir(&closed).is_ok() {
+        eprintln!("skipped: root reads every folder");
+        return;
+    }
+    let again = scan.read_again(
+        find(&scan, &["closed"]).id,
+        threads(2),
+        &AtomicBool::new(false),
+    );
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(matches!(again, Err(AgainError::Folder(FilesError::Io(_)))));
+    assert_eq!(scan.view(NodeId::ROOT).unwrap(), before);
+}
+
+/// Moves the folder `moving` away as it is read.
+fn move_away(path: &Path) -> bool {
+    if path.file_name() == Some(OsStr::new("moving")) {
+        fs::rename(path, path.with_extension("away")).unwrap();
+    }
+    false
+}
+
+#[test]
+fn a_folder_moved_while_it_is_read_again_is_left_as_it_was() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    file(&root.join("moving/f"), 1);
+    let scan = analyzed(root, 2);
+    let again = scan.read_again_with(
+        find(&scan, &["moving"]).id,
+        threads(2),
+        &AtomicBool::new(false),
+        Some(move_away),
+    );
+    assert!(matches!(again, Err(AgainError::Folder(FilesError::Gone))));
+}
+
+/// Told to stop as the folder `endless` below the one read again is read.
+static STOP_AGAIN: AtomicBool = AtomicBool::new(false);
+/// The second reading came back.
+static BACK: AtomicBool = AtomicBool::new(false);
+
+/// Waits for `flag`, a quarter of the wait at most.
+fn hold_until(flag: &AtomicBool) {
+    let started = Instant::now();
+    while !flag.load(Ordering::SeqCst) && started.elapsed() < WAIT / 4 {
+        std::thread::yield_now();
+    }
+}
+
+fn stop_at_endless(path: &Path) -> bool {
+    if path.file_name() == Some(OsStr::new("endless")) {
+        STOP_AGAIN.store(true, Ordering::SeqCst);
+        hold_until(&BACK);
+    }
+    false
+}
+
+#[test]
+fn a_second_reading_stopped_leaves_the_first_whole() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    file(&root.join("sub/endless/f"), 1);
+    let scan = analyzed(root, 2);
+    let before = scan.view(NodeId::ROOT).unwrap();
+    file(&root.join("sub/new"), 40);
+    let sub = find(&scan, &["sub"]).id;
+    let again = scan.read_again_with(sub, threads(2), &STOP_AGAIN, Some(stop_at_endless));
+    BACK.store(true, Ordering::SeqCst);
+    assert!(matches!(again, Err(AgainError::Stopped)));
+    assert_eq!(scan.view(NodeId::ROOT).unwrap(), before);
+    assert_eq!(find(&scan, &["sub", "endless"]).total.files, 1);
+}

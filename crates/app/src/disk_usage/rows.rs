@@ -23,17 +23,18 @@ const PERCENT: u64 = 100;
 const SPARSE_GAP: u64 = 1_000_000;
 const SPARSE_RATIO: u64 = 2;
 
-/// What a line stands for, the same from one reading to the next.
+/// What a line stands for, the same from one reading to the next, and once
+/// its folder is read again.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Key {
-    Folder(NodeId),
+    Folder(OsString),
     File(OsString),
 }
 
 /// What a line is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LineKind {
-    Folder,
+    Folder(NodeId),
     File,
     Link,
     Other,
@@ -80,7 +81,7 @@ impl Line {
 
     /// Whether it is a file that announces far more than it takes.
     pub(crate) const fn is_sparse(&self) -> bool {
-        !matches!(self.kind, LineKind::Folder)
+        !matches!(self.kind, LineKind::Folder(_))
             && self.apparent > self.allocated.saturating_add(SPARSE_GAP)
             && self.apparent > self.allocated.saturating_mul(SPARSE_RATIO)
     }
@@ -98,9 +99,9 @@ fn folder_line(entry: &Entry) -> Option<Line> {
         NodeState::OtherMount => LineState::OtherMount,
     };
     Some(Line {
-        key: Key::Folder(entry.id),
+        key: Key::Folder(entry.name.clone()),
         name: entry.name.clone(),
-        kind: LineKind::Folder,
+        kind: LineKind::Folder(entry.id),
         state,
         allocated: entry.total.allocated,
         apparent: entry.total.apparent,
@@ -459,6 +460,22 @@ impl Navigation {
         } else {
             None
         }
+    }
+
+    /// The same way once a folder was read again, `successor` telling the
+    /// folder now in the place of another: up to the last still there.
+    /// Whether the folder shown is the same.
+    pub(crate) fn renew(&mut self, successor: impl Fn(NodeId) -> Option<NodeId>) -> bool {
+        let below: Vec<NodeId> = self
+            .path
+            .iter()
+            .skip(1)
+            .map_while(|id| successor(*id))
+            .collect();
+        let whole = below.len() + 1 == self.path.len();
+        self.path.truncate(1);
+        self.path.extend(below);
+        whole
     }
 
     /// Back to the folder at `index` of the trail; `false` when there is
@@ -970,7 +987,7 @@ mod tests {
         assert!(!file(4_000_000, 6_000_000).is_sparse(), "compressed");
         assert!(!file(100, 900_000).is_sparse(), "small");
         let folder = Line {
-            kind: LineKind::Folder,
+            kind: LineKind::Folder(NodeId::ROOT),
             ..file(0, 64_000_000)
         };
         assert!(!folder.is_sparse());

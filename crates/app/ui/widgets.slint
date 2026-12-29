@@ -82,6 +82,17 @@ export component Icon inherits Image {
     accessible-role: none;
 }
 
+// The wheel of something under way: it keeps its room while hidden.
+component LoadingWheel inherits Icon {
+    in property <bool> turning;
+    visible: turning;
+    source: @image-url("../assets/icons/loader.svg");
+    colorize: Theme.accent;
+    // Turns only while shown: a hidden tick would redraw for nothing. The
+    // software renderer leaves it still.
+    transform-rotation: turning ? 360deg * mod(animation-tick() / 1ms, Theme.loading-turn / 1ms) / (Theme.loading-turn / 1ms) : 0deg;
+}
+
 // An icon that says a state in place of words: its label is read, and
 // shown in a tooltip, its shape never left to the colour alone.
 export component StateIcon inherits Rectangle {
@@ -154,27 +165,31 @@ export component IconButton inherits Rectangle {
     in property <image> icon;
     in property <string> label;
     in property <bool> enabled: true;
+    // What it started is not over: the wheel in the icon's place, and it is
+    // not pressed again.
+    in property <bool> loading;
+    property <bool> pressable: enabled && !loading;
     callback clicked;
 
     width: Theme.icon-box;
     height: Theme.icon-box;
     border-radius: Theme.radius-medium;
     opacity: enabled ? 1 : Theme.disabled-opacity;
-    background: enabled && touch.has-hover ? Theme.surface-hover : transparent;
+    background: pressable && touch.has-hover ? Theme.surface-hover : transparent;
     accessible-role: button;
     accessible-label: label;
-    accessible-enabled: enabled;
+    accessible-enabled: pressable;
     accessible-action-default => {
-        if enabled {
+        if pressable {
             root.clicked();
         }
     }
     forward-focus: keys;
 
     keys := FocusScope {
-        focus-on-tab-navigation: root.enabled;
+        focus-on-tab-navigation: root.pressable;
         key-pressed(event) => {
-            if root.enabled && !event.repeat && (event.text == Key.Return || event.text == Key.Space) {
+            if root.pressable && !event.repeat && (event.text == Key.Return || event.text == Key.Space) {
                 root.clicked();
                 return accept;
             }
@@ -183,7 +198,7 @@ export component IconButton inherits Rectangle {
     }
 
     touch := TouchArea {
-        enabled: root.enabled;
+        enabled: root.pressable;
         clicked => {
             root.clicked();
         }
@@ -199,8 +214,13 @@ export component IconButton inherits Rectangle {
     }
 
     Icon {
+        visible: !root.loading;
         source: root.icon;
         colorize: Theme.text-2;
+    }
+
+    LoadingWheel {
+        turning: root.loading;
     }
 }
 
@@ -513,13 +533,8 @@ export component TitleLine inherits HorizontalLayout {
         accessible-live-region: polite;
         HorizontalLayout {
             spacing: Theme.spacing-s;
-            Icon {
-                visible: root.loading;
-                source: @image-url("../assets/icons/loader.svg");
-                colorize: Theme.accent;
-                // Turns only while shown: a hidden tick would redraw for
-                // nothing. The software renderer leaves it still.
-                transform-rotation: root.loading ? 360deg * mod(animation-tick() / 1ms, Theme.loading-turn / 1ms) / (Theme.loading-turn / 1ms) : 0deg;
+            LoadingWheel {
+                turning: root.loading;
                 cross-axis-self-alignment: center;
             }
             SilentDetail {

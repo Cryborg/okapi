@@ -5,7 +5,7 @@ import { VolumeShown } from "dashboard-model.slint";
 import { DashboardWords } from "dashboard-widgets.slint";
 import { ActionButton, Badge, Banner, ButtonKind, Card, Detail, FocusRing, Icon, IconButton, ProgressBar, SilentDetail, StateIcon, Title, TitleLine } from "widgets.slint";
 import {
-    DiskUsage, DiskStep, DiskPhase, DiskVolumes, DiskFiles, DiskRefusal, DiskLine, DiskLineKind, DiskLineState, DiskUnreadable,
+    DiskUsage, DiskStep, DiskPhase, DiskVolumes, DiskFiles, DiskRefusal, DiskLine, DiskLineKind, DiskLineState, DiskRefreshRefusal, DiskUnreadable,
 } from "disk-usage-model.slint";
 
 // What the screen says of a line, the same for the eye and the ear.
@@ -794,14 +794,24 @@ component TrailStep inherits Rectangle {
 // The analysis running, then its result: what is seen, folder by folder.
 component Browse inherits FocusScope {
     property <bool> running: DiskUsage.step == DiskStep.opening || DiskUsage.step == DiskStep.scanning;
+    property <bool> refreshing: DiskUsage.refreshing;
+    property <bool> stoppable: root.running || root.refreshing;
+    // Whether « Arrêter » took the focus while the folder is read again.
+    property <bool> stop-focused;
     // « Arrêter » gone with the analysis: the focus to the list.
     changed running => {
         if !root.running {
             lines.focus();
         }
     }
+    changed refreshing => {
+        if !root.refreshing && root.stop-focused {
+            lines.focus();
+        }
+        root.stop-focused = false;
+    }
     key-pressed(event) => {
-        if event.text == Key.Escape && root.running {
+        if event.text == Key.Escape && root.stoppable {
             DiskUsage.stop();
             return accept;
         }
@@ -826,24 +836,30 @@ component Browse inherits FocusScope {
                     overflow: elide;
                 }
             }
-            // The focus on it, for Escape to reach the page.
-            if root.running: ActionButton {
+            // The focus on it, for Escape to reach the page: a folder read
+            // again leaves the focus where it was, in the page.
+            if root.stoppable: ActionButton {
                 init => {
-                    self.focus();
+                    if root.running {
+                        self.focus();
+                    }
+                }
+                changed focused => {
+                    root.stop-focused = self.focused;
                 }
                 text: @tr("Arrêter");
                 clicked => {
                     DiskUsage.stop();
                 }
             }
-            if !root.running: ActionButton {
+            if !root.stoppable: ActionButton {
                 text: @tr("Changer");
                 kind: ButtonKind.ghost;
                 clicked => {
                     DiskUsage.change();
                 }
             }
-            if !root.running: ActionButton {
+            if !root.stoppable: ActionButton {
                 text: @tr("Analyser à nouveau");
                 clicked => {
                     DiskUsage.again();
@@ -866,7 +882,15 @@ component Browse inherits FocusScope {
         if DiskUsage.phase == DiskPhase.stopped && !root.running: Banner {
             text: @tr("Analyse arrêtée : tailles partielles. Les dossiers pas encore parcourus ne sont pas comptés.");
         }
-        if DiskUsage.files-state == DiskFiles.changed: Banner {
+        if DiskUsage.refresh-refused == DiskRefreshRefusal.changed: Banner {
+            text: @tr("Ce dossier a été supprimé ou remplacé depuis l'analyse. Réanalysez le dossier qui le contient.");
+            warning: true;
+        }
+        if DiskUsage.refresh-refused == DiskRefreshRefusal.unreadable: Banner {
+            text: @tr("Ce dossier n'a pas pu être réanalysé : ses tailles datent de l'analyse précédente.");
+            warning: true;
+        }
+        if DiskUsage.files-state == DiskFiles.changed && DiskUsage.refresh-refused != DiskRefreshRefusal.changed: Banner {
             text: @tr("Ce dossier a changé depuis l'analyse : ses fichiers ne sont plus listés.");
             warning: true;
         }
@@ -943,6 +967,17 @@ component Browse inherits FocusScope {
                 vertical-alignment: center;
                 text: DiskUsage.folder-partial ? @tr("au moins {} dans ce dossier", Words.size(DiskUsage.folder-size))
                     : @tr("{} dans ce dossier", Words.size(DiskUsage.folder-size));
+            }
+            // At the root, « Analyser à nouveau » does it. Another folder
+            // read again: « Arrêter » alone says it.
+            if !root.running && DiskUsage.trail.length > 1 && root.refreshing == DiskUsage.refreshing-here: IconButton {
+                height: Theme.control-height;
+                icon: @image-url("../assets/icons/refresh-cw.svg");
+                label: root.refreshing ? @tr("Réanalyse en cours") : @tr("Réanalyser ce dossier");
+                loading: root.refreshing;
+                clicked => {
+                    DiskUsage.refresh();
+                }
             }
         }
         HorizontalLayout {

@@ -1268,3 +1268,268 @@ fn a_volume_analyzed_again_is_read_again() {
     disk(&window).invoke_open_chosen();
     assert_eq!(manager.asked.borrow().len(), 2);
 }
+
+/// The home folder analyzed, `large` shown.
+fn large_shown(window: &ui::AppWindow) {
+    analyzed(window);
+    disk(window).invoke_enter(index_of(window, "large"));
+    read_until(window, |window| names(window) == ["inner"]);
+}
+
+const REFRESH: &str = "Réanalyser ce dossier";
+
+#[test]
+fn the_folder_shown_is_analyzed_again_alone_its_place_and_the_line_chosen_kept() {
+    let home = home();
+    fs::create_dir(home.path().join("large/second")).unwrap();
+    fs::write(home.path().join("large/second/data"), noise(200_000)).unwrap();
+    let manager = Rc::default();
+    let (window, _sampler) = on_disk(seams(&home, &manager));
+    analyzed(&window);
+    assert!(!shows(&window, REFRESH), "the whole again does it there");
+    disk(&window).invoke_enter(index_of(&window, "large"));
+    read_until(&window, |window| names(window) == ["inner", "second"]);
+    disk(&window).invoke_choose(1);
+    press(&window, slint::platform::Key::DownArrow);
+    assert_eq!(disk(&window).get_current(), 1);
+    let before = disk(&window).get_folder_size();
+
+    // `second` becomes the largest; `note`, outside, is not read again.
+    fs::write(home.path().join("large/second/new"), noise(4_000_000)).unwrap();
+    fs::write(home.path().join("large/file"), noise(300_000)).unwrap();
+    fs::remove_file(home.path().join("note")).unwrap();
+    button(&window, REFRESH).invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    assert!(disk(&window).get_refreshing());
+    assert!(!shows(&window, REFRESH), "never asked twice");
+    assert_eq!(
+        button(&window, "Réanalyse en cours").accessible_enabled(),
+        Some(false)
+    );
+    assert!(!shows(&window, "Analyser à nouveau"), "stopped first");
+    assert_eq!(step(&window), ui::DiskStep::Result);
+    assert_eq!(names(&window), ["inner", "second"], "shown meanwhile");
+    // The list keeps the focus, « Arrêter » come above it.
+    press(&window, slint::platform::Key::UpArrow);
+    assert_eq!(disk(&window).get_current(), 0);
+    press(&window, slint::platform::Key::DownArrow);
+    assert_eq!(disk(&window).get_current(), 1);
+    assert_eq!(disk(&window).get_folder_size(), before);
+    read_until(&window, |window| {
+        !disk(window).get_refreshing() && names(window).contains(&"file".to_owned())
+    });
+    assert_eq!(trail(&window), ["", "large"]);
+    assert_eq!(
+        disk(&window).get_refresh_refused(),
+        ui::DiskRefreshRefusal::None
+    );
+    // The line chosen, the one with the focus, held where it was.
+    assert_eq!(disk(&window).get_detail().name, "second");
+    assert_eq!(disk(&window).get_chosen(), index_of(&window, "second"));
+    assert_eq!(disk(&window).get_current(), index_of(&window, "second"));
+    let after = disk(&window).get_folder_size();
+    assert_ne!(after, before);
+    button(&window, REFRESH);
+
+    let inner = index_of(&window, "inner");
+    disk(&window).invoke_enter(inner);
+    read_until(&window, |window| names(window) == ["data"]);
+    press(&window, slint::platform::Key::Backspace);
+    assert_eq!(disk(&window).get_current(), index_of(&window, "inner"));
+    press(&window, slint::platform::Key::Backspace);
+    read_until(&window, |window| {
+        names(window).contains(&"small".to_owned())
+    });
+    let large = lines(&window)
+        .into_iter()
+        .find(|line| line.name == "large")
+        .unwrap();
+    assert_eq!(large.size, after, "its ancestors follow");
+}
+
+#[test]
+fn a_folder_analyzed_again_stopped_changes_nothing() {
+    let home = home();
+    let manager = Rc::default();
+    let (window, _sampler) = on_disk(seams(&home, &manager));
+    large_shown(&window);
+    fs::write(home.path().join("large/new"), noise(4_000_000)).unwrap();
+    let before = (lines(&window), disk(&window).get_folder_size());
+    disk(&window).invoke_refresh();
+    slint::platform::update_timers_and_animations();
+    button(&window, "Arrêter");
+    press(&window, slint::platform::Key::Escape);
+    assert!(
+        !disk(&window).get_refreshing(),
+        "the focus left in the page"
+    );
+    for _ in 0..20 {
+        read_once();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!((lines(&window), disk(&window).get_folder_size()), before);
+    assert_eq!(
+        disk(&window).get_refresh_refused(),
+        ui::DiskRefreshRefusal::None
+    );
+    assert_eq!(disk(&window).get_phase(), ui::DiskPhase::Complete);
+    // Stopped with « Arrêter » itself, gone with the focus: the list's.
+    disk(&window).invoke_refresh();
+    slint::platform::update_timers_and_animations();
+    for _ in 0..2 {
+        press(&window, slint::platform::Key::Backtab);
+    }
+    press(&window, slint::platform::Key::Return);
+    assert!(!disk(&window).get_refreshing());
+    slint::platform::update_timers_and_animations();
+    disk(&window).invoke_refresh();
+    read_until(&window, |window| names(window) == ["new", "inner"]);
+    let was = disk(&window).get_current();
+    let key = if was == 0 {
+        slint::platform::Key::DownArrow
+    } else {
+        slint::platform::Key::UpArrow
+    };
+    press(&window, key);
+    assert_ne!(disk(&window).get_current(), was);
+    // Another analysis chosen meanwhile: this one let go.
+    disk(&window).invoke_refresh();
+    assert!(disk(&window).get_refreshing());
+    disk(&window).invoke_change();
+    assert!(!disk(&window).get_refreshing());
+}
+
+#[test]
+fn a_folder_gone_is_not_analyzed_again_and_what_it_held_stays_shown() {
+    let home = home();
+    let manager = Rc::default();
+    let (window, _sampler) = on_disk(seams(&home, &manager));
+    large_shown(&window);
+    let before = (lines(&window), disk(&window).get_folder_size());
+    fs::remove_dir_all(home.path().join("large")).unwrap();
+    disk(&window).invoke_refresh();
+    read_until(&window, |window| !disk(window).get_refreshing());
+    assert_eq!(
+        disk(&window).get_refresh_refused(),
+        ui::DiskRefreshRefusal::Changed
+    );
+    slint::platform::update_timers_and_animations();
+    assert!(shows(
+        &window,
+        "Ce dossier a été supprimé ou remplacé depuis l'analyse. Réanalysez le dossier qui le contient."
+    ));
+    assert!(
+        !shows(
+            &window,
+            "Ce dossier a changé depuis l'analyse : ses fichiers ne sont plus listés."
+        ),
+        "said once"
+    );
+    assert_eq!((lines(&window), disk(&window).get_folder_size()), before);
+    disk(&window).invoke_up();
+    assert_eq!(
+        disk(&window).get_refresh_refused(),
+        ui::DiskRefreshRefusal::None
+    );
+    assert!(names(&window).contains(&"large".to_owned()));
+    // Left before the answer: not said of the folder above it.
+    disk(&window).invoke_enter(index_of(&window, "large"));
+    disk(&window).invoke_refresh();
+    assert!(disk(&window).get_refreshing());
+    assert!(disk(&window).get_refreshing_here());
+    disk(&window).invoke_up();
+    assert!(disk(&window).get_refreshing());
+    assert!(!disk(&window).get_refreshing_here());
+    slint::platform::update_timers_and_animations();
+    assert!(!shows(&window, "Réanalyse en cours"), "not this folder");
+    button(&window, "Arrêter");
+    read_until(&window, |window| !disk(window).get_refreshing());
+    assert_eq!(
+        disk(&window).get_refresh_refused(),
+        ui::DiskRefreshRefusal::None
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_folder_no_longer_readable_is_said_so_and_what_it_held_stays_shown() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let home = home();
+    let manager = Rc::default();
+    let (window, _sampler) = on_disk(seams(&home, &manager));
+    large_shown(&window);
+    let before = (lines(&window), disk(&window).get_folder_size());
+    let large = home.path().join("large");
+    fs::set_permissions(&large, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::read_dir(&large).is_ok() {
+        eprintln!("skipped: root reads every folder");
+        return;
+    }
+    disk(&window).invoke_refresh();
+    read_until(&window, |window| !disk(window).get_refreshing());
+    fs::set_permissions(&large, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(
+        disk(&window).get_refresh_refused(),
+        ui::DiskRefreshRefusal::Unreadable
+    );
+    assert_eq!((lines(&window), disk(&window).get_folder_size()), before);
+}
+
+/// `large` analyzed again while the user goes into `inner`, changed by
+/// `change` before: the lines and the trail to come.
+fn gone_deeper_meanwhile(change: fn(&Path), expected: &[&str], way: &[&str]) {
+    let home = home();
+    let manager = Rc::default();
+    let (window, _sampler) = on_disk(seams(&home, &manager));
+    large_shown(&window);
+    change(&home.path().join("large/inner"));
+    fs::write(home.path().join("large/left"), noise(10_000)).unwrap();
+    disk(&window).invoke_refresh();
+    disk(&window).invoke_enter(0);
+    assert_eq!(trail(&window), ["", "large", "inner"]);
+    let before = disk(&window).get_folder_size();
+    read_until(&window, |window| {
+        !disk(window).get_refreshing() && names(window) == expected
+    });
+    assert_eq!(trail(&window), way);
+    assert_ne!(disk(&window).get_folder_size(), before);
+}
+
+#[test]
+fn the_user_gone_deeper_meanwhile_stays_there() {
+    let change = |inner: &Path| fs::write(inner.join("new"), noise(4_000_000)).unwrap();
+    gone_deeper_meanwhile(change, &["new", "data"], &["", "large", "inner"]);
+}
+
+#[test]
+fn the_user_gone_into_a_folder_no_longer_there_is_back_above_it() {
+    let change = |inner: &Path| fs::remove_dir_all(inner).unwrap();
+    gone_deeper_meanwhile(change, &["left"], &["", "large"]);
+}
+
+#[test]
+fn the_space_of_a_volume_is_read_with_its_folder_analyzed_again() {
+    let home = home();
+    let manager = Rc::default();
+    let mounts = Rc::new(RefCell::new(None));
+    let (window, sampler) = on_disk(seams_with(&home, &manager, true, &mounts));
+    let mounted = Volume {
+        mount_point: root(&home),
+        ..volume("home", VolumeKind::Local, SPACE)
+    };
+    send_volumes(&sampler, Ok(vec![mounted]));
+    read_once();
+    disk(&window).invoke_analyze_volume(0);
+    read_until(&window, |window| {
+        step(window) == ui::DiskStep::Result && names(window).contains(&"note".to_owned())
+    });
+    assert_eq!(disk(&window).get_total(), size(64 * GB));
+    let free = disk(&window).get_free();
+    disk(&window).invoke_enter(index_of(&window, "large"));
+    disk(&window).invoke_refresh();
+    read_until(&window, |window| !disk(window).get_refreshing());
+    let now = okapi_platform::space(&root(&home)).unwrap();
+    assert_eq!(disk(&window).get_total(), size(now.total));
+    assert_ne!(disk(&window).get_free(), free);
+}

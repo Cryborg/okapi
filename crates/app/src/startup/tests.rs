@@ -108,14 +108,10 @@ impl Session {
         .unwrap();
     }
 
-    fn enable(&self, name: &str) {
+    fn enable(&self, unit: &str) {
         let folder = self.path("etc/a.target.wants");
         fs::create_dir_all(&folder).unwrap();
-        symlink(
-            format!("../{name}.service"),
-            folder.join(format!("{name}.service")),
-        )
-        .unwrap();
+        symlink(format!("../{unit}"), folder.join(unit)).unwrap();
     }
 
     /// Whether the program titled `title` starts, as its files say it.
@@ -691,7 +687,7 @@ fn a_service_shows_the_command_that_turns_it_the_other_way() {
     let session = Session::new();
     session.service("smbd", "Samba");
     session.service("mysql", "MySQL");
-    session.enable("mysql");
+    session.enable("mysql.service");
     fs::create_dir_all(session.path("cgroup/mysql.service")).unwrap();
     fs::write(
         session.path("cgroup/mysql.service/memory.stat"),
@@ -722,10 +718,33 @@ fn a_service_shows_the_command_that_turns_it_the_other_way() {
 }
 
 #[test]
+fn a_service_and_its_socket_are_turned_by_one_command() {
+    let session = Session::new();
+    session.service("docker", "Docker");
+    fs::write(
+        session.path("etc/docker.socket"),
+        "[Install]\nWantedBy=sockets.target\n",
+    )
+    .unwrap();
+    let (window, screen) = shown_startup(session.seams());
+    assert_eq!(
+        commands(&window)[0].1,
+        "sudo systemctl enable docker.service docker.socket"
+    );
+    session.enable("docker.socket");
+    screen.window_back();
+    settled(&window, &screen);
+    assert_eq!(
+        commands(&window)[0].1,
+        "sudo systemctl disable docker.service docker.socket"
+    );
+}
+
+#[test]
 fn the_services_are_read_again_as_the_window_comes_back() {
     let session = Session::new();
     session.service("mysql", "MySQL");
-    session.enable("mysql");
+    session.enable("mysql.service");
     let (window, screen) = shown_startup(session.seams());
     fs::remove_file(session.path("etc/a.target.wants/mysql.service")).unwrap();
     screen.window_back();

@@ -457,6 +457,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | DEM-010 | « Lancés avec l'ordinateur » ne montre aucun service d'Ubuntu, et un service ajouté y est avec son paquet et sa mémoire | seuls les paquets ajoutés par le banc, puis `mysql-server` installé | `startup_services` | oui |
 | DEM-011 | La commande copiée le coupe : la ligne le dit au retour de la fenêtre, il ne tourne plus après un redémarrage, ni après la réinstallation du paquet | `wl-paste`, commande lancée depuis un terminal ouvert par-dessus, `reboot` | `startup_services` | oui |
 | DEM-012 | L'autre commande le remet : il tourne après un redémarrage | `reboot` | `startup_services` | oui |
+| DEM-013 | Un service qu'une socket du même nom peut relancer (Docker) est coupé et remis avec elle, par une seule commande | `reboot`, `systemctl is-active` des deux | `startup_services` | oui |
 
 ### DCK : Docker
 
@@ -547,13 +548,13 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 | RST | 8 | 0 |
 | OLD | 7 | 0 |
 | MAJ | 13 | 2 |
-| DEM | 12 | 0 |
+| DEM | 13 | 0 |
 | DCK | 7 | 0 |
 | CLI | 17 | 0 |
 | LNG | 6 | 0 |
 | CLV | 9 | 0 |
 | PKG | 4 | 0 |
-| **Total** | **342** | **12** |
+| **Total** | **343** | **12** |
 
 INV se répartit en 8 (invariant 1), 9 (2), 10 (3), 8 (4), 6 (5), 8 (6), 18 (7).
 

@@ -1,6 +1,6 @@
-//! What a service's file says of it, by systemd's grammar.
+//! What the file of a service, or of its socket, says of it, by systemd's grammar.
 
-/// What the list needs of a service's file.
+/// What the list needs of a unit's file.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Unit {
     /// On one line, without control characters.

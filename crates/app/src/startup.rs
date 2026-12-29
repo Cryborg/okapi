@@ -109,9 +109,15 @@ impl Line {
 /// The command that turns `service` the other way, shown to copy and never
 /// run (invariant 4): only the service's name comes from the system, and
 /// [`services::ServiceName`] holds no other character than a command's own.
+/// Its socket, which would start it, is turned with it.
 fn command(service: &Service) -> String {
     let verb = if service.enabled { "disable" } else { "enable" };
-    format!("sudo systemctl {verb} {}", service.name.as_str())
+    let name = service.name.as_str();
+    if service.has_socket {
+        format!("sudo systemctl {verb} {name} {}", service.name.socket())
+    } else {
+        format!("sudo systemctl {verb} {name}")
+    }
 }
 
 fn service_line(service: Service) -> ui::StartupService {

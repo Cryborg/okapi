@@ -592,6 +592,15 @@ fn startup_services() -> Vec<ui::StartupService> {
             "nvidia-powerd",
             4,
         ),
+        ui::StartupService {
+            command: "sudo systemctl disable docker.service docker.socket".into(),
+            ..service(
+                "Docker Application Container Engine",
+                "docker.io",
+                "docker",
+                86,
+            )
+        },
         service("Ollama Service", "ollama", "ollama", 0),
         ui::StartupService {
             enabled: false,

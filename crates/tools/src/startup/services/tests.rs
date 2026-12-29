@@ -11,6 +11,7 @@ Depends: network-manager, wpasupplicant
 ";
 const RUNNING: &str = "[Unit]\nDescription=A server\n[Service]\nType=notify\n\
                        [Install]\nWantedBy=multi-user.target\n";
+const SOCKET: &str = "[Socket]\nListenStream=/x\n[Install]\nWantedBy=sockets.target\n";
 
 /// An Ubuntu of its own in a temporary folder: `NetworkManager` came with it,
 /// MySQL was added and is enabled.
@@ -108,6 +109,7 @@ fn a_service_added_is_listed_with_its_package_and_its_memory() {
         title: "A server".to_owned(),
         package: Some("mysql-server".to_owned()),
         memory: Some(1300),
+        has_socket: false,
         enabled: true,
     };
     assert_eq!(machine.list(), [expected]);
@@ -157,21 +159,61 @@ fn each_reason_leaves_a_service_out() {
     )
     .unwrap();
     machine.write("etc/static.service", "[Service]\nType=simple\n");
+    // Its socket starts it, at the first call only.
+    machine.write("etc/static.socket", SOCKET);
+    machine.enable("static.socket");
     machine.write(
         "etc/once.service",
         "[Service]\nType=oneshot\n[Install]\nWantedBy=a.target\n",
     );
-    machine.write("etc/ssh.service", RUNNING);
-    machine.write("etc/ssh.socket", "");
-    machine.enable("ssh.socket");
-    // Its socket is there, but starts nothing.
-    machine.write("etc/idle.service", RUNNING);
-    machine.write("etc/idle.socket", "");
     machine.write("etc/syncthing@.service", RUNNING);
     machine.write("etc/syncthing@franck.service", RUNNING);
     machine.write("etc/snap.cups.cupsd.service", RUNNING);
     machine.write("etc/timer.timer", RUNNING);
-    assert_eq!(machine.others(), ["idle", "listed"]);
+    assert_eq!(machine.others(), ["listed"]);
+}
+
+#[test]
+fn a_service_is_off_only_once_its_socket_is_too() {
+    for (enabled, on) in [
+        (&["docker.service", "docker.socket"][..], true),
+        (&["docker.service"], true),
+        (&["docker.socket"], true),
+        (&[], false),
+    ] {
+        let machine = Machine::new();
+        machine.write("usr/docker.service", RUNNING);
+        machine.write("usr/docker.socket", SOCKET);
+        for unit in enabled {
+            machine.enable(unit);
+        }
+        let services = machine.list();
+        let docker = &services[0];
+        assert_eq!(
+            (docker.name.as_str(), docker.has_socket, docker.enabled),
+            ("docker.service", true, on),
+            "{enabled:?}"
+        );
+    }
+}
+
+#[test]
+fn a_socket_that_cannot_be_turned_is_not_the_service_s() {
+    let machine = Machine::new();
+    machine.write("usr/mysql.socket", "[Socket]\nListenStream=/x\n");
+    assert!(!machine.list()[0].has_socket, "nothing to enable it with");
+    machine.write("usr/mysql.socket", SOCKET);
+    assert!(machine.list()[0].has_socket);
+    symlink("/dev/null", machine.path("etc/mysql.socket")).unwrap();
+    assert!(!machine.list()[0].has_socket, "masked");
+}
+
+#[test]
+fn a_service_of_the_distribution_stays_left_out_with_its_socket() {
+    let machine = Machine::new();
+    machine.write("usr/NetworkManager.socket", SOCKET);
+    machine.enable("NetworkManager.socket");
+    assert_eq!(machine.others(), Vec::<String>::new());
 }
 
 #[test]

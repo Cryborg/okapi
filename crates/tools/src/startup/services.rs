@@ -93,6 +93,12 @@ impl ServiceName {
     pub fn short(&self) -> &str {
         self.0.strip_suffix(SERVICE_SUFFIX).unwrap_or(&self.0)
     }
+
+    /// `mysql.socket`, as safe.
+    #[must_use]
+    pub fn socket(&self) -> String {
+        format!("{}{SOCKET_SUFFIX}", self.short())
+    }
 }
 
 /// A service added to the distribution.
@@ -105,7 +111,10 @@ pub struct Service {
     pub package: Option<String>,
     /// Its memory now, swapped out included, in bytes; `None` when unknown.
     pub memory: Option<u64>,
-    /// Whether it starts with the computer.
+    /// Whether it has a socket of its name that can be turned: they are
+    /// turned together, one left on would start the service.
+    pub has_socket: bool,
+    /// Whether it, or its socket, starts with the computer.
     pub enabled: bool,
 }
 
@@ -146,8 +155,6 @@ enum Left {
     Snap,
     UnsafeName,
     Distribution,
-    /// Its socket starts it.
-    Socket,
     /// A link (an alias, a mask) or a folder.
     NotAFile,
     Unreadable,
@@ -267,20 +274,30 @@ fn added(
         folders.extend(
             names
                 .into_iter()
-                .filter(|name| name.ends_with(SERVICE_SUFFIX))
+                .filter(|name| name.ends_with(SERVICE_SUFFIX) || name.ends_with(SOCKET_SUFFIX))
                 .map(|name| (name, folder.as_path())),
         );
     }
     let mut services = Vec::new();
-    for (name, folder) in folders {
-        match judge(&name, folder, providers, &links) {
-            Ok((name, unit)) => services.push(Service {
-                title: unit.description.unwrap_or_else(|| name.short().to_owned()),
-                package: providers.added.get(name.as_str()).cloned(),
-                memory: memory(&places.running.join(name.as_str())),
-                enabled: links.contains(name.as_str()),
-                name,
-            }),
+    for (name, folder) in &folders {
+        if !name.ends_with(SERVICE_SUFFIX) {
+            continue;
+        }
+        match judge(name, folder, providers) {
+            Ok((name, unit)) => {
+                let socket = name.socket();
+                let has_socket = folders
+                    .get(&socket)
+                    .is_some_and(|folder| is_turnable(&folder.join(&socket)));
+                services.push(Service {
+                    title: unit.description.unwrap_or_else(|| name.short().to_owned()),
+                    package: providers.added.get(name.as_str()).cloned(),
+                    memory: memory(&places.running.join(name.as_str())),
+                    has_socket,
+                    enabled: links.contains(name.as_str()) || has_socket && links.contains(&socket),
+                    name,
+                });
+            }
             Err(reason) => {
                 tracing::debug!(name, ?reason, "service left out of the list");
                 *left_out.entry(reason).or_default() += 1;
@@ -294,25 +311,12 @@ fn judge(
     name: &str,
     folder: &Path,
     providers: &Providers,
-    links: &BTreeSet<String>,
 ) -> Result<(ServiceName, unit::Unit), Left> {
     let safe = ServiceName::checked(name)?;
     if providers.base.contains(name) {
         return Err(Left::Distribution);
     }
-    if links.contains(&format!("{}{SOCKET_SUFFIX}", safe.short())) {
-        return Err(Left::Socket);
-    }
-    let path = folder.join(name);
-    let unreadable = |error: io::Error| {
-        tracing::warn!(path = %path.display(), %error, code = error.raw_os_error(), "service unreadable");
-        Left::Unreadable
-    };
-    if !fs::symlink_metadata(&path).map_err(unreadable)?.is_file() {
-        return Err(Left::NotAFile);
-    }
-    let bytes = read_regular_capped(&path, FILE_LIMIT).map_err(unreadable)?;
-    let unit = unit::parse(&String::from_utf8_lossy(&bytes));
+    let unit = read_unit(&folder.join(name))?;
     if !unit.installable {
         return Err(Left::NotInstallable);
     }
@@ -320,6 +324,30 @@ fn judge(
         return Err(Left::OneShot);
     }
     Ok((safe, unit))
+}
+
+/// Whether the socket whose file is at `path` can be enabled.
+fn is_turnable(path: &Path) -> bool {
+    let left = match read_unit(path) {
+        Ok(unit) if unit.installable => return true,
+        Ok(_) => Left::NotInstallable,
+        Err(reason) => reason,
+    };
+    tracing::debug!(path = %path.display(), reason = ?left, "socket left out of its service's command");
+    false
+}
+
+/// The unit whose file is at `path`, a link never followed.
+fn read_unit(path: &Path) -> Result<unit::Unit, Left> {
+    let unreadable = |error: io::Error| {
+        tracing::warn!(path = %path.display(), %error, code = error.raw_os_error(), "unit unreadable");
+        Left::Unreadable
+    };
+    if !fs::symlink_metadata(path).map_err(unreadable)?.is_file() {
+        return Err(Left::NotAFile);
+    }
+    let bytes = read_regular_capped(path, FILE_LIMIT).map_err(unreadable)?;
+    Ok(unit::parse(&String::from_utf8_lossy(&bytes)))
 }
 
 /// The units enabled: those linked in a folder of links of `configured`,

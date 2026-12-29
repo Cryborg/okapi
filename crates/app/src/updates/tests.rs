@@ -990,7 +990,7 @@ fn no_restart_awaited_says_nothing() {
 
 #[test]
 fn a_restart_known_awaited_stays_said_when_the_next_reading_dies() {
-    // Catches the banner replaced by a doubt: only the restart lifts it.
+    // Catches the banner replaced by a doubt: nothing says it was lifted.
     let fake = Arc::new(Fake {
         snaps: || {
             Ok(vec![Refresh {

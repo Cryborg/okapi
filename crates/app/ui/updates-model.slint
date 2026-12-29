@@ -110,7 +110,7 @@ export global Updates {
     in property <bool> has-next-refresh;
     in property <Moment> next-refresh;
 
-    // A restart is awaited, and the packages that asked for it.
+    // Whether a restart is awaited, and the packages that asked for it.
     in property <RebootState> reboot;
     in property <[string]> reboot-packages;
     in-out property <bool> reboot-expanded;

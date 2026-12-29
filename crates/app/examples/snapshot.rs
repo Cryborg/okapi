@@ -1275,6 +1275,19 @@ fn snap_line(
     }
 }
 
+/// The state of the updates screen that `screen` names, as [`updates`]
+/// draws it.
+fn updates_state(screen: &str) -> Option<&str> {
+    match screen {
+        "updates" => Some("pending"),
+        "updates-open" | "updates-open-small" => Some("pending-open"),
+        "updates-searching" | "updates-uptodate" | "updates-locked" | "updates-reboot-unknown" => {
+            screen.strip_prefix("updates-")
+        }
+        _ => None,
+    }
+}
+
 /// The updates screen: `pending` (folded or not), `searching`, `uptodate`,
 /// `locked` or `reboot-unknown`.
 fn updates(window: &ui::AppWindow, state: &str, language: Language) {
@@ -2416,20 +2429,7 @@ fn main() {
         // With the keys, running first: its end gives the list the focus.
         "disk-scanning" | "disk-result-keys" => disk(&app, ui::DiskStep::Scanning, language),
         "disk-result" | "disk-result-small" => disk(&app, ui::DiskStep::Result, language),
-        "updates"
-        | "updates-open"
-        | "updates-open-small"
-        | "updates-searching"
-        | "updates-uptodate"
-        | "updates-locked"
-        | "updates-reboot-unknown" => {
-            let state = match screen.trim_end_matches("-small") {
-                "updates" => "pending",
-                "updates-open" => "pending-open",
-                other => other.trim_start_matches("updates-"),
-            };
-            updates(&app, state, language);
-        }
+        other if let Some(state) = updates_state(other) => updates(&app, state, language),
         "apps" => apps(&app, true, false, language),
         "apps-small" => apps(&app, false, false, language),
         "apps-uninstall" | "apps-open" | "apps-not-closed" => apps_open(&app, screen, language),

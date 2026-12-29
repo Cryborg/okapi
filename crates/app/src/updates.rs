@@ -582,7 +582,7 @@ impl UpdatesScreen {
     }
 
     /// Shows whether a restart is awaited. One known awaited stays so when
-    /// it can no longer be read: only the restart, Okapi's end too, lifts it.
+    /// it can no longer be read: only a reading that finds none lifts it.
     fn show_reboot(&self, reboot: Reboot) {
         if let Some(search) = &mut self.0.borrow_mut().search {
             search.awaiting_reboot = false;

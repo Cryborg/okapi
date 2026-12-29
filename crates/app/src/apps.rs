@@ -1563,19 +1563,8 @@ impl AppsScreen {
                 }
             }
         }
-        match &ending {
-            Some((Ended::Done(gone), recorded)) => {
-                let operation = self.0.borrow_mut().operation.take();
-                if let Some(operation) = operation {
-                    let freed = operation.freed_now().filter(|_| !gone.space_unknown);
-                    self.show_toast(&operation.name, freed, !gone.left.is_empty(), *recorded);
-                }
-            }
-            Some((Ended::Cancelled, _)) => self.0.borrow_mut().operation = None,
-            Some((Ended::Failed(_), _)) | None => {}
-        }
-        if matches!(ending, Some((_, true))) {
-            self.0.borrow().history.line_written();
+        if let Some((ended, recorded)) = &ending {
+            self.conclude(ended, *recorded);
         }
         self.show_operation();
         let gone_or_unknown = matches!(
@@ -1591,6 +1580,25 @@ impl AppsScreen {
             self.read_again();
         } else {
             self.show_lines(false);
+        }
+    }
+
+    /// Closes the uninstallation that `ended`, unless it failed, and says
+    /// what went; the History hears of its line once `recorded`.
+    fn conclude(&self, ended: &Ended, recorded: bool) {
+        match ended {
+            Ended::Done(gone) => {
+                let operation = self.0.borrow_mut().operation.take();
+                if let Some(operation) = operation {
+                    let freed = operation.freed_now().filter(|_| !gone.space_unknown);
+                    self.show_toast(&operation.name, freed, !gone.left.is_empty(), recorded);
+                }
+            }
+            Ended::Cancelled => self.0.borrow_mut().operation = None,
+            Ended::Failed(_) => {}
+        }
+        if recorded {
+            self.0.borrow().history.line_written();
         }
     }
 

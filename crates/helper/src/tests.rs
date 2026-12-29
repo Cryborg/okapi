@@ -1244,19 +1244,37 @@ fn a_stopped_answer_is_read_with_its_code() {
     ));
 }
 
-/// The refusal of a helper of another version, fields it adds included,
-/// asks to install it again.
+/// The refusal of a helper of another version is read, fields it adds
+/// included, and says which of the two is out of date.
 #[test]
-fn a_refusal_of_any_version_is_read() {
-    let older = br#"{"version": 1, "helperVersion": "0.1.0", "refused": "unsupportedVersion",
-                     "detail": "the request is of version 2", "added": true}"#;
-    let Ok(Reply::Refused(refusal)) = read_reply(Operation::Clean, Some(2), older) else {
-        panic!("a refusal of another version is a refusal");
-    };
-    assert!(refusal.asks_to_reinstall());
-    assert_eq!(refusal.helper_version(), "0.1.0");
+fn a_refusal_of_any_version_says_which_side_is_out_of_date() {
+    for (version, refused, out_of_date) in [
+        (
+            PROTOCOL_VERSION - 1,
+            "unsupportedVersion",
+            Some(OutOfDate::Helper),
+        ),
+        (
+            PROTOCOL_VERSION + 1,
+            "unsupportedVersion",
+            Some(OutOfDate::Caller),
+        ),
+        (PROTOCOL_VERSION, "unknownTarget", Some(OutOfDate::Helper)),
+        (PROTOCOL_VERSION + 1, "ageBelowFloor", None),
+    ] {
+        let written = json!({
+            "version": version, "helperVersion": "0.1.0", "refused": refused,
+            "detail": "why", "added": true,
+        })
+        .to_string();
+        let Ok(Reply::Refused(refusal)) = read_reply(Operation::Clean, Some(2), written.as_bytes())
+        else {
+            panic!("a refusal of another version is a refusal");
+        };
+        assert_eq!(refusal.out_of_date(), out_of_date, "{version} {refused}");
+    }
     let exclusion = RefusalAnswer::of(&Refusal::Exclusion {
         error: okapi_engine::ExclusionError::Empty,
     });
-    assert!(!exclusion.asks_to_reinstall());
+    assert_eq!(exclusion.out_of_date(), None);
 }

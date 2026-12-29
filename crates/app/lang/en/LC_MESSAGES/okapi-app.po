@@ -657,6 +657,10 @@ msgid "L'assistant administrateur installé n'est pas à jour : relancez packagi
 msgstr "The administrator's helper installed is out of date: run packaging/linux/install-helper.sh again."
 
 msgctxt "Words"
+msgid "Okapi est plus ancien que son assistant administrateur : mettez Okapi à jour."
+msgstr "Okapi is older than its administrator's helper: update Okapi."
+
+msgctxt "Words"
 msgid "L'assistant administrateur s'est arrêté avant d'avoir fini. Le détail est dans le journal."
 msgstr "The administrator's helper stopped before it was done. The detail is in the log."
 

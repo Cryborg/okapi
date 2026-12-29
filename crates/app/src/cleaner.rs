@@ -118,6 +118,10 @@ pub type Elevate = Arc<
         + Sync,
 >;
 
+/// Whether the administrator's rights are refused whatever the user does
+/// ([`crate::elevation::rights_refused`]).
+pub type RightsRefused = Arc<dyn Fn() -> bool + Send + Sync>;
+
 /// What the screen reads the machine, scans and cleans with: the system's,
 /// or a test's, which never touches the machine.
 #[derive(Clone)]
@@ -129,6 +133,8 @@ pub struct Seams {
     pub browser: browsers::HolderSeam,
     /// The privileged helper, for what needs the administrator.
     pub elevate: Elevate,
+    /// Asked at each analysis, on its thread.
+    pub rights_refused: RightsRefused,
     /// What the disk usage screen reads and asks of the machine.
     pub disk: crate::disk_usage::DiskSeams,
     /// What the duplicates screen reads and asks of the machine.
@@ -184,6 +190,7 @@ impl Seams {
                     launcher.run(operation, line, cancel, steps)
                 })
             },
+            rights_refused: Arc::new(crate::elevation::rights_refused),
             settings: crate::settings::SettingsSeams::system(disk.home.clone()),
             duplicates: crate::duplicates::DuplicateSeams::system(disk.home.clone()),
             large_files: crate::large_files::LargeFileSeams::system(disk.home.clone()),
@@ -582,14 +589,21 @@ struct Planned {
 
 impl Planned {
     /// Builds its options, then scans with `work`: on the analysis's
-    /// thread. Its options refused, nothing is scanned.
+    /// thread. Its options refused, nothing is scanned. What needs the
+    /// administrator is not offered to who cannot be given the rights
+    /// (`rights_refused`), as if the settings said so.
     fn run(
         self,
         work: &Work,
+        rights_refused: &RightsRefused,
         cancel: Cancel,
         progress: Sender<Progress>,
     ) -> Result<Analyzed, Problem> {
-        let options = options(&self.inputs, SystemTime::now(), self.chosen)?;
+        let mut options = options(&self.inputs, SystemTime::now(), self.chosen)?;
+        if self.inputs.admin_operations && rights_refused() {
+            tracing::info!("administrator's rights refused: nothing that needs them is offered");
+            options = options.with_admin(false);
+        }
         tracing::info!(?options, "analysis started");
         let job = Job {
             rules: self.rules,
@@ -1391,12 +1405,15 @@ impl CleanerScreen {
                 .global::<ui::Cleaner>()
                 .set_replaces_estimate(replaces_estimate);
         });
-        let work = Arc::clone(&self.0.borrow().seams.work);
+        let (work, rights_refused) = {
+            let seams = &self.0.borrow().seams;
+            (Arc::clone(&seams.work), Arc::clone(&seams.rights_refused))
+        };
         let exclusions = planned.inputs.exclusions.clone();
         let started = Running::start(
             "okapi-analysis",
             tracing::info_span!("analysis"),
-            move |cancel, progress| planned.run(&work, cancel, progress),
+            move |cancel, progress| planned.run(&work, &rights_refused, cancel, progress),
         );
         // The results of the analysis before stay until this one ends:
         // refused on its thread, the analysis leaves them as they were.
@@ -2290,6 +2307,8 @@ pub mod tests {
     pub fn seams_never_scanning() -> Seams {
         Seams {
             read: Rc::new(|| Ok(defaults())),
+            // polkit is not asked.
+            rights_refused: Arc::new(|| false),
             // No home folder to analyze, no file manager to open.
             disk: crate::disk_usage::DiskSeams {
                 home: None,

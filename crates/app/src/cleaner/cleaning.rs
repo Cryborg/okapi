@@ -1413,6 +1413,7 @@ mod tests {
     use slint::ComponentHandle as _;
 
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::super::tests::{
         EXCLUSION_REFUSED, SIDEBAR_STOPS, Sandbox, button, checkbox, let_the_screen_settle,
@@ -3428,8 +3429,10 @@ mod tests {
         .to_string()
     }
 
-    #[test]
-    fn turned_off_what_needs_the_administrator_is_never_offered() {
+    /// An analysis with the setting at `admin_operations`, by a user whose
+    /// rights are refused when `refused`: nothing that needs the
+    /// administrator is offered. Gives how many times that was asked.
+    fn nothing_offered(admin_operations: bool, refused: bool) -> usize {
         let sandbox = Sandbox::new();
         sandbox.file("home/.cache/pip/old");
         sandbox.file("var/crash/core");
@@ -3437,11 +3440,17 @@ mod tests {
         let rules = admin_rules(&sandbox);
         let asked = Asked::default();
         let inputs = Inputs {
-            admin_operations: false,
+            admin_operations,
             ..sandbox.inputs(Some(&sandbox.root.join("state")))
         };
+        let looked = Arc::new(AtomicUsize::new(0));
+        let looks = Arc::clone(&looked);
         let seams = Seams {
             read: Rc::new(move || Ok(inputs.clone())),
+            rights_refused: Arc::new(move || {
+                looks.fetch_add(1, Ordering::Relaxed);
+                refused
+            }),
             ..admin_seams(&sandbox, &rules, &asked, |_, _| (1, String::new()))
         };
         let (window, _screen) = on_admin_results(seams, &rules);
@@ -3457,6 +3466,17 @@ mod tests {
         );
         assert!(no_button(&window, "Obtenir les droits"));
         assert!(asked.lock().unwrap().is_empty(), "the helper never asked");
+        looked.load(Ordering::Relaxed)
+    }
+
+    #[test]
+    fn turned_off_what_needs_the_administrator_is_never_offered() {
+        assert_eq!(nothing_offered(false, false), 0, "polkit needs no asking");
+    }
+
+    #[test]
+    fn what_needs_rights_the_system_refuses_is_never_offered() {
+        assert_eq!(nothing_offered(true, true), 1);
     }
 
     #[test]

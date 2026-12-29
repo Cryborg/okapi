@@ -21,7 +21,7 @@ PACKAGE = "mysql-server"
 UNIT = "mysql.service"
 TITLE = "MySQL Community Server"
 # What the bench's image adds to Ubuntu (`guest/provision.sh`), with what it brings.
-BENCH_PACKAGES = {"auditd", "containerd", "docker.io", "nfs-common", "nfs-kernel-server"}
+BENCH_PACKAGES = {"auditd", "containerd", "docker.io", "nfs-kernel-server"}
 APT = "DEBIAN_FRONTEND=noninteractive apt-get install --yes"
 TERMINAL = "okapi-vm-terminal"
 STATE_SECONDS = 60

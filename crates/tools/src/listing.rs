@@ -151,6 +151,11 @@ pub enum SearchError {
     Thread(#[source] io::Error),
 }
 
+/// Whether what is named `name` is hidden.
+pub(crate) fn hidden(name: &OsStr) -> bool {
+    name.as_encoded_bytes().first() == Some(&b'.')
+}
+
 /// Whether a folder named `name` is named as a trash is, wherever it lies:
 /// the home folder's (`Trash`, in the data folder) or a volume's
 /// ([`is_volume_trash_name`]).

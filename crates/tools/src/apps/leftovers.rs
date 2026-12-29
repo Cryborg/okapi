@@ -16,7 +16,7 @@ use std::sync::atomic::AtomicBool;
 
 use okapi_engine::{Exclusions, ProtectedRoots, report_nonce};
 use okapi_platform::{
-    Directory, EntryStatus, EntryType, FileIdentity, Trash, Unreached, reach, tells_mount_roots,
+    Directory, EntryType, FileIdentity, Trash, Unreached, reach, tells_mount_roots,
 };
 
 pub use crate::print::MOST_ENTRIES;
@@ -25,7 +25,7 @@ pub use installed::{Installed, InstalledPlaces, Known};
 
 use super::names_a_folder;
 use crate::packages::snapd::is_snap_name;
-use crate::print::{Print, Unprinted, Walk, entered};
+use crate::print::{Print, Unprinted, Walk, excluded};
 use crate::trashing::{Moved, deleted_now, moved, one_at_a_time};
 
 use super::flatpak::FLATPAK_DATA;
@@ -333,15 +333,6 @@ fn opened_parent(path: &Path) -> io::Result<Option<(Parent, Directory)>> {
     )))
 }
 
-/// Whether `exclusions` touch the folder `path`: it, what holds it (by path
-/// or by identity, through a bind mount), or a path below it. What lies
-/// inside is read by the walk.
-fn excluded(exclusions: &Exclusions, path: &Path) -> bool {
-    exclusions.excludes(path)
-        || exclusions.excludes_below(path)
-        || exclusions.excludes_through_identity(path)
-}
-
 /// What a folder no application may bear turned out to be.
 enum Verdict {
     /// A leftover: its identity, and its print (`None`: too large).
@@ -406,23 +397,13 @@ impl Candidate<'_> {
             exclusions: rules.exclusions,
             cancelled: &AtomicBool::new(false),
         };
-        match printed(parent, OsStr::new(self.name), &status, &walk) {
+        match walk.print_in(parent, OsStr::new(self.name), status.identity) {
             Ok(print) => Verdict::Leftover(status.identity, Some(print)),
             Err(Unprinted::TooLarge) => Verdict::Leftover(status.identity, None),
             Err(Unprinted::Excluded) => not_one("holding what is excluded"),
             Err(unprinted) => withheld(&unprinted),
         }
     }
-}
-
-/// The print of the folder `name` of `parent`, read as `status`.
-fn printed(
-    parent: &Directory,
-    name: &OsStr,
-    status: &EntryStatus,
-    walk: &Walk<'_>,
-) -> Result<Print, Unprinted> {
-    walk.print(entered(parent, name, status.identity)?)
 }
 
 /// Why a leftover stayed where it was.
@@ -680,7 +661,7 @@ impl Mover<'_> {
             exclusions: self.rules.exclusions,
             cancelled: &AtomicBool::new(false),
         };
-        match printed(&folder, name, &status, &walk) {
+        match walk.print_in(&folder, name, status.identity) {
             Ok(again) if again.same_as(&print) => Ok((folder, print)),
             Ok(again) => {
                 tracing::debug!(path = %leftover.path.display(), ?print, ?again, "print changed");

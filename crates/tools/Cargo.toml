@@ -47,6 +47,9 @@ disk-usage = ["dep:okapi-platform", "dep:thiserror", "dep:tracing"]
 duplicates = ["dep:okapi-platform", "dep:okapi-engine", "dep:blake3", "dep:jiff", "dep:thiserror", "dep:tracing"]
 # The largest files in the user's folders, read on a thread of its own.
 large-files = ["dep:okapi-platform", "dep:okapi-engine", "dep:jiff", "dep:thiserror", "dep:tracing"]
+# What lies in the downloads folder, read on a thread of its own: it shares
+# the listing and the kinds of the large files.
+downloads = ["large-files"]
 # The package managers' daemons, asked and never run: PackageKit and
 # flatpak's system helper on the system bus, snapd on its socket; and polkit
 # on the system bus.

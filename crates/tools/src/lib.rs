@@ -10,6 +10,8 @@ pub mod disk_usage;
 // Its socket is judged by Linux's access check (`okapi-platform`).
 #[cfg(all(target_os = "linux", feature = "docker"))]
 pub mod docker;
+#[cfg(feature = "downloads")]
+pub mod downloads;
 // Its files are read for Linux's packages alone.
 #[cfg(all(target_os = "linux", any(feature = "packages", feature = "startup")))]
 pub mod dpkg;
@@ -31,7 +33,7 @@ pub mod monitor;
 mod mounts;
 #[cfg(feature = "packages")]
 pub mod packages;
-#[cfg(feature = "apps")]
+#[cfg(any(feature = "apps", feature = "downloads"))]
 mod print;
 #[cfg(any(feature = "duplicates", feature = "large-files"))]
 mod searching;

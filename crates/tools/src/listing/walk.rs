@@ -13,7 +13,7 @@ use okapi_engine::Exclusions;
 use okapi_platform::{Directory, EntryStatus, EntryType, FileIdentity, Unreached};
 
 // A file in the trash is on its way out, never one to offer.
-use super::{Found, SearchStats, Seen, trash_folder};
+use super::{Found, SearchStats, Seen, hidden, trash_folder};
 
 /// How many entries of a folder are read between two looks at the
 /// cancellation.
@@ -25,7 +25,6 @@ const PROJECT_MARK: &str = ".git";
 /// The dependencies a project keeps beside its code, never offered even
 /// outside a repository.
 const DEPENDENCIES: &str = "node_modules";
-const HIDDEN_PREFIX: u8 = b'.';
 
 /// The search was cancelled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -273,7 +272,7 @@ impl Walk<'_, '_> {
     ) -> Option<FileIdentity> {
         let reason = if self.left.contains(&status.identity) {
             "searched as its own root"
-        } else if name.as_encoded_bytes().first() == Some(&HIDDEN_PREFIX) {
+        } else if hidden(name) {
             self.stats.hidden_directories += 1;
             "hidden"
         } else if name == DEPENDENCIES {

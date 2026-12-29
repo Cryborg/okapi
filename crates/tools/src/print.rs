@@ -9,8 +9,10 @@ use std::collections::hash_map::DefaultHasher;
 use std::ffi::{OsStr, OsString};
 use std::hash::{Hash as _, Hasher as _};
 use std::io;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::SystemTime;
 
 use okapi_engine::Exclusions;
 use okapi_platform::{Directory, EntryType, FileIdentity, Unreached, gone_or_failed};
@@ -29,6 +31,9 @@ pub(crate) struct Print {
     /// What its entries take on disk: shown, never compared (the blocks of
     /// a file may change with no write, compressed or trimmed later).
     pub(crate) bytes: u64,
+    /// The latest inode change of its entries (`None`: it holds none): it
+    /// tells the folder's age, the digest compares each one.
+    pub(crate) newest: Option<SystemTime>,
 }
 
 impl Print {
@@ -36,6 +41,15 @@ impl Print {
     pub(crate) fn same_as(&self, other: &Self) -> bool {
         (self.entries, self.digest) == (other.entries, other.digest)
     }
+}
+
+/// Whether `exclusions` touch what lies at `path`: it, what holds it (by path
+/// or by identity, through a bind mount), or a path below it. What lies
+/// inside is read by the walk.
+pub(crate) fn excluded(exclusions: &Exclusions, path: &Path) -> bool {
+    exclusions.excludes(path)
+        || exclusions.excludes_below(path)
+        || exclusions.excludes_through_identity(path)
 }
 
 /// Why a folder cannot be printed: then it is never moved.
@@ -99,7 +113,7 @@ impl Waiting {
 /// The folder `name` of `parent`, if it is still the folder `identity` read
 /// there ([`okapi_platform::enter`]): one gone since is no longer what was
 /// read either.
-pub(crate) fn entered(
+fn entered(
     parent: &Directory,
     name: &OsStr,
     identity: FileIdentity,
@@ -109,12 +123,24 @@ pub(crate) fn entered(
 }
 
 impl Walk<'_> {
+    /// The print of the folder `name` of `parent`, if it is still the folder
+    /// `identity` read there.
+    pub(crate) fn print_in(
+        &self,
+        parent: &Directory,
+        name: &OsStr,
+        identity: FileIdentity,
+    ) -> Result<Print, Unprinted> {
+        self.print(entered(parent, name, identity)?)
+    }
+
     /// The print of `folder`, walked by descriptors.
-    pub(crate) fn print(&self, folder: Directory) -> Result<Print, Unprinted> {
+    fn print(&self, folder: Directory) -> Result<Print, Unprinted> {
         let mut print = Print {
             entries: 0,
             digest: 0,
             bytes: 0,
+            newest: None,
         };
         let mut waiting = Vec::new();
         let mut next = Some(Rc::new(folder));
@@ -154,7 +180,10 @@ impl Walk<'_> {
             if index % CANCEL_LOOK_EVERY == 0 {
                 self.go_on()?;
             }
-            let status = directory.status_of(&name).map_err(gone_or_failed)?;
+            let status = directory.status_of(&name).map_err(|error| {
+                tracing::debug!(?name, %error, code = error.raw_os_error(), "entry not read: no print");
+                gone_or_failed(error)
+            })?;
             if self.exclusions.excludes_name(&name)
                 || self.exclusions.excludes_identity(status.identity)
             {
@@ -164,9 +193,15 @@ impl Walk<'_> {
         }
         for (name, status) in statuses {
             if status.identity.device() != self.device || status.mount_root == Some(true) {
+                tracing::debug!(?name, "entry of another mount: no print");
                 return Err(Unprinted::Mount);
             }
             if status.owner != self.owner {
+                tracing::debug!(
+                    ?name,
+                    owner = status.owner,
+                    "entry of another user: no print"
+                );
                 return Err(Unprinted::Foreign);
             }
             print.entries += 1;
@@ -175,6 +210,7 @@ impl Walk<'_> {
             // The entries come in no set order: summed, they need none.
             print.digest = print.digest.wrapping_add(hasher.finish());
             print.bytes = print.bytes.saturating_add(status.on_disk());
+            print.newest = print.newest.max(Some(status.changed));
             if status.kind == EntryType::Directory {
                 waiting.push(Waiting {
                     parent: Rc::clone(directory),
@@ -191,7 +227,8 @@ impl Walk<'_> {
 #[cfg(test)]
 #[cfg(target_os = "linux")]
 mod tests {
-    use std::path::Path;
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt as _;
 
     use super::*;
 
@@ -232,7 +269,7 @@ mod tests {
     fn a_walk_cancelled_in_a_folder_reads_none_of_its_entries() {
         let temporary = tempfile::tempdir().unwrap();
         let excluded = temporary.path().join("a");
-        std::fs::write(&excluded, "a").unwrap();
+        fs::write(&excluded, "a").unwrap();
         // Read, it would be told excluded.
         let exclusions = Exclusions::new([excluded]).unwrap();
         let cancelled = AtomicBool::new(true);
@@ -241,8 +278,50 @@ mod tests {
             entries: 0,
             digest: 0,
             bytes: 0,
+            newest: None,
         };
         let read = walk.read(&Rc::new(folder), &mut print, &mut Vec::new());
         assert!(matches!(read, Err(Unprinted::Cancelled)));
+    }
+
+    #[test]
+    fn a_folder_entered_gone_or_replaced_has_changed_and_one_refused_is_a_refusal() {
+        let root = tempfile::tempdir().unwrap();
+        let base = root.path();
+        fs::create_dir(base.join("kept")).unwrap();
+        fs::create_dir(base.join("closed")).unwrap();
+        let identity = |name: &str| {
+            okapi_platform::file_identity(&fs::symlink_metadata(base.join(name)).unwrap()).unwrap()
+        };
+        let parent = Directory::open(base).unwrap();
+        let name = OsStr::new;
+        assert!(entered(&parent, name("kept"), identity("kept")).is_ok());
+        assert!(matches!(
+            entered(&parent, name("absent"), identity("kept")),
+            Err(Unprinted::Changed)
+        ));
+        // Another folder than the one read at that name.
+        assert!(matches!(
+            entered(&parent, name("kept"), identity("closed")),
+            Err(Unprinted::Changed)
+        ));
+        // A link to the very folder read: refused all the same.
+        std::os::unix::fs::symlink(base.join("kept"), base.join("link")).unwrap();
+        assert!(matches!(
+            entered(&parent, name("link"), identity("kept")),
+            Err(Unprinted::Changed)
+        ));
+        let closed = identity("closed");
+        fs::set_permissions(base.join("closed"), fs::Permissions::from_mode(0o000)).unwrap();
+        let refused = entered(&parent, name("closed"), closed);
+        fs::set_permissions(base.join("closed"), fs::Permissions::from_mode(0o700)).unwrap();
+        if refused.is_ok() {
+            eprintln!("skipped: root enters every folder");
+            return;
+        }
+        assert!(
+            matches!(refused, Err(Unprinted::Io(ref error)) if error.kind() == std::io::ErrorKind::PermissionDenied),
+            "{refused:?}"
+        );
     }
 }

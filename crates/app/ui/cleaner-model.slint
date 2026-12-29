@@ -91,6 +91,8 @@ export enum RightsStep { idle, preparing, authenticating, scanning, withdrawing,
 // Why the rights, or the administrator's part of a cleaning, gave nothing.
 export enum RightsProblem {
     none, cancelled, dismissed, not-authorized, not-installed, outdated, failed, stopped, changed, unknown,
+    // Okapi itself is older than the helper installed.
+    app-outdated,
 }
 
 // Where the question about an open browser stands.
@@ -422,6 +424,9 @@ export global Words {
         }
         if problem == RightsProblem.outdated {
             return @tr("L'assistant administrateur installé n'est pas à jour : relancez packaging/linux/install-helper.sh.");
+        }
+        if problem == RightsProblem.app-outdated {
+            return @tr("Okapi est plus ancien que son assistant administrateur : mettez Okapi à jour.");
         }
         if problem == RightsProblem.stopped {
             return @tr("L'assistant administrateur s'est arrêté avant d'avoir fini. Le détail est dans le journal.");

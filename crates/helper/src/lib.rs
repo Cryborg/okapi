@@ -35,7 +35,7 @@ use std::thread::{self, JoinHandle};
 
 use okapi_engine::Cancel;
 
-pub use answer::{Answer, GroupAnswer, IssueAnswer, OutcomeAnswer, RefusalAnswer};
+pub use answer::{Answer, GroupAnswer, IssueAnswer, OutOfDate, OutcomeAnswer, RefusalAnswer};
 pub use operation::operate;
 pub use reply::{PANICKED, PKEXEC_DISMISSED, PKEXEC_NOT_AUTHORIZED, Reply, ReplyError, read_reply};
 pub use request::{
@@ -47,8 +47,8 @@ pub use vacuum::{
 };
 
 /// The version of the request and of the answer; a helper of another version
-/// refuses the request (`unsupportedVersion`), which the interface says as a
-/// helper to install again. Raised too when the same request is answered
+/// refuses the request (`unsupportedVersion`), which the interface says as the
+/// older of the two to install again ([`OutOfDate`]). Raised too when the same request is answered
 /// otherwise (what the helper's rules offer changes): a helper installed
 /// before would remove what this one keeps, or refuse what this one is
 /// asked for.

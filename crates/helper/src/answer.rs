@@ -258,6 +258,28 @@ impl OutcomeAnswer {
     }
 }
 
+/// Which of the two is of an older version than the other, and is the one to
+/// install again: the helper, or the caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OutOfDate {
+    Helper,
+    Caller,
+}
+
+impl OutOfDate {
+    /// By the version of the protocol a `helper` that does not suit the
+    /// caller speaks. At the same version, the helper: it is not known to be
+    /// the newer one.
+    #[must_use]
+    pub const fn by_protocol(helper: u32) -> Self {
+        if helper > PROTOCOL_VERSION {
+            Self::Caller
+        } else {
+            Self::Helper
+        }
+    }
+}
+
 /// Why a request was refused: nothing was read nor touched. The versions say
 /// whether the helper installed is the one the caller expects. Read whatever
 /// its version, fields it adds included: a refusal is what another version
@@ -286,17 +308,12 @@ impl RefusalAnswer {
         }
     }
 
-    /// The stable name of the refusal ([`Refusal::key`]).
+    /// Which side is out of date, when that is the likely cause: the helper
+    /// does not read the request's version, or does not know a target of the
+    /// caller's rules (most likely another version's rules). `None` for any
+    /// other refusal.
     #[must_use]
-    pub fn refused(&self) -> &str {
-        &self.refused
-    }
-
-    /// Whether installing the helper again is the likely cure: it does not
-    /// read the request's version, or does not know a target of the caller's
-    /// rules (most likely another version's rules).
-    #[must_use]
-    pub fn asks_to_reinstall(&self) -> bool {
+    pub fn out_of_date(&self) -> Option<OutOfDate> {
         [
             Refusal::UnsupportedVersion { version: 0 },
             Refusal::UnknownTarget {
@@ -305,16 +322,7 @@ impl RefusalAnswer {
         ]
         .iter()
         .any(|refusal| refusal.key() == self.refused)
-    }
-
-    #[must_use]
-    pub fn helper_version(&self) -> &str {
-        &self.helper_version
-    }
-
-    #[must_use]
-    pub fn target(&self) -> Option<&str> {
-        self.target.as_deref()
+        .then(|| OutOfDate::by_protocol(self.version))
     }
 }
 

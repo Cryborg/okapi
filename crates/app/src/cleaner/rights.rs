@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 
 use okapi_engine::{Category, DEFAULT_MIN_AGE_MINUTES, Exclusions, Origin, ScanIssue, ScanReport};
 use okapi_helper::{
-    HELPER_MIN_AGE_FLOOR, Operation, RefusalAnswer, Reply, ReplyError, admin_targets, request_line,
+    HELPER_MIN_AGE_FLOOR, Operation, OutOfDate, RefusalAnswer, Reply, ReplyError, admin_targets,
+    request_line,
 };
 use okapi_rules::{Language, RuleSet};
 use slint::ComponentHandle as _;
@@ -333,7 +334,9 @@ pub(super) fn problem_of(failure: &ElevationFailure) -> ui::RightsProblem {
         ElevationFailure::NotInstalled => ui::RightsProblem::NotInstalled,
         ElevationFailure::Reply(ReplyError::NotAuthorized) => ui::RightsProblem::NotAuthorized,
         ElevationFailure::Reply(ReplyError::Dismissed) => ui::RightsProblem::Dismissed,
-        ElevationFailure::Reply(ReplyError::OtherVersion { .. }) => ui::RightsProblem::Outdated,
+        ElevationFailure::Reply(ReplyError::OtherVersion { version }) => {
+            outdated_problem(OutOfDate::by_protocol(*version))
+        }
         ElevationFailure::Unlaunchable { .. }
         | ElevationFailure::Unwatched { .. }
         | ElevationFailure::Reply(
@@ -366,10 +369,15 @@ pub(super) const fn ran_to_an_unknown_end(failure: &ElevationFailure) -> bool {
 /// Why a refusal of the helper gave nothing: a helper of another version
 /// does not know the request, or the targets of these rules.
 pub(super) fn refusal_problem(refusal: &RefusalAnswer) -> ui::RightsProblem {
-    if refusal.asks_to_reinstall() {
-        ui::RightsProblem::Outdated
-    } else {
-        ui::RightsProblem::Failed
+    refusal
+        .out_of_date()
+        .map_or(ui::RightsProblem::Failed, outdated_problem)
+}
+
+const fn outdated_problem(out_of_date: OutOfDate) -> ui::RightsProblem {
+    match out_of_date {
+        OutOfDate::Helper => ui::RightsProblem::Outdated,
+        OutOfDate::Caller => ui::RightsProblem::AppOutdated,
     }
 }
 
@@ -383,6 +391,7 @@ pub(super) const fn problem_key(problem: ui::RightsProblem) -> &'static str {
         ui::RightsProblem::NotAuthorized => "notAuthorized",
         ui::RightsProblem::NotInstalled => "notInstalled",
         ui::RightsProblem::Outdated => "outdated",
+        ui::RightsProblem::AppOutdated => "appOutdated",
         ui::RightsProblem::Failed => "failed",
         ui::RightsProblem::Stopped => "stopped",
         ui::RightsProblem::Changed => "changed",
@@ -392,7 +401,7 @@ pub(super) const fn problem_key(problem: ui::RightsProblem) -> &'static str {
 
 /// Every reason, each at its place in [`PROBLEMS`] (`problem_place` makes
 /// the compiler name a reason left out).
-const PROBLEMS: [ui::RightsProblem; 10] = [
+const PROBLEMS: [ui::RightsProblem; 11] = [
     ui::RightsProblem::None,
     ui::RightsProblem::Cancelled,
     ui::RightsProblem::Dismissed,
@@ -403,6 +412,7 @@ const PROBLEMS: [ui::RightsProblem; 10] = [
     ui::RightsProblem::Stopped,
     ui::RightsProblem::Changed,
     ui::RightsProblem::Unknown,
+    ui::RightsProblem::AppOutdated,
 ];
 
 /// Where `problem` is in [`PROBLEMS`]; a reason added to the enumeration
@@ -420,6 +430,7 @@ const fn problem_place(problem: ui::RightsProblem) -> usize {
         ui::RightsProblem::Stopped => 7,
         ui::RightsProblem::Changed => 8,
         ui::RightsProblem::Unknown => 9,
+        ui::RightsProblem::AppOutdated => 10,
     }
 }
 
@@ -651,10 +662,7 @@ fn apply(held: &mut super::Held, scan: Option<RootScan>, cancelled: bool) -> ui:
             tracing::warn!(?failure, "rights not obtained");
             problem_of(&failure)
         }
-        Ok(Reply::Refused(refusal)) => {
-            tracing::warn!(refused = refusal.refused(), helper = refusal.helper_version(), target = ?refusal.target(), "root's scan refused");
-            refusal_problem(&refusal)
-        }
+        Ok(Reply::Refused(refusal)) => refusal_problem(&refusal),
         Ok(Reply::Answer(answer)) if !answer.stops().is_empty() => {
             tracing::warn!(stops = ?answer.stops(), cancelled, "root's scan stopped: nothing unlocked");
             if cancelled {
@@ -696,7 +704,7 @@ fn apply(held: &mut super::Held, scan: Option<RootScan>, cancelled: bool) -> ui:
 
 #[cfg(test)]
 mod tests {
-    use okapi_helper::Refusal;
+    use okapi_helper::{PROTOCOL_VERSION, Refusal};
 
     use super::*;
 
@@ -1304,12 +1312,28 @@ mod tests {
     }
 
     #[test]
-    fn a_refusal_of_another_helper_asks_to_install_it_again() {
+    fn another_version_s_helper_names_the_older_of_the_two() {
         let refused = |refusal| refusal_problem(&RefusalAnswer::of(&refusal));
-        assert_eq!(
-            refused(Refusal::UnsupportedVersion { version: 2 }),
-            ui::RightsProblem::Outdated
-        );
+        for (version, problem) in [
+            (PROTOCOL_VERSION - 1, ui::RightsProblem::Outdated),
+            (PROTOCOL_VERSION + 1, ui::RightsProblem::AppOutdated),
+        ] {
+            let refusal: RefusalAnswer = serde_json::from_value(serde_json::json!({
+                "version": version,
+                "helperVersion": "0.1.0",
+                "refused": "unsupportedVersion",
+                "detail": "why",
+            }))
+            .unwrap();
+            assert_eq!(refusal_problem(&refusal), problem, "refused by {version}");
+            assert_eq!(
+                problem_of(&ElevationFailure::Reply(ReplyError::OtherVersion {
+                    version
+                })),
+                problem,
+                "answered by {version}"
+            );
+        }
         assert_eq!(
             refused(Refusal::UnknownTarget {
                 target: "/var/crash".to_owned()
@@ -1320,12 +1344,6 @@ mod tests {
         assert_eq!(
             problem_of(&ElevationFailure::Reply(ReplyError::Dismissed)),
             ui::RightsProblem::Dismissed
-        );
-        assert_eq!(
-            problem_of(&ElevationFailure::Reply(ReplyError::OtherVersion {
-                version: 1
-            })),
-            ui::RightsProblem::Outdated
         );
     }
 }

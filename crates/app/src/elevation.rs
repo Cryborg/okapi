@@ -148,7 +148,10 @@ impl Launcher {
         };
         let reply = read_reply(operation, status.code(), &output);
         match &reply {
-            Ok(_) => {
+            Ok(Reply::Refused(refusal)) => {
+                tracing::warn!(?refusal, out_of_date = ?refusal.out_of_date(), code = status.code(), elapsed = ?started.elapsed(), "helper refused the request");
+            }
+            Ok(Reply::Answer(_)) => {
                 tracing::info!(code = status.code(), elapsed = ?started.elapsed(), "helper answered");
             }
             Err(error @ (ReplyError::Dismissed | ReplyError::NotAuthorized)) => {

@@ -134,7 +134,7 @@ fn what_a_folder_takes_is_summed_at_every_level() {
 }
 
 #[test]
-fn a_file_of_several_names_is_counted_once_whatever_the_threads() {
+fn a_file_of_several_names_is_counted_once_in_the_first_folder_whatever_the_threads() {
     let temporary = tempfile::tempdir().unwrap();
     let root = temporary.path();
     let shared = file(&root.join("d0/shared"), 768);
@@ -166,7 +166,7 @@ fn a_file_of_several_names_is_counted_once_whatever_the_threads() {
             .filter(|(_, counted_in)| counted_in.is_none())
             .map(|(id, _)| *id)
             .collect();
-        assert_eq!(unmarked.len(), 1, "the name counted");
+        assert_eq!(unmarked, [find(&scan, &["d0"]).id], "the name counted");
         assert!(
             counters
                 .iter()
@@ -528,12 +528,17 @@ fn two_names_of_one_file_in_one_folder_count_once() {
         oracle(root)
     );
     let (files, _) = scan.files(NodeId::ROOT).unwrap();
-    let mut counted: Vec<Option<NodeId>> = files.iter().map(|file| file.counted_in).collect();
-    counted.sort();
+    let counted: Vec<(&OsStr, Option<NodeId>)> = files
+        .iter()
+        .map(|file| (file.name.as_os_str(), file.counted_in))
+        .collect();
     assert_eq!(
         counted,
-        [None, Some(NodeId::ROOT)],
-        "one name counted, the other points here"
+        [
+            (OsStr::new("first"), None),
+            (OsStr::new("second"), Some(NodeId::ROOT))
+        ],
+        "the first name counted, the other points here"
     );
 }
 

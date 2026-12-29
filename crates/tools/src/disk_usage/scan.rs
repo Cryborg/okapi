@@ -2,8 +2,7 @@
 //! to read, depth first. A directory is opened from its parent, never through
 //! a link, and checked to be the one listed; a mount point is never entered.
 
-use std::collections::hash_map::Entry;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::num::NonZeroUsize;
@@ -15,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use okapi_platform::{Directory, EntryStatus, EntryType, FileIdentity, Unreached, reach_with};
 
-use super::tree::{Child, NodeId, NodeState, Size, Tree, View};
+use super::tree::{Child, LinkedName, NodeId, NodeState, Recorded, Size, Tree, View};
 use crate::mounts::mounts_below;
 
 /// The most threads [`default_threads`] gives: more only adds contention on
@@ -94,7 +93,7 @@ struct Counts {
     /// for what they take on disk.
     allocated_unknown: AtomicU64,
     other_mounts: AtomicU64,
-    counted_elsewhere: AtomicU64,
+    counted_before: AtomicU64,
 }
 
 fn count(counter: &AtomicU64, by: u64) {
@@ -141,8 +140,6 @@ struct Shared {
     /// How it ended, set once, under the lock of `work`: a cancellation
     /// after the end changes nothing.
     outcome: OnceLock<Outcome>,
-    /// The files of several names met, and the directory that counted each.
-    hard_links: Mutex<HashMap<FileIdentity, NodeId>>,
     /// The mount points below the root, read once: never touched, a mount
     /// that stopped answering would hold a thread for good.
     mounts: BTreeSet<PathBuf>,
@@ -243,7 +240,6 @@ impl UsageScan {
             changed: Condvar::new(),
             cancelled: AtomicBool::new(false),
             outcome: OnceLock::new(),
-            hard_links: Mutex::new(HashMap::new()),
             mounts,
             root_device: status.identity.device(),
             counts: Counts::default(),
@@ -391,10 +387,10 @@ impl UsageScan {
         &self.shared.span
     }
 
-    /// The directory that counted the file `identity`, when it has several
+    /// The directory that counts the file `identity`, when it has several
     /// names.
-    pub(crate) fn counted_by(&self, identity: FileIdentity) -> Option<NodeId> {
-        lock(&self.shared.hard_links).get(&identity).copied()
+    pub(crate) fn counted_in(&self, identity: FileIdentity) -> Option<NodeId> {
+        lock(&self.shared.tree).counted_in(identity)
     }
 
     #[cfg(test)]
@@ -452,7 +448,7 @@ fn finished(shared: &Shared, outcome: Outcome, left: usize, running: usize) {
         panicked = read(&counts.panicked),
         allocated_unknown = read(&counts.allocated_unknown),
         other_mounts = read(&counts.other_mounts),
-        counted_elsewhere = read(&counts.counted_elsewhere),
+        counted_before = read(&counts.counted_before),
         left,
         running,
         "disk usage analysis ended"
@@ -603,8 +599,10 @@ pub(crate) fn file_size(status: &EntryStatus) -> Size {
 
 /// What reading a directory found so far.
 struct Listed {
-    /// What it holds itself: its files and its own blocks.
+    /// What it holds itself: its files and its own blocks, what the files
+    /// of several names take apart.
     own: Size,
+    linked: Vec<LinkedName>,
     /// An entry could not be read.
     incomplete: bool,
     children: Vec<Child>,
@@ -613,11 +611,10 @@ struct Listed {
     subdirectories: Vec<(usize, Source, PathBuf)>,
 }
 
-/// Reads the entry `name` of `directory`, at `parent`, the node `node`.
+/// Reads the entry `name` of `directory`, at `parent`.
 fn read_entry(
     shared: &Shared,
     parent: &Path,
-    node: NodeId,
     directory: &Arc<Directory>,
     name: OsString,
     listed: &mut Listed,
@@ -673,16 +670,15 @@ fn read_entry(
     }
     let mut size = file_size(&status);
     if status.links > 1 {
-        match lock(&shared.hard_links).entry(status.identity) {
-            Entry::Occupied(_) => {
-                count(&shared.counts.counted_elsewhere, 1);
-                size.allocated = 0;
-                size.apparent = 0;
-            }
-            Entry::Vacant(vacant) => {
-                vacant.insert(node);
-            }
-        }
+        listed.linked.push(LinkedName {
+            identity: status.identity,
+            name,
+            size: Size { files: 0, ..size },
+        });
+        size = Size {
+            files: size.files,
+            ..Size::default()
+        };
     }
     listed.own.add(size);
 }
@@ -750,6 +746,7 @@ fn read_directory(shared: &Shared, task: Task) -> Vec<Task> {
     let directory = Arc::new(directory);
     let mut listed = Listed {
         own,
+        linked: Vec::new(),
         incomplete: false,
         children: Vec::new(),
         subdirectories: Vec::new(),
@@ -759,18 +756,24 @@ fn read_directory(shared: &Shared, task: Task) -> Vec<Task> {
             listed.incomplete = true;
             break;
         }
-        read_entry(shared, &task.path, node, &directory, name, &mut listed);
+        read_entry(shared, &task.path, &directory, name, &mut listed);
     }
     let Listed {
         own,
+        linked,
         incomplete,
         children,
         subdirectories,
     } = listed;
+    let Recorded {
+        children: ids,
+        added,
+        counted_before,
+    } = lock(&shared.tree).record(node, own, linked, incomplete, children);
     count(&shared.counts.directories, 1);
-    count(&shared.counts.files, own.files);
-    count(&shared.counts.allocated, own.allocated);
-    let ids = lock(&shared.tree).record(node, own, incomplete, children);
+    count(&shared.counts.files, added.files);
+    count(&shared.counts.allocated, added.allocated);
+    count(&shared.counts.counted_before, counted_before);
     subdirectories
         .into_iter()
         .filter_map(|(index, source, path)| {

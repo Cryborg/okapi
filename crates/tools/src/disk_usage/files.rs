@@ -83,7 +83,10 @@ impl UsageScan {
         let mut seen_here = BTreeSet::new();
         let mut files = Vec::new();
         let mut unreadable = 0;
-        for name in directory.names()? {
+        // In order, for the same of two names in one folder to count each time.
+        let mut names = directory.names()?;
+        names.sort();
+        for name in names {
             let entry = path.join(&name);
             // A folder met is no file; a mount point is never read: one that
             // stopped answering would hold the caller.
@@ -108,7 +111,7 @@ impl UsageScan {
             // Counted where the analysis counted it, under the first of its
             // names there.
             let counted_in = if status.links > 1 {
-                match self.counted_by(status.identity) {
+                match self.counted_in(status.identity) {
                     Some(counter) if counter == of && seen_here.insert(status.identity) => None,
                     counter => counter,
                 }

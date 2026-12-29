@@ -341,19 +341,19 @@ def enable_pam_tmpdir(bench: Bench) -> None:
 
 
 def mount_fat(bench: Bench, mountpoint: str, *, size_megabytes: int = FAT_SIZE_MEGABYTES,
-              owner: str | None = None) -> None:
-    """A FAT file system on a loop device, mounted for `owner` (the administrator by default)."""
+              owner: str | None = None, filesystem: str = "vfat") -> None:
+    """A FAT file system (or `exfat`) on a loop device, mounted for `owner` (the administrator by default)."""
     who = owner or bench.accounts.admin.name
     image = image_of(mountpoint)
     bench.root(" && ".join([
         shlex.join(["install", "-d", MOUNT_IMAGES]),
         shlex.join(["truncate", f"--size={size_megabytes}M", image]),
-        shlex.join(["mkfs.vfat", "-n", FAT_LABEL, image]),
+        shlex.join([f"mkfs.{filesystem}", "-n", FAT_LABEL, image]),
         shlex.join(["install", "-d", "--owner", who, "--group", who, mountpoint]),
         f"mount -o loop,uid=$(id -u {shlex.quote(who)}),gid=$(id -g {shlex.quote(who)}) "
         f"{shlex.quote(image)} {shlex.quote(mountpoint)}",
     ]))
-    bench.log(f"FAT of {size_megabytes} MB mounted on {mountpoint} for {who}")
+    bench.log(f"{filesystem} of {size_megabytes} MB mounted on {mountpoint} for {who}")
 
 
 def mount_disk(bench: Bench, mountpoint: str, *, filesystem: str = "ext4") -> None:

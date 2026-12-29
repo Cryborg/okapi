@@ -185,6 +185,7 @@ Les 320 entrées de règles Linux (`crates/rules/data/linux/`) se regroupent en 
 | RGL-028 | `.Trash` commun admis seulement avec son sticky bit ; `.Trash-<uid>` d'un autre compte, ou en lien vers un dossier de l'utilisateur, laissé | la ligne offerte, puis `chmod -t`, `chown`, lien → plus de ligne, la raison au journal | `rules_volume_trash` | oui |
 | RGL-029 | Volume en lecture seule, ou remontré par `bindfs` : aucune ligne | `mount -o remount,ro` ; `bindfs` d'un volume qui a la sienne | `rules_volume_trash` | oui |
 | RGL-030 | Sous-volume Btrfs monté et montage bind : une ligne chacun, vidés (que Fichiers ne montre pas) | `mount -o subvol=`, `mount --bind`, corbeilles écrites à la main | `rules_volume_trash` | oui |
+| RGL-031 | FAT et exFAT : la corbeille d'une clé se vide comme les autres, sans une entrée gardée à tort sur 1 000 ; un dossier de la clé reste refusé comme dossier à nettoyer (D-21) ; une entrée sortie du cache des inodes depuis l'analyse est gardée, et part à l'analyse suivante | deux clés par système, 1 000 fichiers chacune par `gio trash` ; `drop_caches` entre l'analyse et le nettoyage de deux d'entre elles → comptes du journal des suppressions (« MEASURE » dans `steps.log`) | `rules_volume_trash` | oui |
 
 ### INV : les sept invariants, attaqués
 
@@ -561,7 +562,7 @@ Chaque lot est un ensemble de scénarios qu'une session écrit seule, en une jou
 |---|---|---|---|---|
 | L01 `nettoyeur` | CLN | 8 : `cleaner_categories`, `cleaner_scan`, `cleaner_results`, `cleaner_kept_choices`, `cleaner_confirm`, `cleaner_clean`, `cleaner_problems`, `cleaner_browsers` | CLN-001 à 039 | BIB-01, 02, 04, 06, 12, 13 |
 | L02 `admin` | ADM | 5 : `admin_rights`, `admin_helper_install`, `admin_helper_protocol`, `admin_journal`, `admin_setting_off` (et `cleaner_admin`, existant) | ADM-001 à 022 et 024, INV-104, 105, 307 | BIB-05, 07 ; un helper d'une version antérieure du protocole (ADM-008) construit d'un vieux commit ; BIB-10 pour ADM-022 |
-| L03 `regles` | RGL | 7 : `rules_system`, `rules_system_admin`, `rules_trash`, `rules_volume_trash`, `rules_browsers`, `rules_apps`, `rules_gaming_gpu` | RGL-001 à 030, INV-208, 505, 506, 609 | BIB-06, 13 ; `wl-clipboard` dans l'image (RGL-018) |
+| L03 `regles` | RGL | 7 : `rules_system`, `rules_system_admin`, `rules_trash`, `rules_volume_trash`, `rules_browsers`, `rules_apps`, `rules_gaming_gpu` | RGL-001 à 031, INV-208, 505, 506, 609 | BIB-06, 13 ; `wl-clipboard` dans l'image (RGL-018) |
 | L04 `invariants-chemins` | INV 1, 3, 6 | 4 : `inv_root_owners`, `inv_links`, `inv_variables`, `inv_no_command` | INV-101 à 103, 301 à 309, 401 à 403, 601 à 605 | BIB-04, 08, 09, 11 ; `libpam-tmpdir` et `auditd` dans l'image (ou installés par le scénario), `bindfs` |
 | L05 `invariants-temps` | INV 2, 5 | 2 : `inv_age`, `inv_preselection` | INV-201 à 207, 501 à 504 | BIB-06 ; utilise L02 pour INV-207 (archives du journal) : l'entrée va dans `admin_journal`, écrite par L02 |
 | L06 `corbeille-fichiers` | DBL, GRF, INV 7 (doublons, gros fichiers) | 6 : `duplicates_search`, `duplicates_choose`, `duplicates_trash`, `large_files_list`, `inv_duplicates`, `inv_large_files` | DBL, GRF, INV-701 à 710, 716, 718 | BIB-08, 11 ; `dosfstools` et `bindfs` dans l'image |

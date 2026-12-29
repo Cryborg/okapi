@@ -28,8 +28,8 @@ use crate::watch::{Progress, Watch};
 /// can be cleaned, without changing anything.
 ///
 /// Only directories the rules name are walked, with the user's trash on the
-/// mounted disks whose files can be told apart and dated (never FAT, FUSE nor
-/// a network share) when the trash is chosen, and the folders the user
+/// mounted disks whose files can be told apart (never FUSE nor a network
+/// share) when the trash is chosen, and the folders the user
 /// chose ([`ScanOptions::with_custom_folders`]) when their category is, by
 /// their real location (the path is resolved first, links in its ancestors
 /// included). Below

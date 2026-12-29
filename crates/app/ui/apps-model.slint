@@ -162,7 +162,8 @@ export global OldVersions {
     in property <[OldVersionLine]> going;
     in property <bool> confirming;
     in property <bool> retiring;
-    // A search or a removal runs, here or elsewhere on the screen.
+    // A search or a removal runs here, or another action of the screen
+    // runs or waits for its yes.
     in property <bool> busy;
     // Rust changes nothing behind the confirmation.
     out property <bool> frozen: self.confirming;

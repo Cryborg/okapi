@@ -16,6 +16,8 @@ use serde_json::Value;
 use slint::Model as _;
 
 use super::*;
+use crate::apps::leftovers::LeftoverSeams;
+use crate::apps::leftovers::tests::{gated, one_leftover};
 use crate::apps::{AppsSeams, READ_EVERY};
 use crate::cleaner::tests::{button, seams_never_scanning, shows, shows_a_text_starting};
 
@@ -136,9 +138,12 @@ fn read_until(window: &ui::AppWindow, done: impl Fn(&ui::AppWindow) -> bool) {
     }
 }
 
+/// Waits for the leftovers' analysis too: it holds the old versions back.
 fn settled(window: &ui::AppWindow) {
     read_until(window, |window| {
-        !tab(window).get_finding() && !tab(window).get_retiring()
+        !tab(window).get_finding()
+            && !tab(window).get_retiring()
+            && !window.global::<ui::Leftovers>().get_analysing()
     });
 }
 
@@ -152,6 +157,15 @@ fn writable() -> Recorded {
 /// The window on the applications page, on the old versions' tab; the
 /// tab's seams `seams`, the history lines written kept in `recorded`.
 fn on_page(seams: OldVersionSeams, recorded: Recorded) -> (ui::AppWindow, crate::apps::AppsScreen) {
+    on_page_beside(seams, crate::apps::leftovers::tests::inert(), recorded)
+}
+
+/// [`on_page`], the leftovers' seams `leftovers`, their first analysis over.
+fn on_page_beside(
+    seams: OldVersionSeams,
+    leftovers: LeftoverSeams,
+    recorded: Recorded,
+) -> (ui::AppWindow, crate::apps::AppsScreen) {
     let cleaner = seams_never_scanning();
     let seams = crate::cleaner::Seams {
         apps: AppsSeams {
@@ -161,6 +175,7 @@ fn on_page(seams: OldVersionSeams, recorded: Recorded) -> (ui::AppWindow, crate:
                 }
             }),
             old_versions: seams,
+            leftovers,
             record: Arc::new(move |entry| {
                 let mut recorded = recorded.lock().unwrap();
                 let lines = recorded.as_mut().ok_or(HistoryUnavailable::NoDirectory)?;
@@ -411,6 +426,7 @@ fn a_search_never_comes_under_what_is_checked() {
     assert_eq!(fake.searches(), searches, "held while a box is checked");
     assert_eq!(tab(&window).get_checked_count(), 1);
     assert!(tab(&window).get_snaps().row_data(1).unwrap().checked);
+    settled(&window);
     tab(&window).invoke_toggle(1);
     read_until(&window, |_| fake.searches() > searches);
 }
@@ -419,7 +435,7 @@ fn a_search_never_comes_under_what_is_checked() {
 fn while_old_versions_go_nothing_else_on_the_screen_starts() {
     // Catches a removal of old versions beside a move of leftovers, a
     // forgetting or an uninstallation: two windows of polkit, two daemons
-    // asked at once.
+    // asked at once; and a leftover ticked meanwhile, its box shown inactive.
     if confined() {
         return;
     }
@@ -429,17 +445,68 @@ fn while_old_versions_go_nothing_else_on_the_screen_starts() {
         held: Some(Arc::new(Mutex::new(waiting))),
         ..Fake::new(files.path(), Retired::Removed)
     };
-    let (window, _) = on_page(fake.seams(), writable());
+    let (window, _) = on_page_beside(fake.seams(), one_leftover(), writable());
     tab(&window).invoke_toggle(0);
     tab(&window).invoke_retire();
     tab(&window).invoke_confirm();
     read_until(&window, |window| tab(window).get_retiring());
-    assert!(window.global::<ui::Leftovers>().get_busy());
+    let leftovers = window.global::<ui::Leftovers>();
+    assert!(leftovers.get_busy());
+    leftovers.invoke_toggle(0);
+    assert_eq!(leftovers.get_checked_count(), 0, "refused while they go");
     assert!(window.global::<ui::Apps>().get_busy());
     assert!(tab(&window).get_busy());
     release.send(()).unwrap();
     settled(&window);
-    assert!(!window.global::<ui::Leftovers>().get_busy());
+    assert!(!leftovers.get_busy());
+    leftovers.invoke_toggle(0);
+    assert_eq!(leftovers.get_checked_count(), 1);
+}
+
+#[test]
+fn old_versions_wait_for_what_is_under_way_on_the_leftovers() {
+    // Catches an old version ticked, or its removal offered, while the
+    // leftovers are analysed or wait for their yes.
+    if confined() {
+        return;
+    }
+    let files = snap_files();
+    let (leftovers_seams, gate) = gated(one_leftover());
+    let (window, screen) = on_page_beside(
+        Fake::new(files.path(), Retired::Removed).seams(),
+        leftovers_seams,
+        writable(),
+    );
+    let leftovers = window.global::<ui::Leftovers>();
+    tab(&window).invoke_toggle(0);
+    assert_eq!(tab(&window).get_checked_count(), 1);
+
+    screen.analyse_leftovers();
+    assert!(leftovers.get_analysing());
+    assert!(tab(&window).get_busy());
+    tab(&window).invoke_toggle(1);
+    assert_eq!(
+        tab(&window).get_checked_count(),
+        1,
+        "refused while analysed"
+    );
+    gate.send(()).unwrap();
+    settled(&window);
+    assert!(!tab(&window).get_busy());
+
+    leftovers.invoke_toggle(0);
+    leftovers.invoke_trash();
+    assert!(leftovers.get_confirming());
+    assert!(tab(&window).get_busy(), "the button inactive");
+    tab(&window).invoke_toggle(1);
+    assert_eq!(tab(&window).get_checked_count(), 1, "refused until the yes");
+    tab(&window).invoke_retire();
+    assert!(!tab(&window).get_confirming());
+
+    leftovers.invoke_cancel();
+    assert!(!tab(&window).get_busy());
+    tab(&window).invoke_toggle(1);
+    assert_eq!(tab(&window).get_checked_count(), 2);
 }
 
 #[test]
@@ -600,10 +667,16 @@ fn an_uninstallation_and_a_removal_of_old_versions_never_run_together() {
     release.send(()).unwrap();
     settled(&window);
 
+    tab(&window).invoke_toggle(0);
     apps.invoke_choose(line_of_app(&window, "Android Studio"));
     apps.invoke_uninstall();
     assert_ne!(apps.get_step(), ui::UninstallStep::Closed);
-    tab(&window).invoke_toggle(0);
+    tab(&window).invoke_toggle(1);
+    assert_eq!(
+        tab(&window).get_checked_count(),
+        1,
+        "none ticked while an uninstallation is open"
+    );
     tab(&window).invoke_retire();
     assert!(
         !tab(&window).get_confirming(),

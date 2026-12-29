@@ -336,12 +336,13 @@ impl AppsScreen {
     fn toggle(&self, index: usize) {
         {
             let mut state = self.0.borrow_mut();
+            let retiring = state.old_versions.retiring();
             let leftovers = &mut state.leftovers;
             // A confirmation names what is checked: it never changes under it.
-            if leftovers.acting() {
+            if leftovers.acting() || retiring {
                 tracing::info!(
                     index,
-                    "a box ticked while the leftovers are read, moved or confirmed: refused"
+                    "a box ticked while the leftovers are read, moved or confirmed, or old versions removed: refused"
                 );
                 return;
             }

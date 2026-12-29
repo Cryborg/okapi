@@ -341,6 +341,18 @@ impl UsageScan {
         Some(path)
     }
 
+    /// The directories read on the way from the root (excluded) down to
+    /// `path`, a path of an analysis of the same folder: up to the deepest
+    /// still there and read; none when `path` is not below the root. `None`
+    /// while one of them is still to be read.
+    #[must_use]
+    pub fn follow(&self, path: &Path) -> Option<Vec<NodeId>> {
+        let Ok(below) = path.strip_prefix(&self.root) else {
+            return Some(Vec::new());
+        };
+        lock(&self.shared.tree).follow(below)
+    }
+
     /// Opens the directory `of` again, read by the analysis, from the
     /// filesystem root, name by name, never through a link ([`reach_with`]):
     /// the root and each directory below it must still be the one the

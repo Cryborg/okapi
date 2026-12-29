@@ -74,9 +74,8 @@ pub struct App {
     /// The other names its launcher goes by: its file's name, its windows'
     /// class, its name in no language.
     pub aliases: Vec<String>,
-    /// The names of all its launchers' files, shown in the menu or not,
-    /// without `.desktop`: what a desktop names the scopes of the processes
-    /// it starts for it by.
+    /// The identifiers of all its launchers, shown in the menu or not: what
+    /// a desktop names the scopes of the processes it starts for it by.
     pub launchers: Vec<String>,
     pub version: String,
     pub publisher: Option<String>,
@@ -294,10 +293,21 @@ impl Reading {
     }
 }
 
-/// The identifier of the launcher at `path`: its file's name, without
-/// `.desktop`.
+/// The folder of a data directory that launchers are installed under.
+const LAUNCHER_FOLDER: &str = "applications";
+
+/// The identifier of the launcher at `path`, as the desktop entry
+/// specification gives it: its path under `applications`, without
+/// `.desktop`, each `/` become `-` (`kde/foo.desktop` is `kde-foo`). `None`
+/// outside such a folder, or for a name that is not UTF-8.
 fn launcher_id(path: &Path) -> Option<String> {
-    path.file_stem()?.to_str().map(str::to_owned)
+    let path = path.with_extension("");
+    let mut components = path.iter();
+    components.find(|&component| component == LAUNCHER_FOLDER)?;
+    let parts = components
+        .map(|component| component.to_str())
+        .collect::<Option<Vec<_>>>()?;
+    (!parts.is_empty()).then(|| parts.join("-"))
 }
 
 /// A launcher the menu shows.

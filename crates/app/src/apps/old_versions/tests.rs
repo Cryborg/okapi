@@ -283,8 +283,20 @@ fn nothing_goes_unchecked_and_what_is_checked_goes_once_confirmed_each_in_the_hi
     tab(&window).invoke_toggle(1);
     tab(&window).invoke_toggle(2);
     assert_eq!(tab(&window).get_checked_count(), 3);
+    let lines_enabled = || {
+        i_slint_backend_testing::ElementHandle::find_by_element_type_name(&window, "OldRow")
+            .map(|line| line.accessible_enabled())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lines_enabled(), [Some(true); 3]);
     tab(&window).invoke_retire();
     assert!(tab(&window).get_confirming());
+    slint::platform::update_timers_and_animations();
+    assert_eq!(lines_enabled(), [Some(false); 3]);
+    assert_eq!(
+        button(&window, "Retirer la sélection").accessible_enabled(),
+        Some(false)
+    );
     let going: Vec<(String, String)> = tab(&window)
         .get_going()
         .iter()

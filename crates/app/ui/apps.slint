@@ -784,12 +784,13 @@ component LeftoverRow inherits Rectangle {
     property <string> label: line.source == AppSource.snap
         ? (line.known ? @tr("Données de {} (snap désinstallé)", line.name) : @tr("Données de {} (aucun snap de ce nom)", line.name))
         : (line.known ? @tr("Données de {} (flatpak désinstallé)", line.name) : @tr("Données de {} (aucun flatpak de ce nom)", line.name));
-    property <bool> toggles: line.checkable && !Leftovers.busy;
+    property <bool> toggles: line.checkable && !Leftovers.busy && !Leftovers.frozen;
     // Fixed: the list scrolls to a line by its rank.
     height: Theme.app-row-height;
     accessible-role: list-item;
     accessible-checkable: line.checkable;
     accessible-checked: line.checked;
+    accessible-enabled: root.toggles;
     accessible-label: line.checkable ? @tr("{}, {}, {}", root.label, line.path, Words.size(line.size))
         : @tr("{}, {}, trop de fichiers pour être vérifié", root.label, line.path);
     accessible-action-default => {
@@ -813,6 +814,7 @@ component LeftoverRow inherits Rectangle {
         spacing: Theme.spacing-m;
         if line.checkable: CheckMark {
             checked: line.checked;
+            enabled: root.toggles;
             y: (parent.height - self.height) / 2;
         }
         Icon {
@@ -886,7 +888,7 @@ component CopyRow inherits Rectangle {
             kind: ButtonKind.ghost;
             accessible-label: @tr("Oublier la copie de {}", line.name);
             // Never while folders are checked: they hold the reading after.
-            enabled: !Leftovers.busy && Leftovers.checked-count == 0;
+            enabled: !Leftovers.busy && !Leftovers.frozen && Leftovers.checked-count == 0;
             y: (parent.height - self.height) / 2;
             clicked => {
                 Leftovers.forget(root.index);
@@ -945,7 +947,8 @@ component LeftoverLines inherits FocusScope {
             root.move(Leftovers.lines.length - 1);
             return accept;
         }
-        if event.text == Key.Space && !event.repeat && Leftovers.lines.length > 0 {
+        if event.text == Key.Space && !event.repeat && Leftovers.lines.length > 0 && !Leftovers.busy
+            && !Leftovers.frozen {
             Leftovers.toggle(root.current);
             return accept;
         }
@@ -1085,7 +1088,7 @@ component LeftoversView inherits VerticalLayout {
                     ActionButton {
                         text: @tr("Mettre à la corbeille");
                         kind: ButtonKind.danger;
-                        enabled: Leftovers.checked-count > 0 && !Leftovers.busy;
+                        enabled: Leftovers.checked-count > 0 && !Leftovers.busy && !Leftovers.frozen;
                         clicked => {
                             Leftovers.trash();
                         }

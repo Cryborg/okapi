@@ -1544,6 +1544,14 @@ fn apps_leftovers(app: &ui::AppWindow, empty: bool, language: Language) {
     leftovers.set_residual(9);
 }
 
+/// The tab of leftovers, filled; the question before a move to the trash
+/// open when `screen` ends with `-confirm`.
+fn apps_leftovers_tab(app: &ui::AppWindow, screen: &str, language: Language) {
+    apps_leftovers(app, false, language);
+    app.global::<ui::Leftovers>()
+        .set_confirming(screen.ends_with("-confirm"));
+}
+
 /// The tab of old versions, as on this machine: two revisions of snaps (one
 /// whose file the download cache shares), a flatpak runtime; the question
 /// asked when `screen` ends with `-confirm`.
@@ -2342,7 +2350,7 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
             app.global::<ui::OldVersions>().set_finding(true);
         }
         other => panic!(
-            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-trash, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick (each also -small)"
+            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-trash, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick (each also -small)"
         ),
     }
 }
@@ -2423,7 +2431,7 @@ fn main() {
         "apps-small" => apps(&app, false, false, language),
         "apps-uninstall" | "apps-open" | "apps-not-closed" => apps_open(&app, screen, language),
         "apps-uninstall-flatpak" => apps_flatpak(&app, language),
-        "apps-leftovers" => apps_leftovers(&app, false, language),
+        "apps-leftovers" | "apps-leftovers-confirm" => apps_leftovers_tab(&app, screen, language),
         "apps-leftovers-empty" => apps_leftovers(&app, true, language),
         old if old.starts_with("apps-old-versions") && !old.ends_with("-reading") => {
             apps_old_versions(&app, old, language);

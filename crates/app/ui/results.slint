@@ -50,6 +50,7 @@ component RightsBanner inherits Rectangle {
         if Cleaner.rights-step == RightsStep.idle: ActionButton {
             text: @tr("Obtenir les droits");
             kind: ButtonKind.secondary;
+            enabled: !Cleaner.frozen;
             cross-axis-self-alignment: center;
             clicked => {
                 Cleaner.obtain-rights();
@@ -143,6 +144,8 @@ component ResultLine inherits VerticalLayout {
     property <string> badge-text: line.badge == ResultBadge.preselected ? @tr("Présélectionné")
         : @tr("Administrateur");
     property <bool> is-group: line.kind == RowKind.group;
+    // Whether its box can be checked now.
+    property <bool> usable: line.enabled && !Cleaner.frozen;
     // A group whose rules say what they remove.
     property <bool> explainable: is-group && line.description != "";
     property <string> name: line.kind == RowKind.category ? Words.category(line.category) : line.label;
@@ -207,6 +210,7 @@ component ResultLine inherits VerticalLayout {
             if !root.is-group: Fold {
                 folded: line.folded;
                 category: root.name;
+                enabled: !Cleaner.frozen;
                 clicked => {
                     Cleaner.fold(root.index);
                 }
@@ -229,23 +233,23 @@ component ResultLine inherits VerticalLayout {
                         accessible-role: checkbox;
                         accessible-checkable: true;
                         accessible-checked: line.state == CheckState.checked;
-                        accessible-enabled: line.enabled;
+                        accessible-enabled: root.usable;
                         accessible-label: root.name;
                         // The figures first: a note may end with a period.
                         accessible-description: root.figures == "" ? root.state-said
                             : root.state-said == "" ? root.figures
                             : @tr("{}. {}", root.figures, root.state-said);
                         accessible-action-default => {
-                            if line.enabled {
+                            if root.usable {
                                 Cleaner.toggle-result(root.index);
                             }
                         }
                         forward-focus: keys;
 
                         keys := FocusScope {
-                            focus-on-tab-navigation: line.enabled;
+                            focus-on-tab-navigation: root.usable;
                             key-pressed(event) => {
-                                if line.enabled && !event.repeat && event.text == Key.Space {
+                                if root.usable && !event.repeat && event.text == Key.Space {
                                     Cleaner.toggle-result(root.index);
                                     return accept;
                                 }
@@ -259,7 +263,7 @@ component ResultLine inherits VerticalLayout {
                         }
 
                         TouchArea {
-                            enabled: line.enabled;
+                            enabled: root.usable;
                             clicked => {
                                 Cleaner.toggle-result(root.index);
                             }
@@ -282,7 +286,7 @@ component ResultLine inherits VerticalLayout {
                             CheckMark {
                                 checked: line.state == CheckState.checked;
                                 partial: line.state == CheckState.partial;
-                                enabled: line.enabled;
+                                enabled: root.usable;
                                 cross-axis-self-alignment: center;
                             }
                             if line.kind == RowKind.category: Icon {
@@ -322,7 +326,7 @@ component ResultLine inherits VerticalLayout {
                     // The rest of the line checks the group, as its name does.
                     TouchArea {
                         horizontal-stretch: 1;
-                        enabled: line.enabled;
+                        enabled: root.usable;
                         clicked => {
                             Cleaner.toggle-result(root.index);
                         }
@@ -752,7 +756,7 @@ export component ResultsPage inherits VerticalLayout {
             IconButton {
                 icon: @image-url("../assets/icons/refresh-cw.svg");
                 label: @tr("Nouvelle analyse");
-                enabled: Cleaner.analysis-allowed;
+                enabled: Cleaner.analysis-allowed && !Cleaner.frozen;
                 cross-axis-self-alignment: center;
                 clicked => {
                     Cleaner.analyze();
@@ -894,7 +898,7 @@ export component ResultsPage inherits VerticalLayout {
         ActionButton {
             text: @tr("Tout désélectionner");
             kind: ButtonKind.ghost;
-            enabled: Cleaner.selected-entries > 0 || Cleaner.selected-operations > 0;
+            enabled: (Cleaner.selected-entries > 0 || Cleaner.selected-operations > 0) && !Cleaner.frozen;
             cross-axis-self-alignment: center;
             clicked => {
                 Cleaner.deselect-all();
@@ -907,6 +911,7 @@ export component ResultsPage inherits VerticalLayout {
             icon: @image-url("../assets/icons/arrow-left.svg");
             kind: ButtonKind.secondary;
             large: true;
+            enabled: !Cleaner.frozen;
             cross-axis-self-alignment: center;
             clicked => {
                 Cleaner.choose-again();
@@ -917,7 +922,7 @@ export component ResultsPage inherits VerticalLayout {
             icon: @image-url("../assets/icons/sparkles.svg");
             kind: ButtonKind.primary;
             large: true;
-            enabled: Cleaner.selected-entries > 0 || Cleaner.selected-operations > 0;
+            enabled: (Cleaner.selected-entries > 0 || Cleaner.selected-operations > 0) && !Cleaner.frozen;
             cross-axis-self-alignment: center;
             clicked => {
                 Cleaner.clean();

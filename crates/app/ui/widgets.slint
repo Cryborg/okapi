@@ -665,6 +665,30 @@ export component ScrolledList inherits FocusScope {
     }
 }
 
+// Where a `ListView` whose lines all have one height scrolls to. Lines of
+// several heights never go in one the keyboard chooses a line in: it places
+// them by their average, elsewhere than where they are looked for.
+export global LineScroll {
+    // What keeps its rounding, which may fall just short of a line, from
+    // starting at the one before.
+    property <length> rounding: 1px;
+
+    // The `content-y` that shows the line `index` whole, from the one it has.
+    pure public function showing(index: int, height: length, content-y: length, visible-height: length) -> length {
+        let place = index * height;
+        if place < -content-y {
+            return -place;
+        }
+        if place + height > visible-height - content-y {
+            // By whole lines: moved far, a `ListView` starts at the top of one,
+            // and would leave the last one cut. Its top first, when the line is
+            // higher than the list.
+            return max(-place, -ceil((place + height - visible-height) / height) * height - root.rounding);
+        }
+        content-y
+    }
+}
+
 // A long text, a paragraph a row, scrolled as `ScrolledList` is: only the
 // paragraphs in view are laid out (the licenses of every crate built in,
 // laid out whole, took seconds at each width).

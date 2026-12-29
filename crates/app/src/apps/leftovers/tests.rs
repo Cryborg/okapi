@@ -1051,3 +1051,28 @@ fn snapd_s_copies_stay_shown_when_the_settings_block_the_leftovers() {
     assert_eq!(tab(&window).get_blocked(), ui::LeftoversBlock::Settings);
     assert_eq!(tab(&window).get_copies().row_count(), 2);
 }
+
+#[test]
+fn the_line_of_the_keyboard_stays_in_view() {
+    let sandbox = sandbox();
+    for index in 0..60 {
+        std::fs::create_dir(sandbox.home.join(format!("snap/gone{index:02}"))).unwrap();
+    }
+    let seams = seams_of(
+        &sandbox,
+        read(&["firefox"]),
+        SeenApps::default(),
+        Arc::default(),
+    );
+    let (window, _screen) = on_page(seams, crate::apps::tests::arrivals, settings(true));
+    window.global::<ui::Apps>().set_tab(ui::AppsTab::Leftovers);
+    slint::platform::update_timers_and_animations();
+    let list = crate::keyboard_list::KeyboardList {
+        window: &window,
+        view: "LeftoverLines::view",
+        lines: lines(&window).len(),
+        words: &|line| lines(&window)[line].2.clone(),
+    };
+    list.focus_with_tab();
+    list.keeps_the_line_of_the_keyboard_in_view();
+}

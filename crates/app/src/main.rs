@@ -28,6 +28,8 @@ mod file_manager;
 mod history;
 mod kept_interface;
 mod kept_selections;
+#[cfg(test)]
+mod keyboard_list;
 mod large_files;
 mod monitor;
 #[cfg(target_os = "linux")]

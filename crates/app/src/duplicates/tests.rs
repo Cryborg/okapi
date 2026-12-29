@@ -1649,3 +1649,37 @@ fn keeping_the_copies_of_a_folder_always_kept_changes_only_its_groups() {
     assert_eq!(duplicates(&window).get_chosen_files(), 1);
     assert!(copy_row(&window, "Documents/a.mov").1.checked);
 }
+
+#[test]
+fn the_line_of_the_keyboard_stays_in_view() {
+    const GROUPS: u64 = 20;
+    /// A group's header, then its two copies.
+    const LINES: usize = 3;
+    let sandbox = Sandbox::new();
+    for group in 0..GROUPS {
+        for folder in ["Documents", "Images"] {
+            sandbox.write(&format!("{folder}/file{group:02}.bin"), group, 1);
+        }
+    }
+    let window = on_duplicates(seams(&sandbox, &Rc::default(), &no_exclusion(), None));
+    searched(&window);
+    assert_eq!(
+        rows(&window).len(),
+        usize::try_from(GROUPS).unwrap() * LINES
+    );
+    let words = |line: usize| {
+        let row = &rows(&window)[line];
+        if row.is_head {
+            format!("{}, 2 copies", row.name)
+        } else {
+            row.full_path.to_string()
+        }
+    };
+    crate::keyboard_list::KeyboardList {
+        window: &window,
+        view: "Tree::view",
+        lines: rows(&window).len(),
+        words: &words,
+    }
+    .keeps_the_line_of_the_keyboard_in_view();
+}

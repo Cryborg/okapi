@@ -2166,3 +2166,39 @@ fn an_application_okapi_runs_in_is_never_closed_nor_said_open() {
     assert_eq!(sessions.asked(), asked(&[]), "not even its other window");
     assert_eq!(fake.removed().len(), 1);
 }
+
+#[test]
+fn the_line_of_the_keyboard_stays_in_view() {
+    fn many() -> Vec<Arrival> {
+        let apps = (0..60)
+            .map(|index| {
+                let name = format!("app{index:02}");
+                app(Source::Deb, &format!("{name}:amd64"), &name, 1_000_000)
+            })
+            .collect();
+        vec![Arrival::Source(
+            Source::Deb,
+            SourceReading::Read {
+                apps,
+                rest: Rest::default(),
+                partial: false,
+            },
+        )]
+    }
+    let (window, ..) = on_apps_reading(inert().uninstaller, true, many);
+    assert_eq!(names(&window).len(), 60);
+    let list = crate::keyboard_list::KeyboardList {
+        window: &window,
+        view: "Lines::view",
+        lines: names(&window).len(),
+        words: &|line| names(&window)[line].clone(),
+    };
+    list.keeps_the_line_of_the_keyboard_in_view();
+    // The list follows its line where a sort puts it.
+    button(&window, "Nom").invoke_accessible_default_action();
+    list.press_to(slint::platform::Key::End, 59);
+    button(&window, "Nom, trié par ordre croissant").invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    assert_eq!(apps(&window).get_current(), 0);
+    assert!(list.in_view(0), "sorted out of view");
+}

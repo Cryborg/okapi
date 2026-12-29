@@ -1123,29 +1123,6 @@ fn the_pages_move_the_focus_by_what_the_list_shows() {
     assert_eq!(disk(&window).get_current(), 0, "never above the first");
 }
 
-/// Whether the line with the focus shows whole in the list.
-fn focus_in_view(window: &ui::AppWindow) -> bool {
-    let list = ElementHandle::find_by_element_type_name(window, "Lines")
-        .next()
-        .unwrap();
-    let edges = |element: &ElementHandle| {
-        let top = element.absolute_position().y;
-        (top, top + element.size().height)
-    };
-    let (top, bottom) = edges(&list);
-    let focused = usize::try_from(disk(window).get_current()).unwrap();
-    let name = names(window)[focused].clone();
-    ElementHandle::find_by_element_type_name(window, "Row")
-        .find(|line| {
-            line.accessible_label()
-                .is_some_and(|label| label.starts_with(&name))
-        })
-        .is_some_and(|line| {
-            let line = edges(&line);
-            line.0 > top - 1.0 && line.1 < bottom + 1.0
-        })
-}
-
 /// The list of a folder of `count` files, each there under two names: one of
 /// the two is counted elsewhere, said below its name.
 fn twins_shown(
@@ -1174,64 +1151,29 @@ fn twins_shown(
 }
 
 #[test]
-fn the_focus_stays_in_view_among_lines_of_every_state() {
+fn the_line_of_the_keyboard_stays_in_view_whatever_the_states() {
     use slint::platform::Key;
 
     let home = home();
     let manager = Rc::default();
-    let (window, _sampler) = twins_shown(&home, &manager, 20);
-    for (key, times, last) in [
-        (Key::DownArrow, 39, 39),
-        (Key::UpArrow, 39, 0),
-        (Key::PageDown, 4, 39),
-        (Key::PageUp, 4, 0),
-        (Key::End, 1, 39),
-        (Key::Home, 1, 0),
-    ] {
-        for _ in 0..times {
-            press(&window, key);
-            slint::platform::update_timers_and_animations();
-            let current = disk(&window).get_current();
-            assert!(focus_in_view(&window), "{key:?}, line {current}");
-        }
-        assert_eq!(disk(&window).get_current(), last, "{key:?}");
-    }
-}
-
-#[test]
-fn the_focus_comes_back_whole_to_a_list_scrolled_between_two_lines() {
-    use slint::platform::{Key, WindowEvent};
-
-    let home = home();
-    let manager = Rc::default();
     let (window, _sampler) = twins_shown(&home, &manager, 40);
-    let list = ElementHandle::find_by_element_type_name(&window, "Lines")
-        .next()
-        .unwrap()
-        .absolute_position();
-    let scroll = |delta_y: f32| {
-        window
-            .window()
-            .dispatch_event(WindowEvent::PointerScrolled {
-                position: slint::LogicalPosition::new(list.x + 50.0, list.y + 50.0),
-                delta_x: 0.0,
-                delta_y,
-            });
-        i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
-        slint::platform::update_timers_and_animations();
-        focus_in_view(&window)
+    let lines = names(&window).len();
+    let list = crate::keyboard_list::KeyboardList {
+        window: &window,
+        view: "Lines::view",
+        lines,
+        words: &|line| names(&window)[line].clone(),
     };
-    for step in 1_u8..=20 {
-        let notch = f32::from(step) * 1.37;
-        press(&window, Key::Home);
-        assert!(!scroll(-(notch + 100.0)), "scrolled off the first line");
-        press(&window, Key::End);
-        slint::platform::update_timers_and_animations();
-        assert!(focus_in_view(&window), "End after {notch}");
-        assert!(!scroll(notch + 1500.0), "scrolled off the last line");
-        press(&window, Key::UpArrow);
-        slint::platform::update_timers_and_animations();
-        assert!(focus_in_view(&window), "Up after {notch}");
+    list.keeps_the_line_of_the_keyboard_in_view();
+    let end = lines - 1;
+    press(&window, Key::Home);
+    press(&window, Key::PageDown);
+    let page = usize::try_from(disk(&window).get_current()).unwrap();
+    for turn in 2..=end.div_ceil(page) {
+        list.press_to(Key::PageDown, end.min(turn * page));
+    }
+    for turn in 1..=end.div_ceil(page) {
+        list.press_to(Key::PageUp, end.saturating_sub(turn * page));
     }
 }
 

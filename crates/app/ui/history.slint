@@ -1,7 +1,7 @@
 // The History screen: every cleaning and uninstallation Okapi keeps in its
 // history, newest first, and the receipt of the one chosen. Drawn from
 // docs/design/maquette/project/History.dc.html.
-import { ListView, ScrollView } from "std-widgets.slint";
+import { ScrollView } from "std-widgets.slint";
 import { Theme, Screen } from "theme.slint";
 import { Banner, Card, Detail, FocusRing, Icon, Line, SilentDetail, StateIcon, TitleLine } from "widgets.slint";
 import { OperationEnd, Words } from "cleaner-model.slint";
@@ -322,15 +322,24 @@ component Operations inherits FocusScope {
         self.focus();
     }
 
-    // Brings the line `index` into view: each line before it takes a line's height,
-    // and each day said before it, or above it, a day's height.
+    // Where the line `index` ends: each line up to it takes a line's height,
+    // and each day said above them a day's height.
+    pure function bottom(index: int, operation: HistoryRow) -> length {
+        (index + 1) * Theme.history-row-height + operation.days-above * Theme.history-day-height
+    }
+
+    // The day said above it is a part of it.
+    pure function height-of(operation: HistoryRow) -> length {
+        Theme.history-row-height + (operation.day-first ? Theme.history-day-height : 0px)
+    }
+
     function show(index: int) {
-        let place = index * Theme.history-row-height + History.rows[index].days-above * Theme.history-day-height;
-        let top = History.rows[index].day-first ? place - Theme.history-day-height : place;
+        let bottom = root.bottom(index, History.rows[index]);
+        let top = bottom - root.height-of(History.rows[index]);
         if top < -view.content-y {
             view.content-y = -top;
-        } else if place + Theme.history-row-height > -view.content-y + view.visible-height {
-            view.content-y = view.visible-height - place - Theme.history-row-height;
+        } else if bottom > -view.content-y + view.visible-height {
+            view.content-y = view.visible-height - bottom;
         }
     }
 
@@ -363,11 +372,25 @@ component Operations inherits FocusScope {
         reject
     }
 
-    view := ListView {
-        for operation[index] in History.rows: OperationRow {
-            operation: operation;
-            index: index;
-            focused: root.has-focus && History.chosen == index;
+    // Not a `ListView`: its lines have two heights (`LineScroll`). Only those
+    // in view are drawn, as it does.
+    view := ScrollView {
+        width: 100%;
+        height: 100%;
+        content-width: self.visible-width;
+        content-height: History.rows.length == 0 ? 0px : root.bottom(History.rows.length - 1, History.rows[History.rows.length - 1]);
+        for operation[index] in History.rows: Rectangle {
+            property <length> top-in-view: self.y + view.content-y;
+            y: root.bottom(index, operation) - self.height;
+            width: view.visible-width;
+            height: root.height-of(operation);
+            if self.top-in-view < view.visible-height && self.top-in-view + self.height > 0: OperationRow {
+                width: 100%;
+                height: 100%;
+                operation: operation;
+                index: index;
+                focused: root.has-focus && History.chosen == index;
+            }
         }
     }
 }

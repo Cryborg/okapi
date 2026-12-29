@@ -821,3 +821,20 @@ fn the_ages_are_chosen_with_the_keyboard() {
     press(Key::Escape);
     assert_eq!(page(&window).get_age(), 4);
 }
+
+#[test]
+fn the_line_of_the_keyboard_stays_in_view() {
+    const FILES: usize = 60;
+    let sandbox = Sandbox::new();
+    for file in 0..FILES {
+        sandbox.write(&format!("file{file:02}.zip"), 1);
+    }
+    let (window, _screen) = sandbox.shown();
+    crate::keyboard_list::KeyboardList {
+        window: &window,
+        view: "DownloadsList::view",
+        lines: FILES,
+        words: &|line| names(&window)[line].clone(),
+    }
+    .keeps_the_line_of_the_keyboard_in_view();
+}

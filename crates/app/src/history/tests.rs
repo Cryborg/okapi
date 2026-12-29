@@ -73,12 +73,16 @@ fn record(directory: &Path, entry: &HistoryEntry) {
 }
 
 fn uninstall(directory: &Path, time: i64) {
+    uninstall_of(directory, time, "GIMP");
+}
+
+fn uninstall_of(directory: &Path, time: i64, name: &str) {
     History::open(directory)
         .unwrap()
         .record_uninstall(&UninstallEntry {
             time,
             source: PackageSource::Flatpak,
-            name: "GIMP".to_owned(),
+            name: name.to_owned(),
             packages: vec!["org.gimp.GIMP".to_owned()],
             freed_bytes: Some(300_000_000),
             data_removed: true,
@@ -962,4 +966,41 @@ fn a_cleaning_stopped_before_docker_pruned_is_not_one_that_touched_nothing() {
     assert!(nothing_touched_at(10), "Docker had nothing to remove");
     assert!(!nothing_touched_at(9), "Docker freed room");
     assert!(!nothing_touched_at(11), "Docker may have freed room");
+}
+
+#[test]
+fn the_line_of_the_keyboard_stays_in_view() {
+    const OPERATIONS: i64 = 60;
+    /// `Theme.history-day-height`.
+    const DAY_HEIGHT: f32 = 34.0;
+    i_slint_backend_testing::init_no_event_loop();
+    let directory = tempfile::tempdir().unwrap();
+    // Seven hours apart: days of three or four operations.
+    for operation in (0..OPERATIONS).rev() {
+        uninstall_of(
+            directory.path(),
+            before(7 * operation),
+            &format!("App{operation:02}"),
+        );
+    }
+    let (window, _screen) = shown_history(seams(directory.path()));
+    let rows = rows(&window);
+    assert_eq!(rows.len(), usize::try_from(OPERATIONS).unwrap());
+    let list = crate::keyboard_list::KeyboardList {
+        window: &window,
+        view: "Operations::view",
+        lines: rows.len(),
+        words: &|line| format!("App{line:02}"),
+    };
+    list.keeps_the_line_of_the_keyboard_in_view();
+    // The day said above a line comes with it.
+    list.press_to(slint::platform::Key::End, rows.len() - 1);
+    for line in (0..rows.len() - 1).rev() {
+        list.press_to(slint::platform::Key::UpArrow, line);
+        assert!(
+            !rows[line].day_first
+                || list.room_above(line) >= DAY_HEIGHT - crate::keyboard_list::ROUNDING,
+            "the day of line {line} cut"
+        );
+    }
 }

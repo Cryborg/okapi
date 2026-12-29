@@ -3,7 +3,7 @@ import { Theme, Screen } from "theme.slint";
 import { Size, Words } from "cleaner-model.slint";
 import { VolumeShown } from "dashboard-model.slint";
 import { DashboardWords } from "dashboard-widgets.slint";
-import { ActionButton, Badge, Banner, ButtonKind, Card, Detail, FocusRing, Icon, IconButton, NameTip, ProgressBar, SilentDetail, StateIcon, Title, TitleLine } from "widgets.slint";
+import { ActionButton, Badge, Banner, ButtonKind, Card, Detail, FocusRing, Icon, IconButton, LineScroll, NameTip, ProgressBar, SilentDetail, StateIcon, Title, TitleLine } from "widgets.slint";
 import {
     DiskUsage, DiskStep, DiskPhase, DiskVolumes, DiskFiles, DiskRefusal, DiskLine, DiskLineKind, DiskLineState, DiskRefreshRefusal, DiskUnreadable,
 } from "disk-usage-model.slint";
@@ -374,8 +374,7 @@ component Row inherits Rectangle {
         root.cut-short(self.focused-cut);
     }
 
-    // The same for every line: a `ListView` of several heights puts its lines
-    // by their average, elsewhere than the list scrolls to.
+    // The same for every line: `LineScroll` needs it.
     height: Theme.disk-row-height;
     background: DiskUsage.chosen == root.index ? Theme.accent-soft
         : touch.has-hover ? Theme.surface-hover
@@ -508,10 +507,6 @@ component Lines inherits FocusScope {
     // Where the line with the focus sits in what the list shows.
     property <length> current-top: root.top(DiskUsage.current) + view.content-y;
 
-    // What keeps a `ListView`, whose rounding may fall just short of a line,
-    // from starting at the one before.
-    property <length> rounding: 1px;
-
     // Where line `index` sits in the list.
     pure function top(index: int) -> length {
         index * Theme.disk-row-height
@@ -523,24 +518,12 @@ component Lines inherits FocusScope {
         max(1, floor(view.visible-height / Theme.disk-row-height))
     }
 
-    function show(index: int) {
-        let place = root.top(index);
-        if place < -view.content-y {
-            view.content-y = -place;
-        } else if place + Theme.disk-row-height > -view.content-y + view.visible-height {
-            // By whole lines: moved far, a `ListView` starts at the top of one,
-            // and would leave the last one cut.
-            view.content-y = -ceil((place + Theme.disk-row-height - view.visible-height) / Theme.disk-row-height)
-                * Theme.disk-row-height - root.rounding;
-        }
-    }
-
     function move(index: int) {
         if DiskUsage.lines.length == 0 {
             return;
         }
         DiskUsage.current = clamp(index, 0, DiskUsage.lines.length - 1);
-        root.show(DiskUsage.current);
+        view.content-y = LineScroll.showing(DiskUsage.current, Theme.disk-row-height, view.content-y, view.visible-height);
         // Moved by the user: the line with the focus keeps its place.
         DiskUsage.list-focus(true);
     }

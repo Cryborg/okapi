@@ -7,7 +7,7 @@ import { Size, Words } from "cleaner-model.slint";
 import { DashboardWords } from "dashboard-widgets.slint";
 import { DayKind, Moment } from "dashboard-model.slint";
 import {
-    ActionButton, Badge, Banner, ButtonKind, Card, CheckMark, Detail, Footer, FocusRing, Icon,
+    ActionButton, Badge, Banner, ButtonKind, Card, CheckMark, Detail, Footer, FocusRing, Icon, LineScroll,
     ModalFrame, ProgressBar, SilentDetail, SortHeader, Title, TitleLine,
 } from "widgets.slint";
 import { AgeShown, ChosenFile, LargeFileRow, LargeFiles, LargeSort, LargeWhy } from "large-files-model.slint";
@@ -601,13 +601,7 @@ component BigList inherits FocusScope {
     // Line `current` brought into view: moved by the keyboard, or followed
     // by Rust when filters or the order move its file.
     function reveal() {
-        let place = LargeFiles.current * Theme.big-row-height;
-        let height = Theme.big-row-height;
-        if place < -view.content-y {
-            view.content-y = -place;
-        } else if place + height > -view.content-y + view.visible-height {
-            view.content-y = max(-place, view.visible-height - place - height);
-        }
+        view.content-y = LineScroll.showing(LargeFiles.current, Theme.big-row-height, view.content-y, view.visible-height);
     }
     property <int> current: LargeFiles.current;
     changed current => {

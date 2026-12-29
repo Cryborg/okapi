@@ -1111,3 +1111,21 @@ fn a_trash_that_does_not_open_is_said_and_moves_nothing() {
     assert!(file.exists());
     assert_eq!(large(&window).get_step(), ui::ToolStep::Result);
 }
+
+#[test]
+fn the_line_of_the_keyboard_stays_in_view() {
+    const FILES: u8 = 60;
+    let sandbox = Sandbox::new();
+    for file in 0..FILES {
+        sandbox.write(&format!("Vidéos/file{file:02}.mkv"), 1, file, 10);
+    }
+    let (window, _screen) = on_large_files(seams(&sandbox, &Rc::default(), &no_exclusion(), None));
+    searched(&window);
+    crate::keyboard_list::KeyboardList {
+        window: &window,
+        view: "BigList::view",
+        lines: usize::from(FILES),
+        words: &|line| names(&window)[line].clone(),
+    }
+    .keeps_the_line_of_the_keyboard_in_view();
+}

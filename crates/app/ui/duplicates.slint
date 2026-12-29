@@ -8,7 +8,7 @@ import { DashboardWords } from "dashboard-widgets.slint";
 import {
     ActionButton, Badge, Banner, ButtonKind, Card, CheckMark, Detail, Footer, FocusRing, Icon,
     IconButton, IconNote, LoadingWheel, MenuSurface, ModalFrame, ProgressBar, ReadIconNote, SilentDetail,
-    StateIcon, Title, TitleLine,
+    StateIcon, LineScroll, Title, TitleLine,
 } from "widgets.slint";
 import { DuplicateRow, Duplicates, KeptWhy, QuickRule, SearchStage } from "duplicates-model.slint";
 import { FoldersState, SearchPhase, ToolRefusal, ToolStep } from "user-files-model.slint";
@@ -732,25 +732,12 @@ component Tree inherits FocusScope {
         }
     }
 
-    // Where line `index` sits in the list: every line is one height, which
-    // the list lays out only in view (thousands of copies).
-    function top(index: int) -> length {
-        index * Theme.duplicate-copy-height
-    }
-
     function move(index: int) {
         if Duplicates.rows.length == 0 {
             return;
         }
         Duplicates.current = clamp(index, 0, Duplicates.rows.length - 1);
-        let place = root.top(Duplicates.current);
-        let height = Theme.duplicate-copy-height;
-        if place < -view.content-y {
-            view.content-y = -place;
-        } else if place + height > -view.content-y + view.visible-height {
-            // Its top first, when it is higher than the list.
-            view.content-y = max(-place, view.visible-height - place - height);
-        }
+        view.content-y = LineScroll.showing(Duplicates.current, Theme.duplicate-copy-height, view.content-y, view.visible-height);
     }
 
     key-pressed(event) => {

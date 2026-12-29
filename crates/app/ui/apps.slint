@@ -6,7 +6,7 @@ import { LineEdit, ListView } from "std-widgets.slint";
 import { Theme, Screen } from "theme.slint";
 import {
     ActionButton, AllCheck, Banner, ButtonKind, Card, CheckMark, Detail, FocusRing, Icon, IconButton,
-    Badge, ModalFrame, ProgressBar, SilentDetail, SortHeader, StateIcon, TitleLine,
+    Badge, LineScroll, ModalFrame, ProgressBar, SilentDetail, SortHeader, StateIcon, TitleLine,
 } from "widgets.slint";
 import { CheckState, Size, Words } from "cleaner-model.slint";
 import { DashboardWords } from "dashboard-widgets.slint";
@@ -250,12 +250,7 @@ component Lines inherits FocusScope {
     }
 
     function show(index: int) {
-        let place = index * Theme.app-row-height;
-        if place < -view.content-y {
-            view.content-y = -place;
-        } else if place + Theme.app-row-height > -view.content-y + view.visible-height {
-            view.content-y = view.visible-height - place - Theme.app-row-height;
-        }
+        view.content-y = LineScroll.showing(index, Theme.app-row-height, view.content-y, view.visible-height);
     }
 
     // The line of the keyboard brought into view, after a sort moved it.
@@ -911,12 +906,7 @@ component LeftoverLines inherits FocusScope {
     }
 
     function show(index: int) {
-        let place = index * Theme.app-row-height;
-        if place < -view.content-y {
-            view.content-y = -place;
-        } else if place + Theme.app-row-height > -view.content-y + view.visible-height {
-            view.content-y = view.visible-height - place - Theme.app-row-height;
-        }
+        view.content-y = LineScroll.showing(index, Theme.app-row-height, view.content-y, view.visible-height);
     }
 
     function move(index: int) {

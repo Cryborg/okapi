@@ -6,7 +6,7 @@ import { Theme, Screen } from "theme.slint";
 import { Words } from "cleaner-model.slint";
 import { DashboardWords } from "dashboard-widgets.slint";
 import {
-    ActionButton, Badge, ButtonKind, Card, CheckMark, Detail, Footer, FocusRing, Icon, LoadingWheel, ModalFrame,
+    ActionButton, Badge, ButtonKind, Card, CheckMark, Detail, Footer, FocusRing, Icon, LineScroll, LoadingWheel, ModalFrame,
     ScrolledList, SilentDetail, SortHeader, Title,
 } from "widgets.slint";
 import { ChosenDownload, CutName, DownloadRow, Downloads, DownloadsSort, DownloadsState, KeptDownload } from "downloads-model.slint";
@@ -240,13 +240,7 @@ component DownloadsList inherits FocusScope {
     // by Rust when the filter or the order moves its download.
     property <int> current: Downloads.current;
     changed current => {
-        let place = Downloads.current * Theme.downloads-row-height;
-        let height = Theme.downloads-row-height;
-        if place < -view.content-y {
-            view.content-y = -place;
-        } else if place + height > -view.content-y + view.visible-height {
-            view.content-y = max(-place, view.visible-height - place - height);
-        }
+        view.content-y = LineScroll.showing(Downloads.current, Theme.downloads-row-height, view.content-y, view.visible-height);
     }
 
     key-pressed(event) => {

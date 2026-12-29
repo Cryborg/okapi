@@ -2431,6 +2431,19 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
     }
 }
 
+/// The size `screen` is drawn at, as the end of its name says.
+fn window_size(screen: &str) -> (u32, u32) {
+    if screen.ends_with("-small") {
+        SMALL
+    } else if screen.ends_with("-wide") {
+        WIDE
+    } else if screen.ends_with("-social") {
+        SOCIAL
+    } else {
+        LARGE
+    }
+}
+
 fn main() {
     let mut arguments = std::env::args().skip(1);
     let asked = arguments.next().unwrap_or_else(|| String::from("results"));
@@ -2445,15 +2458,7 @@ fn main() {
         .map_or((screen, Language::French), |screen| {
             (screen, Language::English)
         });
-    let (width, height) = if screen.ends_with("-small") {
-        SMALL
-    } else if screen.ends_with("-wide") {
-        WIDE
-    } else if screen.ends_with("-social") {
-        SOCIAL
-    } else {
-        LARGE
-    };
+    let (width, height) = window_size(screen);
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Offscreen(window.clone()))).unwrap();
     let app = ui::AppWindow::new().unwrap();

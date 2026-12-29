@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::{Instant, SystemTime};
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
+use okapi_tools::packages::apt_lists::SecurityFix;
 use okapi_tools::packages::packagekit::{
     Details, Package, PackageKitError, Updated, Updating, error_code, info,
 };
@@ -202,6 +203,9 @@ impl Sources for Fake {
     }
     fn lists_downloaded_at(&self) -> io::Result<Option<SystemTime>> {
         (self.stamp)()
+    }
+    fn security_fixes(&self, _names: &[&str]) -> io::Result<Vec<SecurityFix>> {
+        Ok(Vec::new())
     }
     fn snaps(&self) -> Result<Vec<Refresh>, SnapdError> {
         let hold = self.hold_snaps.lock().unwrap().take();

@@ -5,13 +5,17 @@
 //! They take their [`Sources`] as a seam: the daemons are simulated by the
 //! tests. Installing is [`install`]'s.
 
+use std::cmp::Ordering;
 use std::io;
+use std::path::Path;
 use std::time::{Instant, SystemTime};
 
 use jiff::Timestamp;
 use okapi_rules::Language;
 
 use crate::packages::apt;
+use crate::packages::apt_lists::{self, SecurityFix};
+use crate::packages::deb_version;
 use crate::packages::packagekit::{self, Details, Package, PackageId, PackageKitError, info};
 use crate::packages::reboot::{self, RebootRequired};
 use crate::packages::snapd::{self, InUse, Refresh, Schedule, SnapdError};
@@ -157,6 +161,12 @@ pub trait Sources: Send + Sync {
     /// # Errors
     /// Why it could not be read.
     fn lists_downloaded_at(&self) -> io::Result<Option<SystemTime>>;
+    /// The versions of the packages `names` that apt's lists of security
+    /// archives offer.
+    ///
+    /// # Errors
+    /// Why the lists could not be read.
+    fn security_fixes(&self, names: &[&str]) -> io::Result<Vec<SecurityFix>>;
     /// The snaps with a newer revision.
     ///
     /// # Errors
@@ -221,7 +231,11 @@ impl Sources for SystemSources {
     }
 
     fn lists_downloaded_at(&self) -> io::Result<Option<SystemTime>> {
-        apt::lists_downloaded_at(std::path::Path::new(apt::PERIODIC))
+        apt::lists_downloaded_at(Path::new(apt::PERIODIC))
+    }
+
+    fn security_fixes(&self, names: &[&str]) -> io::Result<Vec<SecurityFix>> {
+        apt_lists::security_fixes(Path::new(apt_lists::LISTS), names)
     }
 
     fn snaps(&self) -> Result<Vec<Refresh>, SnapdError> {
@@ -237,7 +251,7 @@ impl Sources for SystemSources {
     }
 
     fn reboot(&self) -> io::Result<Option<RebootRequired>> {
-        reboot::reboot_required(std::path::Path::new(reboot::DIRECTORY))
+        reboot::reboot_required(Path::new(reboot::DIRECTORY))
     }
 }
 
@@ -263,6 +277,10 @@ pub fn read_system(sources: &dyn Sources, refresh: bool, waiting: &dyn Fn(bool))
         Ok(packages) => {
             system_updates(&packages).map_or(Outcome::Failed(Failure::Broken), |mut updates| {
                 add_installed(sources, &mut updates, waiting);
+                add_security_fixes(sources, &mut updates);
+                updates.sort_by(|first, second| {
+                    (first.kind, &first.name).cmp(&(second.kind, &second.name))
+                });
                 Outcome::Read(updates)
             })
         }
@@ -404,7 +422,7 @@ pub fn read_reboot(sources: &dyn Sources) -> Reboot {
     }
 }
 
-/// The packages PackageKit names, sorted; none when an identifier cannot be
+/// The packages PackageKit names; none when an identifier cannot be
 /// read (traced): a list short of one would pass for the whole. A name met
 /// for two architectures carries its own. Only an update's kinds (from low
 /// to security) and held back are kept: what apt lists beside them
@@ -432,7 +450,7 @@ fn system_updates(packages: &[Package]) -> Option<Vec<SystemUpdate>> {
         .collect::<Result<_, _>>()
         .inspect_err(|id| tracing::warn!(%id, "an update's identifier unreadable"))
         .ok()?;
-    let mut updates: Vec<SystemUpdate> = ids
+    let updates = ids
         .iter()
         .map(|(id, package)| {
             let shared = ids
@@ -458,7 +476,6 @@ fn system_updates(packages: &[Package]) -> Option<Vec<SystemUpdate>> {
             }
         })
         .collect();
-    updates.sort_by(|first, second| (first.kind, &first.name).cmp(&(second.kind, &second.name)));
     Some(updates)
 }
 
@@ -506,6 +523,64 @@ fn add_installed(sources: &dyn Sources, updates: &mut [SystemUpdate], waiting: &
         ?unknown,
         "versions the updates replace read"
     );
+}
+
+/// Says of security the `updates` that bring a fix apt's lists offer, to be
+/// called once the versions they replace are known. PackageKit tells an
+/// update's kind from the first archive of its version alone, and Ubuntu
+/// copies its fixes to `-updates`, listed before `-security`. Lists that
+/// cannot be read (traced) leave each kind as PackageKit said it.
+fn add_security_fixes(sources: &dyn Sources, updates: &mut [SystemUpdate]) {
+    let started = Instant::now();
+    let names: Vec<&str> = updates
+        .iter()
+        .filter(|update| update.kind == Kind::Other)
+        .filter_map(|update| PackageId::parse(&update.id))
+        .map(|id| id.name)
+        .collect();
+    if names.is_empty() {
+        return;
+    }
+    let fixes = match sources.security_fixes(&names) {
+        Ok(fixes) => fixes,
+        Err(error) => {
+            tracing::warn!(%error, "apt's security lists not read: kinds left as PackageKit says");
+            return;
+        }
+    };
+    let looked_for = names.len();
+    let mut found = 0_usize;
+    for update in updates.iter_mut() {
+        if update.kind == Kind::Other && fixes.iter().any(|fix| brings(update, fix)) {
+            update.kind = Kind::Security;
+            found += 1;
+        }
+    }
+    tracing::info!(
+        elapsed = ?started.elapsed(),
+        looked_for,
+        found,
+        "security fixes looked for in apt's lists"
+    );
+}
+
+/// Whether installing `update` brings `fix`: a newer version than the one
+/// installed, and the update itself or an older one it takes the place of
+/// (update-notifier's `apt-check` looks for those hidden too).
+fn brings(update: &SystemUpdate, fix: &SecurityFix) -> bool {
+    let Some(id) = PackageId::parse(&update.id) else {
+        return false;
+    };
+    if fix.name != id.name || fix.arch != id.arch {
+        return false;
+    }
+    match deb_version::compare(&fix.version, id.version) {
+        Ordering::Equal => true,
+        Ordering::Greater => false,
+        Ordering::Less => update.installed.as_ref().is_some_and(|installed| {
+            deb_version::compare(&fix.version, installed) == Ordering::Greater
+        }),
+    }
 }
 
 /// The version each snap of `updates` replaces, as snapd says it; none

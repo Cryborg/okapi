@@ -1,7 +1,8 @@
 //! The history line of an installation of updates
 //! (`okapi_store::UpdateEntry`): every update asked, and what each came to,
-//! told from the outcome the screen shows (one source for both); and the
-//! stable names of its reasons, which the History screen reads back.
+//! told from the outcome the screen shows while it is open (one source for
+//! both); and the stable names of its reasons, which the History screen
+//! reads back.
 
 use okapi_store::{PackageSource, UpdateEntry, UpdatedPackage};
 use okapi_tools::updates::SnapUpdate;

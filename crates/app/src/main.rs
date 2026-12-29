@@ -108,6 +108,7 @@ struct Screens {
     duplicates: DuplicatesScreen,
     large_files: LargeFilesScreen,
     startup: StartupScreen,
+    updates: UpdatesScreen,
 }
 
 /// The window in `language`, filled with what it shows of Okapi itself, its
@@ -202,7 +203,7 @@ fn window(
         refreshed.refresh();
         written_apps.settings_written();
     }));
-    close_when_done(&window, screen.clone(), apps.clone(), updates.clone());
+    close_when_done(&window, screen.clone(), apps.clone());
     tracing::debug!(page = ?window.get_page(), "page shown");
     let sized = window.as_weak();
     window.on_sidebar_shown(move |chosen_folded, narrow| {
@@ -216,7 +217,7 @@ fn window(
         disk,
         duplicates: duplicates.clone(),
         large_files: large_files.clone(),
-        updates,
+        updates: updates.clone(),
         apps: apps.clone(),
         startup: startup.clone(),
         history,
@@ -231,6 +232,7 @@ fn window(
         duplicates,
         large_files,
         startup,
+        updates,
     })
 }
 
@@ -246,24 +248,15 @@ fn tell_when_back(window: &AppWindow, startup: StartupScreen) {
 }
 
 /// Closes `window` once what must be written is: the cleaner's history line
-/// first, then an uninstallation's; an installation of updates goes on
-/// without Okapi, which is traced.
-fn close_when_done(
-    window: &AppWindow,
-    cleaner: CleanerScreen,
-    apps: AppsScreen,
-    updates: UpdatesScreen,
-) {
-    window.window().on_close_requested(move || {
-        let response = match cleaner.close_requested() {
+/// first, then an uninstallation's; what needs no answer from the user ends
+/// without the window, waited for by `main`.
+fn close_when_done(window: &AppWindow, cleaner: CleanerScreen, apps: AppsScreen) {
+    window
+        .window()
+        .on_close_requested(move || match cleaner.close_requested() {
             slint::CloseRequestResponse::HideWindow => apps.close_requested(),
             held @ slint::CloseRequestResponse::KeepWindowShown => held,
-        };
-        if matches!(response, slint::CloseRequestResponse::HideWindow) {
-            updates.closing();
-        }
-        response
-    });
+        });
 }
 
 /// The screens that follow the page shown, beside the Home page.
@@ -410,6 +403,7 @@ fn main() -> ExitCode {
         duplicates,
         large_files,
         startup,
+        updates,
     } = match window(Seams::system(), home_seams(language), language) {
         Ok(window) => window,
         Err(error) => {
@@ -432,17 +426,20 @@ fn main() -> ExitCode {
     home.shut_down();
     kept_sidebar.shut_down();
     settings.shut_down();
-    match ran {
-        Ok(()) => {
-            tracing::info!("app closed");
-            ExitCode::SUCCESS
-        }
+    let code = match ran {
+        Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             tracing::error!(error = %error, detail = ?error, "event loop failed");
             diagnostic(&format!("the event loop failed: {error}"));
             ExitCode::FAILURE
         }
-    }
+    };
+    // Last, as it may take minutes: the session closing meanwhile must not
+    // lose what the lines above write.
+    updates.shut_down();
+    apps.wait_for_old_versions();
+    tracing::info!("app closed");
+    code
 }
 
 /// The window at the mockup's size: the testing backend makes it narrower

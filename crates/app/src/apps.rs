@@ -1737,10 +1737,11 @@ impl AppsScreen {
 
     /// The window closes: measuring stops; an uninstallation running is
     /// left to its service, never waited for; one whose application still
-    /// closes is not done.
+    /// closes is not done. Old versions being removed are waited for apart
+    /// ([`Self::wait_for_old_versions`]).
     pub fn shut_down(&self) {
         self.wait_for_leftovers();
-        self.leave_old_versions();
+        self.stop_old_versions();
         let state = self.0.borrow();
         if let Some(reading) = &state.reading {
             reading.stop.store(true, Ordering::Relaxed);

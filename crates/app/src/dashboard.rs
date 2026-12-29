@@ -818,8 +818,10 @@ impl DashboardScreen {
         self.show();
     }
 
-    /// Lets the last layout handed be written, as the window closes.
+    /// Lets the last layout handed be written, as the window closes; the
+    /// readings stop, as the process may outlive the window by minutes.
     pub fn shut_down(&self) {
+        (self.0.borrow().seams.commands)(Command::Pause);
         if let Some(saver) = self.0.borrow_mut().saver.as_mut() {
             saver.shut_down();
         }
@@ -2096,6 +2098,16 @@ pub mod tests {
             *sampler.commands.borrow(),
             [Command::Pause, Command::Resume]
         );
+    }
+
+    #[test]
+    fn the_readings_pause_once_the_window_is_closed() {
+        let directories = Directories::new();
+        let (seams, sampler) = directories.seams();
+        let (_window, home) = home_screen(seams);
+        sampler.commands.borrow_mut().clear();
+        home.shut_down();
+        assert_eq!(*sampler.commands.borrow(), [Command::Pause]);
     }
 
     #[test]

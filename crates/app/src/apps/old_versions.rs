@@ -10,7 +10,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvError, TryRecvError};
 
 use okapi_store::{PackageSource, UninstallEntry, UninstallPart};
 
@@ -664,14 +664,18 @@ impl AppsScreen {
         old_global.set_unrecorded(ended.unrecorded);
     }
 
-    /// The window closes: a removal under way is waited for a little; past
-    /// that, the version in a daemon's hands ends there, the next ones are
-    /// never asked, and the history misses what goes after (traced).
-    pub(super) fn leave_old_versions(&self) {
-        self.stop_old_versions();
+    /// The window is gone: a removal under way is followed to its end, each
+    /// version within its own limits, for every one the user confirmed to go
+    /// and to have its history line (written by its thread).
+    pub fn wait_for_old_versions(&self) {
         let retiring = self.0.borrow_mut().old_versions.retiring.take();
-        if let Some(retiring) = retiring {
-            crate::user_files::wait_at_closing(&retiring, "old versions");
+        let Some(retiring) = retiring else { return };
+        tracing::info!("closed during a removal of old versions: followed to its end");
+        match retiring.recv() {
+            Ok(ended) => tracing::info!(?ended, "old versions' removal ended"),
+            Err(RecvError) => {
+                tracing::error!("the removal of old versions ended without a word");
+            }
         }
     }
 }

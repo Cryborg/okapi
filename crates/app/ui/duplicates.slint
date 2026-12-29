@@ -893,9 +893,14 @@ component DuplicatePanel inherits Card {
 // menu. Closed by a choice, Escape or a click outside.
 component QuickMenu inherits PopupWindow {
     property <bool> by-folder;
+    // Set once the menu shows: a focus taken before is lost.
+    property <bool> shown;
     // A click within it chooses, or opens the folders: it stays open then.
     close-policy: close-on-click-outside;
     MenuSurface {
+        init => {
+            root.shown = true;
+        }
         VerticalLayout {
             padding: Theme.spacing-xs;
             // What the rule checked already, above the other rules; nothing
@@ -909,7 +914,8 @@ component QuickMenu inherits PopupWindow {
                 }
             }
             if !root.by-folder: ActionButton {
-                init => {
+                property <bool> reached: root.shown;
+                changed reached => {
                     self.focus();
                 }
                 text: @tr("Garder la plus ancienne");

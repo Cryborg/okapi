@@ -35,7 +35,7 @@ FOREIGN = f"{SNAPS}/okapi-vm-foreign"
 CLOSED = f"{SNAPS}/okapi-vm-closed"
 FILE = "common/data.bin"
 DATA_BYTES = 200_000
-# One more than `MOST_ENTRIES` of crates/tools/src/apps/leftovers/walk.rs, its folder counted.
+# One more than `MOST_ENTRIES` of crates/tools/src/print.rs, its folder counted.
 HUGE_ENTRIES = 100_000
 MOUNT_SOURCE = "/var/tmp/okapi-vm-mounted"
 WITHHELD = "not proposed for safety"

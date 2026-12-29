@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-/// What a large file is.
+/// What a file is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum FileKind {
     Video,

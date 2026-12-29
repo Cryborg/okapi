@@ -10,12 +10,16 @@ use std::ffi::{OsStr, OsString};
 use std::hash::{Hash as _, Hasher as _};
 use std::io;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use okapi_engine::Exclusions;
 use okapi_platform::{Directory, EntryType, FileIdentity, Unreached, gone_or_failed};
 
 /// The most entries walked: past it, the folder is too large to be checked.
 pub const MOST_ENTRIES: u64 = 100_000;
+/// How many entries of a folder are read between two looks at the
+/// cancellation.
+const CANCEL_LOOK_EVERY: usize = 1024;
 
 /// What a folder holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +53,8 @@ pub(crate) enum Unprinted {
     /// Something on the way changed while walking: an entry gone, swapped
     /// for a link, a folder for another or mounted on since it was read.
     Changed,
+    /// The walk was cancelled: what it read is dropped.
+    Cancelled,
     /// The system refused to read an entry.
     Io(io::Error),
 }
@@ -71,6 +77,8 @@ pub(crate) struct Walk<'a> {
     /// The most entries walked.
     pub(crate) most: u64,
     pub(crate) exclusions: &'a Exclusions,
+    /// Raised to stop it.
+    pub(crate) cancelled: &'a AtomicBool,
 }
 
 /// A folder to walk, opened only when its turn comes: the descriptors held
@@ -111,10 +119,19 @@ impl Walk<'_> {
         let mut waiting = Vec::new();
         let mut next = Some(Rc::new(folder));
         while let Some(directory) = next.take() {
+            self.go_on()?;
             self.read(&directory, &mut print, &mut waiting)?;
             next = waiting.pop().as_ref().map(Waiting::opened).transpose()?;
         }
         Ok(print)
+    }
+
+    /// Refused once the walk is cancelled.
+    fn go_on(&self) -> Result<(), Unprinted> {
+        if self.cancelled.load(Ordering::Acquire) {
+            return Err(Unprinted::Cancelled);
+        }
+        Ok(())
     }
 
     /// Adds the entries of `directory` to `print`, its folders to `waiting`.
@@ -133,7 +150,10 @@ impl Walk<'_> {
         let mut statuses = Vec::with_capacity(names.len());
         // Every exclusion first: one is told as such whatever entry comes
         // before it.
-        for name in names {
+        for (index, name) in names.into_iter().enumerate() {
+            if index % CANCEL_LOOK_EVERY == 0 {
+                self.go_on()?;
+            }
             let status = directory.status_of(&name).map_err(gone_or_failed)?;
             if self.exclusions.excludes_name(&name)
                 || self.exclusions.excludes_identity(status.identity)
@@ -164,5 +184,65 @@ impl Walk<'_> {
             }
         }
         Ok(())
+    }
+}
+
+// Real folders, read through descriptors: Linux only.
+#[cfg(test)]
+#[cfg(target_os = "linux")]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    fn walk_of<'a>(
+        folder: &Path,
+        exclusions: &'a Exclusions,
+        cancelled: &'a AtomicBool,
+    ) -> (Walk<'a>, Directory) {
+        let directory = Directory::open(folder).unwrap();
+        let status = directory.status().unwrap();
+        let walk = Walk {
+            owner: status.owner,
+            device: status.identity.device(),
+            most: MOST_ENTRIES,
+            exclusions,
+            cancelled,
+        };
+        (walk, directory)
+    }
+
+    #[test]
+    fn a_walk_cancelled_gives_no_print() {
+        let temporary = tempfile::tempdir().unwrap();
+        let exclusions = Exclusions::none();
+        let cancelled = AtomicBool::new(false);
+        let (walk, empty) = walk_of(temporary.path(), &exclusions, &cancelled);
+        assert_eq!(walk.print(empty).unwrap().entries, 0);
+
+        cancelled.store(true, Ordering::Release);
+        let (walk, empty) = walk_of(temporary.path(), &exclusions, &cancelled);
+        assert!(
+            matches!(walk.print(empty), Err(Unprinted::Cancelled)),
+            "even an empty folder"
+        );
+    }
+
+    #[test]
+    fn a_walk_cancelled_in_a_folder_reads_none_of_its_entries() {
+        let temporary = tempfile::tempdir().unwrap();
+        let excluded = temporary.path().join("a");
+        std::fs::write(&excluded, "a").unwrap();
+        // Read, it would be told excluded.
+        let exclusions = Exclusions::new([excluded]).unwrap();
+        let cancelled = AtomicBool::new(true);
+        let (walk, folder) = walk_of(temporary.path(), &exclusions, &cancelled);
+        let mut print = Print {
+            entries: 0,
+            digest: 0,
+            bytes: 0,
+        };
+        let read = walk.read(&Rc::new(folder), &mut print, &mut Vec::new());
+        assert!(matches!(read, Err(Unprinted::Cancelled)));
     }
 }

@@ -8,24 +8,24 @@
 //! from `/` without a link, is the same to its deepest entry (invariant 7).
 
 pub mod installed;
-mod walk;
 
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 use okapi_engine::{Exclusions, ProtectedRoots, report_nonce};
 use okapi_platform::{
     Directory, EntryStatus, EntryType, FileIdentity, Trash, Unreached, reach, tells_mount_roots,
 };
 
+pub use crate::print::MOST_ENTRIES;
 pub use crate::trashing::Refusal;
 pub use installed::{Installed, InstalledPlaces, Known};
-pub use walk::MOST_ENTRIES;
-use walk::{Print, Unprinted, Walk, entered};
 
 use super::names_a_folder;
 use crate::packages::snapd::is_snap_name;
+use crate::print::{Print, Unprinted, Walk, entered};
 use crate::trashing::{Moved, deleted_now, moved, one_at_a_time};
 
 use super::flatpak::FLATPAK_DATA;
@@ -404,6 +404,7 @@ impl Candidate<'_> {
             device: self.device,
             most: rules.places.most_entries,
             exclusions: rules.exclusions,
+            cancelled: &AtomicBool::new(false),
         };
         match printed(parent, OsStr::new(self.name), &status, &walk) {
             Ok(print) => Verdict::Leftover(status.identity, Some(print)),
@@ -677,6 +678,7 @@ impl Mover<'_> {
             device,
             most: self.report.most_entries,
             exclusions: self.rules.exclusions,
+            cancelled: &AtomicBool::new(false),
         };
         match printed(&folder, name, &status, &walk) {
             Ok(again) if again.same_as(&print) => Ok((folder, print)),

@@ -7,14 +7,13 @@
 //! only; files go to the trash only by those identifiers, each read again
 //! just before ([`trash`]).
 
-mod kind;
 mod report;
 mod search;
 mod trash;
 
+pub use crate::file_kind::FileKind;
 pub use crate::listing::{SearchError, SearchStats};
 pub use crate::searching::Outcome;
-pub use kind::FileKind;
 pub use report::{FileId, LargeFile, LargeFileReport};
 pub use search::{FLOORS, LargeFileSearch, MIN_SIZE, Progress, SearchOptions};
 pub use trash::{KeepReason, Refusal, TrashOutcome, TrashReceipt, TrashResult, trash};

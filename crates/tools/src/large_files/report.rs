@@ -8,7 +8,7 @@ use std::time::SystemTime;
 use okapi_engine::report_nonce;
 use okapi_platform::{FileIdentity, Trash};
 
-use super::kind::FileKind;
+use crate::file_kind::FileKind;
 use crate::listing::{Found, Root, SearchStats, Seen};
 
 /// The identifier of a file, valid only in the report that gave it.

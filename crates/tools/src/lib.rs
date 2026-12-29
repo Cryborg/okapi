@@ -16,6 +16,8 @@ pub mod dpkg;
 #[cfg(feature = "duplicates")]
 pub mod duplicates;
 #[cfg(feature = "large-files")]
+mod file_kind;
+#[cfg(feature = "large-files")]
 pub mod large_files;
 #[cfg(any(feature = "duplicates", feature = "large-files"))]
 mod listing;
@@ -29,6 +31,8 @@ pub mod monitor;
 mod mounts;
 #[cfg(feature = "packages")]
 pub mod packages;
+#[cfg(feature = "apps")]
+mod print;
 #[cfg(any(feature = "duplicates", feature = "large-files"))]
 mod searching;
 #[cfg(any(feature = "apps", all(target_os = "linux", feature = "startup")))]

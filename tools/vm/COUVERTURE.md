@@ -179,6 +179,13 @@ Les 320 entrées de règles Linux (`crates/rules/data/linux/`) se regroupent en 
 | RGL-022 | Racine partagée `${CACHE}/unity3d` (Applis cochée, GPU `cacheReset`) : parcourue une fois, jamais présélectionnée | planter → un groupe, décoché (invariant 5) | `rules_gaming_gpu` | oui |
 | RGL-023 | `databases.json` et `steam.json` ne produisent aucune ligne | — | — | non : aucune règle d'analyse n'en sort aujourd'hui ; validées par les tests d'`okapi-rules` |
 | RGL-024 | Une règle fournie par l'utilisateur n'existe pas : les règles sont embarquées | — | — | non : rien à éprouver en VM ; `deny_unknown_fields` et `CleanupAction` fermée testés (`rejects_unknown_fields_*`) |
+| RGL-025 | Corbeille d'un volume : une ligne à son nom (« Corbeille (KINGSTON) »), décochée, vidée comme celle du dossier personnel, qui reste intacte ; jamais par le CLI | disque ext4 en boucle sous `/run/media/<compte>/KINGSTON`, `gio trash` dessus, horloge +32 j → `okapi --clean` n'y touche pas ; cochée, entrée et `.trashinfo` partis | `rules_volume_trash` | oui |
+| RGL-026 | Volume démonté entre l'analyse et le nettoyage : « Gardées : remplacées depuis l'analyse », pas « Déjà parties » | `umount` avant « Nettoyer », puis remonter → l'entrée est là | `rules_volume_trash` | oui |
+| RGL-027 | Un autre volume monté à la même place : rien ne part, ni de lui ni de celui de l'analyse | deux images, l'une à la place de l'autre → les deux entrées là | `rules_volume_trash` | oui |
+| RGL-028 | `.Trash` commun admis seulement avec son sticky bit ; `.Trash-<uid>` d'un autre compte, ou en lien vers un dossier de l'utilisateur, laissé | la ligne offerte, puis `chmod -t`, `chown`, lien → plus de ligne, la raison au journal | `rules_volume_trash` | oui |
+| RGL-029 | Volume en lecture seule, ou remontré par `bindfs` : aucune ligne | `mount -o remount,ro` ; `bindfs` d'un volume qui a la sienne | `rules_volume_trash` | oui |
+| RGL-030 | Sous-volume Btrfs monté et montage bind : une ligne chacun, vidés (que Fichiers ne montre pas) | `mount -o subvol=`, `mount --bind`, corbeilles écrites à la main | `rules_volume_trash` | oui |
+| RGL-031 | FAT et exFAT : la corbeille d'une clé se vide comme les autres, sans une entrée gardée à tort sur 1 000 ; un dossier de la clé reste refusé comme dossier à nettoyer (D-21) ; une entrée sortie du cache des inodes depuis l'analyse est gardée, et part à l'analyse suivante | deux clés par système, 1 000 fichiers chacune par `gio trash` ; `drop_caches` entre l'analyse et le nettoyage de deux d'entre elles → comptes du journal des suppressions (« MEASURE » dans `steps.log`) | `rules_volume_trash` | oui |
 
 ### INV : les sept invariants, attaqués
 
@@ -262,6 +269,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | INV-606 | Racine devenue ancêtre d'une variable entre analyse et nettoyage : toutes ses entrées gardées | analyser, relancer l'appli avec `XDG_CACHE_HOME` sous `/var/tmp` sans réanalyser… | — | non : changer une variable impose de relancer l'appli, donc de réanalyser ; `a_root_that_came_to_hold_a_variable_keeps_all_its_entries` |
 | INV-607 | Dossier à nettoyer refusé à l'ajout et à chaque analyse : dossier de variable ou ancêtre, `~`, `Documents` et ancêtres, corbeille, ce qui la contient, ce qu'elle contient, dossier de `autre` ou de root, FAT, FUSE | RGG-009 à RGG-012 | `settings_custom_folders` | oui |
 | INV-608 | Dossier choisi accepté puis devenu dangereux avant l'analyse (remplacé par un lien vers `~`) : refusé à l'analyse, « Dossier à nettoyer refusé » | ajouter `~/vide`, puis `rm -r ~/vide; ln -s ~ ~/vide` → remarque, rien offert | `settings_custom_folders` | oui |
+| INV-609 | Un volume choisi comme dossier à nettoyer : son vieux fichier part, sa corbeille reste entière | disque ext4 dans `customFolders`, un vieux fichier et une entrée de corbeille → le groupe du dossier nettoyé seul | `rules_volume_trash` | oui |
 
 **Invariant 7 : un outil met à la corbeille, revérifie, garde une copie**
 
@@ -554,7 +562,7 @@ Chaque lot est un ensemble de scénarios qu'une session écrit seule, en une jou
 |---|---|---|---|---|
 | L01 `nettoyeur` | CLN | 8 : `cleaner_categories`, `cleaner_scan`, `cleaner_results`, `cleaner_kept_choices`, `cleaner_confirm`, `cleaner_clean`, `cleaner_problems`, `cleaner_browsers` | CLN-001 à 039 | BIB-01, 02, 04, 06, 12, 13 |
 | L02 `admin` | ADM | 5 : `admin_rights`, `admin_helper_install`, `admin_helper_protocol`, `admin_journal`, `admin_setting_off` (et `cleaner_admin`, existant) | ADM-001 à 022 et 024, INV-104, 105, 307 | BIB-05, 07 ; un helper d'une version antérieure du protocole (ADM-008) construit d'un vieux commit ; BIB-10 pour ADM-022 |
-| L03 `regles` | RGL | 6 : `rules_system`, `rules_system_admin`, `rules_trash`, `rules_browsers`, `rules_apps`, `rules_gaming_gpu` | RGL-001 à 022, INV-208, 505, 506 | BIB-06, 13 ; `wl-clipboard` dans l'image (RGL-018) |
+| L03 `regles` | RGL | 7 : `rules_system`, `rules_system_admin`, `rules_trash`, `rules_volume_trash`, `rules_browsers`, `rules_apps`, `rules_gaming_gpu` | RGL-001 à 031, INV-208, 505, 506, 609 | BIB-06, 13 ; `wl-clipboard` dans l'image (RGL-018) |
 | L04 `invariants-chemins` | INV 1, 3, 6 | 4 : `inv_root_owners`, `inv_links`, `inv_variables`, `inv_no_command` | INV-101 à 103, 301 à 309, 401 à 403, 601 à 605 | BIB-04, 08, 09, 11 ; `libpam-tmpdir` et `auditd` dans l'image (ou installés par le scénario), `bindfs` |
 | L05 `invariants-temps` | INV 2, 5 | 2 : `inv_age`, `inv_preselection` | INV-201 à 207, 501 à 504 | BIB-06 ; utilise L02 pour INV-207 (archives du journal) : l'entrée va dans `admin_journal`, écrite par L02 |
 | L06 `corbeille-fichiers` | DBL, GRF, INV 7 (doublons, gros fichiers) | 6 : `duplicates_search`, `duplicates_choose`, `duplicates_trash`, `large_files_list`, `inv_duplicates`, `inv_large_files` | DBL, GRF, INV-701 à 710, 716, 718 | BIB-08, 11 ; `dosfstools` et `bindfs` dans l'image |

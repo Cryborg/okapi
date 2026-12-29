@@ -17,8 +17,8 @@ __all__ = ["FLATPAK_SCOPE", "GNOME_SCOPE", "OWN_SCOPE", "ROOT", "WAITING_PROGRAM
            "check_gone", "check_kept", "cli", "cli_json", "close_fake_browser", "deb_installed", "deb_version",
            "enable_pam_tmpdir", "expand_home", "helper", "helper_answer", "hide_packagekit", "install_deb",
            "install_runtime", "install_snap", "install_snap_base", "journal", "journal_text", "last_deletions",
-           "last_receipt", "launcher", "mount_fat", "open_fake_browser", "open_in_scope", "open_screen", "pack_snap",
-           "plant", "present", "publish_apt_repository", "read_store", "scope_running", "scope_unit",
+           "last_receipt", "launcher", "mount_disk", "mount_fat", "mount_image", "open_fake_browser", "open_in_scope",
+           "open_screen", "pack_snap", "plant", "present", "publish_apt_repository", "read_store", "scope_running", "scope_unit",
            "set_ubuntu_sources_aside", "shell_path", "snap_installed", "snapd_get", "stall_apt_downloads", "store_path",
            "traced", "trashed", "unmount", "watch_bus", "write_files", "write_settings", "write_store",
            "write_user_dirs"]
@@ -55,6 +55,8 @@ PAM_TMPDIR_PROFILE = "tmpdir"
 MOUNT_IMAGES = "/var/tmp/okapi-vm-mounts"
 FAT_SIZE_MEGABYTES = 64
 FAT_LABEL = "OKAPIVM"
+# Above the 109 MiB `mkfs.btrfs` asks for; sparse, so only what is written takes room.
+DISK_SIZE_MEGABYTES = 128
 PACKAGES = "/var/tmp/okapi-vm-packages"
 APT_REPOSITORY = "/srv/okapi-vm-apt"
 APT_GNUPG = "/root/.okapi-vm-gnupg"
@@ -339,19 +341,44 @@ def enable_pam_tmpdir(bench: Bench) -> None:
 
 
 def mount_fat(bench: Bench, mountpoint: str, *, size_megabytes: int = FAT_SIZE_MEGABYTES,
-              owner: str | None = None) -> None:
-    """A FAT file system on a loop device, mounted for `owner` (the administrator by default)."""
+              owner: str | None = None, filesystem: str = "vfat") -> None:
+    """A FAT file system (or `exfat`) on a loop device, mounted for `owner` (the administrator by default)."""
     who = owner or bench.accounts.admin.name
-    image = f"{MOUNT_IMAGES}/{mountpoint.strip('/').replace('/', '-')}.img"
+    image = image_of(mountpoint)
     bench.root(" && ".join([
         shlex.join(["install", "-d", MOUNT_IMAGES]),
         shlex.join(["truncate", f"--size={size_megabytes}M", image]),
-        shlex.join(["mkfs.vfat", "-n", FAT_LABEL, image]),
+        shlex.join([f"mkfs.{filesystem}", "-n", FAT_LABEL, image]),
         shlex.join(["install", "-d", "--owner", who, "--group", who, mountpoint]),
         f"mount -o loop,uid=$(id -u {shlex.quote(who)}),gid=$(id -g {shlex.quote(who)}) "
         f"{shlex.quote(image)} {shlex.quote(mountpoint)}",
     ]))
-    bench.log(f"FAT of {size_megabytes} MB mounted on {mountpoint} for {who}")
+    bench.log(f"{filesystem} of {size_megabytes} MB mounted on {mountpoint} for {who}")
+
+
+def mount_disk(bench: Bench, mountpoint: str, *, filesystem: str = "ext4") -> None:
+    """A Linux file system on a loop device, its top the administrator's, as a desktop mounts a disk of theirs."""
+    who = bench.accounts.admin.name
+    image = image_of(mountpoint)
+    bench.root(" && ".join([
+        shlex.join(["install", "-d", MOUNT_IMAGES]),
+        shlex.join(["truncate", f"--size={DISK_SIZE_MEGABYTES}M", image]),
+        shlex.join([f"mkfs.{filesystem}", "-q", image]),
+    ]))
+    mount_image(bench, mountpoint)
+    bench.root(shlex.join(["chown", f"{who}:", mountpoint]))
+
+
+def mount_image(bench: Bench, mountpoint: str, *options: str, made_for: str | None = None) -> None:
+    """The image `mount_disk` made for `made_for` (`mountpoint` by default), unmounted
+    since, on `mountpoint`: the same volume back, or another in its place."""
+    bench.root(f"{shlex.join(['install', '-d', mountpoint])} && "
+               f"{shlex.join(['mount', '-o', ','.join(['loop', *options]), image_of(made_for or mountpoint), mountpoint])}")
+    bench.log(f"the disk of {made_for or mountpoint} mounted on {mountpoint} ({', '.join(options) or 'no option'})")
+
+
+def image_of(mountpoint: str) -> str:
+    return f"{MOUNT_IMAGES}/{mountpoint.strip('/').replace('/', '-')}.img"
 
 
 def bind_mount(bench: Bench, source: str, mountpoint: str, *, fuse: bool = False) -> None:

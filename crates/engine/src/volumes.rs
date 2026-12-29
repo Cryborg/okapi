@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use okapi_platform::{
     EntryStatus, FileIdentity, Mount, MountClass, MountList, ROOT_USER, Unreached, VolumeTrash,
-    filesystem_may_alias, filesystem_undated, mount_of, reach_with,
+    filesystem_may_alias, mount_of, reach_with,
 };
 use okapi_rules::{CleanTarget, Effect, RuleSet, TargetDeletion};
 
@@ -45,13 +45,13 @@ enum MountRefusal {
     Network,
     /// It may show a file under another identity than its own.
     MayAlias,
-    /// It keeps no change date of its own (FAT, exFAT).
-    Undated,
     /// Another mount hides it.
     Covered,
 }
 
-/// Whether the trash of `mount`, one of `mounts`, may be looked at.
+/// Whether the trash of `mount`, one of `mounts`, may be looked at. FAT and
+/// exFAT, refused for a folder to clean since they keep no change date, are
+/// not here: an entry of a trash is judged by the date its `.trashinfo` says.
 fn retained(mount: &Mount, mounts: &[Mount]) -> Result<(), MountRefusal> {
     match mount.class {
         MountClass::Virtual | MountClass::Memory | MountClass::Boot => {
@@ -62,9 +62,6 @@ fn retained(mount: &Mount, mounts: &[Mount]) -> Result<(), MountRefusal> {
     }
     if filesystem_may_alias(&mount.filesystem) {
         return Err(MountRefusal::MayAlias);
-    }
-    if filesystem_undated(&mount.filesystem) {
-        return Err(MountRefusal::Undated);
     }
     if mount_of(&mount.mount_point, mounts).is_none_or(|seen| seen.id != mount.id) {
         return Err(MountRefusal::Covered);
@@ -128,7 +125,10 @@ pub(crate) fn volumes<'a>(
         .mounts
         .iter()
         .filter(|mount| match retained(mount, &list.mounts) {
-            Ok(()) => true,
+            Ok(()) => {
+                tracing::debug!(mount_point = ?mount.mount_point, filesystem = mount.filesystem, "trash of a mount looked at");
+                true
+            }
             Err(refusal) => {
                 tracing::debug!(mount_point = ?mount.mount_point, filesystem = mount.filesystem, ?refusal, "trash of a mount not looked at");
                 *refused.entry(refusal).or_default() += 1;
@@ -332,8 +332,9 @@ mod tests {
             ("zfs", pool, Ok(())),
             // A filesystem not known to be unsafe is retained.
             ("bcachefs", MountClass::Block, Ok(())),
-            ("vfat", MountClass::Block, Err(MountRefusal::Undated)),
-            ("exfat", MountClass::Loop, Err(MountRefusal::Undated)),
+            // No change date there, but an entry's age is its `.trashinfo`'s.
+            ("vfat", MountClass::Block, Ok(())),
+            ("exfat", MountClass::Block, Ok(())),
             ("fuseblk", MountClass::Block, Err(MountRefusal::MayAlias)),
             ("overlay", MountClass::Block, Err(MountRefusal::MayAlias)),
             ("9p", MountClass::Block, Err(MountRefusal::MayAlias)),
@@ -385,7 +386,7 @@ mod tests {
         let list = |malformed| MountList {
             mounts: vec![
                 mount(1, "/", "ext4", MountClass::Block),
-                mount(2, "/media/key", "vfat", MountClass::Block),
+                mount(2, "/media/share", "nfs4", MountClass::Network),
                 mount(3, "/media/disk", "ext4", MountClass::Block),
             ],
             malformed,

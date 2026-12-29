@@ -1774,6 +1774,8 @@ impl DiskUsageScreen {
             );
         let analyzable = line.state == LineState::OtherMount && self.volume_at(&path).is_some();
         let language = self.0.borrow().language;
+        let ended = matches!(self.0.borrow().phase, Phase::Ended(_));
+        let freed = freed_shown(&line, ended);
         Some(ui::DiskDetail {
             kind: line.kind.into(),
             state,
@@ -1782,6 +1784,8 @@ impl DiskUsageScreen {
             allocated: size(line.allocated),
             apparent: size(line.apparent),
             sparse: line.is_sparse(),
+            freed_told: freed.is_some(),
+            freed: freed.unwrap_or_default(),
             files: grouped(line.files, language).into(),
             folders: shown(folders),
             cache,
@@ -1995,6 +1999,13 @@ fn unexplained_row(unexplained: u64) -> ui::DiskLine {
     }
 }
 
+/// What removing `line` would free, once the analysis has `ended` and when
+/// it reads otherwise than its size.
+fn freed_shown(line: &Line, ended: bool) -> Option<ui::Size> {
+    let freed = size(line.freed.filter(|_| ended)?);
+    (freed != size(line.allocated)).then_some(freed)
+}
+
 /// What the panel says of the space unexplained: its words are the page's.
 fn unexplained_detail() -> ui::DiskDetail {
     ui::DiskDetail {
@@ -2005,6 +2016,8 @@ fn unexplained_detail() -> ui::DiskDetail {
         allocated: size(0),
         apparent: size(0),
         sparse: false,
+        freed_told: false,
+        freed: size(0),
         files: SharedString::new(),
         folders: 0,
         cache: false,
@@ -2059,6 +2072,27 @@ mod unit {
         );
         assert_eq!(said(ErrorKind::Other), ui::DiskUnreadable::Other);
         assert_eq!(said(ErrorKind::OutOfMemory), ui::DiskUnreadable::Other);
+    }
+
+    #[test]
+    fn what_a_removal_frees_is_shown_once_ended_and_only_if_it_reads_otherwise() {
+        let line = |allocated, freed| Line {
+            key: Key::Folder("f".into()),
+            name: "f".into(),
+            kind: LineKind::Folder(NodeId::ROOT),
+            state: LineState::Read,
+            allocated,
+            apparent: allocated,
+            files: 1,
+            freed,
+        };
+        let less = line(7_100_000_000, Some(260_000_000));
+        assert_eq!(freed_shown(&less, true), Some(size(260_000_000)));
+        assert_eq!(freed_shown(&less, false), None, "still read");
+        let as_shown = line(7_150_000_000, Some(7_150_000_000 - 4096));
+        assert_eq!(freed_shown(&as_shown, true), None, "both read 7.1 GB");
+        // A filesystem with reflinks.
+        assert_eq!(freed_shown(&line(7_100_000_000, None), true), None);
     }
 
     #[test]

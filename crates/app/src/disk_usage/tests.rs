@@ -1536,3 +1536,79 @@ fn the_space_of_a_volume_is_read_with_its_folder_analyzed_again() {
     assert_eq!(disk(&window).get_total(), size(now.total));
     assert_ne!(disk(&window).get_free(), free);
 }
+
+/// What the panel says of the line `name`, chosen.
+fn chosen(window: &ui::AppWindow, name: &str) -> ui::DiskDetail {
+    disk(window).invoke_choose(index_of(window, name));
+    slint::platform::update_timers_and_animations();
+    disk(window).get_detail()
+}
+
+const FREED: &str = "Place libérée si vous le supprimez : ";
+
+/// Whether the panel says what a removal frees, `text` after its words.
+fn says_freed(window: &ui::AppWindow, text: &str) -> bool {
+    ElementHandle::find_by_element_type_name(window, "Detail")
+        .filter_map(|detail| detail.accessible_label())
+        .any(|label| label.starts_with(&format!("{FREED}{text}")))
+}
+
+#[test]
+fn the_panel_says_what_removing_a_folder_frees_when_it_is_not_its_size() {
+    let home = home();
+    fs::create_dir(home.path().join("twins")).unwrap();
+    fs::hard_link(
+        home.path().join("large/inner/data"),
+        home.path().join("twins/data"),
+    )
+    .unwrap();
+    fs::hard_link(home.path().join("note"), home.path().join("twins/note")).unwrap();
+    let (window, _sampler) = on_disk(seams(&home, &Rc::default()));
+    analyzed(&window);
+    read_until(&window, |window| lines(window).len() == 4);
+
+    let large = chosen(&window, "large");
+    assert!(large.freed_told);
+    assert_ne!(large.freed, large.allocated);
+    assert!(says_freed(&window, "") && !says_freed(&window, "au moins"));
+    // Of a file, one name: the others keep it.
+    let note = chosen(&window, "note");
+    assert_eq!(note.freed, size(0));
+    assert!(says_freed(&window, "0 o"));
+    let small = chosen(&window, "small");
+    assert!(!small.freed_told, "all of it freed: its size says it");
+    assert!(!says_freed(&window, ""));
+
+    chosen(&window, "note");
+    slint::select_bundled_translation("en").unwrap();
+    assert!(shows(&window, "Space freed if you delete it: 0 B"));
+}
+
+#[test]
+fn what_a_partial_folder_frees_is_said_at_least() {
+    let home = home();
+    fs::hard_link(
+        home.path().join("large/inner/data"),
+        home.path().join("twin"),
+    )
+    .unwrap();
+    let closed = home.path().join("large/closed");
+    fs::create_dir(&closed).unwrap();
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+    if fs::read_dir(&closed).is_ok() {
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).unwrap();
+        eprintln!("skipped: root reads every folder");
+        return;
+    }
+    let (window, _sampler) = on_disk(seams(&home, &Rc::default()));
+    analyzed(&window);
+    fs::set_permissions(&closed, fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(chosen(&window, "large").freed_told);
+    assert!(says_freed(&window, "au moins "));
+    slint::select_bundled_translation("en").unwrap();
+    assert!(
+        ElementHandle::find_by_element_type_name(&window, "Detail")
+            .filter_map(|detail| detail.accessible_label())
+            .any(|label| label.starts_with("Space freed if you delete it: at least "))
+    );
+}

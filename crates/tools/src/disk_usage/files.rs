@@ -32,6 +32,10 @@ pub struct FileEntry {
     /// The directory where another of its names was counted (its path by
     /// [`UsageScan::path`]): it adds nothing here.
     pub counted_in: Option<NodeId>,
+    /// What removing it would free on the disk: nothing while it has
+    /// another name. `None` on a filesystem where files may share their data
+    /// otherwise, or not known.
+    pub freed: Option<u64>,
 }
 
 impl UsageScan {
@@ -125,6 +129,11 @@ impl UsageScan {
                 allocated: size.allocated,
                 apparent: size.apparent,
                 counted_in,
+                freed: self.freed_told().then_some(if status.links > 1 {
+                    0
+                } else {
+                    size.allocated
+                }),
             });
         }
         files.sort_by(|first, second| {

@@ -2,11 +2,14 @@
 //! node keeps the total of its whole subtree, kept up to date as directories
 //! are read, so that a view of a directory costs only its children. A file
 //! of several names is counted once, under the first of them by path: the
-//! same whatever the order the directories are read in, or read again.
+//! same whatever the order the directories are read in, or read again. Once
+//! read, each directory is told what it holds that removing it would not free:
+//! the files counted there with a name elsewhere.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io;
+use std::time::Instant;
 
 use okapi_platform::FileIdentity;
 
@@ -89,6 +92,9 @@ struct Node {
     incomplete: bool,
     /// What its whole subtree takes, as far as read.
     total: Size,
+    /// How much of `total`, on disk, is of files with a name outside its
+    /// subtree: right once [`Tree::held_known`].
+    held: u64,
     /// How many nodes of its subtree, itself included, are a doubt or
     /// incomplete: its total is partial while any is.
     doubts: u32,
@@ -104,8 +110,23 @@ pub struct Entry {
     pub name: OsString,
     pub state: NodeState,
     pub total: Size,
+    /// How much of `total`, on disk, removing it would not free: files with
+    /// another name outside it. `None` until the analysis has settled, and
+    /// on a filesystem where files may share their data otherwise, or not
+    /// known.
+    pub held: Option<u64>,
     /// Some of what it holds could not be read, or not yet.
     pub partial: bool,
+}
+
+impl Entry {
+    /// What removing it would free on the disk, at least when it is partial;
+    /// `None` when that is not known.
+    #[must_use]
+    pub fn freed(&self) -> Option<u64> {
+        self.held
+            .map(|held| self.total.allocated.saturating_sub(held))
+    }
 }
 
 /// A directory and its subdirectories.
@@ -161,6 +182,11 @@ impl Linked {
     fn into_names(self) -> impl Iterator<Item = Name> {
         std::iter::once(self.first).chain(self.others)
     }
+
+    /// Whether every name it has on the disk was met.
+    fn is_whole(&self) -> bool {
+        u64::try_from(self.names().count()).is_ok_and(|names| names >= self.links)
+    }
 }
 
 /// What recording a directory did.
@@ -182,6 +208,8 @@ pub(crate) struct Tree {
     nodes: Vec<Node>,
     /// The files of several names met.
     linked: HashMap<FileIdentity, Linked>,
+    /// [`Self::hold`] was called: `held` is right in every directory.
+    held_known: bool,
 }
 
 impl Tree {
@@ -195,11 +223,13 @@ impl Tree {
                 state: NodeState::Pending,
                 incomplete: false,
                 total: Size::default(),
+                held: 0,
                 doubts: 1,
                 first_child: 0,
                 children: 0,
             }],
             linked: HashMap::new(),
+            held_known: false,
         }
     }
 
@@ -295,6 +325,61 @@ impl Tree {
         None
     }
 
+    /// The deepest directory that holds both `one` and `other`.
+    fn common(&self, mut one: NodeId, mut other: NodeId) -> NodeId {
+        // A child always comes after its parent: the later of two different
+        // directories is not above the other.
+        while one != other {
+            let later = if one > other { &mut one } else { &mut other };
+            *later = self
+                .node(*later)
+                .and_then(|node| node.parent)
+                .unwrap_or(NodeId::ROOT);
+        }
+        one
+    }
+
+    /// Tells each directory what it holds that removing it would not free:
+    /// a file goes only with all its names, so each directory from the one
+    /// that counts it up to the deepest that holds them all, excluded, only
+    /// holds it; up to the root included when a name was not met. To call
+    /// once no directory is being read: a name still to come would pass for
+    /// one outside.
+    pub(crate) fn hold(&mut self) {
+        let started = Instant::now();
+        for node in &mut self.nodes {
+            node.held = 0;
+        }
+        let mut unseen = 0_u64;
+        let linked = std::mem::take(&mut self.linked);
+        for file in linked.values() {
+            let whole = file.is_whole();
+            let freed_with = whole.then(|| {
+                file.others
+                    .iter()
+                    .fold(file.first.directory, |common, name| {
+                        self.common(common, name.directory)
+                    })
+            });
+            unseen += u64::from(!whole);
+            let mut holder = Some(file.first.directory);
+            while let Some(id) = holder.filter(|id| Some(*id) != freed_with) {
+                let node = &mut self.nodes[id.index()];
+                node.held = node.held.saturating_add(file.size.allocated);
+                holder = node.parent;
+            }
+        }
+        self.linked = linked;
+        self.held_known = true;
+        tracing::debug!(
+            files = self.linked.len(),
+            unseen,
+            held = self.node(NodeId::ROOT).map(|root| root.held),
+            elapsed = ?started.elapsed(),
+            "files of several names held"
+        );
+    }
+
     /// The files of several names met.
     pub(crate) fn linked_files(&self) -> HashSet<FileIdentity> {
         self.linked.keys().copied().collect()
@@ -357,7 +442,10 @@ impl Tree {
     /// what `id` held: `id` stays, the directories below it are new ones
     /// ([`Self::successor`]), its ancestors follow. A file with names on
     /// both sides stays counted once, under the first of those known: those
-    /// outside are forgotten once `read` has every name on the disk.
+    /// outside are forgotten once `read` has every name on the disk. A file
+    /// whose name in `id` went is still held by the folder of another one,
+    /// until that one is read again: whether the name was removed or moved
+    /// out of the analysis is not known.
     /// `false`, nothing changed, when `read` is not that directory.
     pub(crate) fn replace(&mut self, id: NodeId, read: Self) -> bool {
         let shift = self.nodes.len().saturating_sub(1);
@@ -414,6 +502,9 @@ impl Tree {
                 names.extend(outside.into_iter().flat_map(Linked::into_names));
             }
             self.settle(identity, size, links, names);
+        }
+        if self.held_known {
+            self.hold();
         }
         true
     }
@@ -496,6 +587,7 @@ impl Tree {
             },
             incomplete: false,
             total: Size::default(),
+            held: 0,
             doubts: u32::from(!child.other_mount),
             first_child: 0,
             children: 0,
@@ -556,6 +648,7 @@ impl Tree {
             name: node.name.clone(),
             state: node.state,
             total: node.total,
+            held: self.held_known.then_some(node.held),
             partial: node.doubts > 0,
         })
     }
@@ -1080,5 +1173,216 @@ mod tests {
         assert!(tree.replace(b, read("b", size(20, 0), Vec::new())));
         assert_eq!(total(&tree, NodeId::ROOT), (21, 0, false));
         assert_eq!(tree.counted_in(linked("shared").identity), None);
+    }
+
+    /// The file `number`, of `allocated` bytes and `links` names, met as
+    /// `name`.
+    fn name_of(number: u64, name: &str, allocated: u64, links: u64) -> LinkedName {
+        LinkedName {
+            identity: FileIdentity::new(2, number),
+            name: name.into(),
+            size: size(allocated, 0),
+            links,
+        }
+    }
+
+    fn freed(tree: &Tree, id: NodeId) -> u64 {
+        tree.entry(id).unwrap().freed().unwrap()
+    }
+
+    /// `root/a/c` and `root/b`, holding 1, 20, 300 and 4000 bytes of their
+    /// own, with the names given of files that have several.
+    fn holding(names: [Vec<LinkedName>; 4]) -> (Tree, [NodeId; 4]) {
+        let [in_root, in_a, in_c, in_b] = names;
+        let mut tree = tree();
+        let children = vec![directory("a"), directory("b")];
+        let read = tree.record(NodeId::ROOT, size(1, 0), in_root, false, children);
+        let [a, b] = read.children.try_into().unwrap();
+        let read = tree.record(a, size(20, 0), in_a, false, vec![directory("c")]);
+        let [c] = read.children.try_into().unwrap();
+        tree.record(c, size(300, 0), in_c, false, Vec::new());
+        tree.record(b, size(4000, 0), in_b, false, Vec::new());
+        tree.hold();
+        (tree, [NodeId::ROOT, a, c, b])
+    }
+
+    #[test]
+    fn removing_a_folder_frees_a_file_only_with_all_its_names() {
+        let name = |name, links| vec![name_of(1, name, 50_000, links)];
+        let none = Vec::new;
+        for (case, names, expected) in [
+            (
+                "no file of several names",
+                [none(), none(), none(), none()],
+                [4321, 320, 300, 4000],
+            ),
+            (
+                "in two folders side by side",
+                [none(), name("x", 2), none(), name("x", 2)],
+                [54_321, 320, 300, 4000],
+            ),
+            (
+                "both in one folder",
+                [
+                    none(),
+                    none(),
+                    [name("x", 2), name("y", 2)].concat(),
+                    none(),
+                ],
+                [54_321, 50_320, 50_300, 4000],
+            ),
+            (
+                "in a folder and in its subfolder",
+                [none(), name("x", 2), name("x", 2), none()],
+                [54_321, 50_320, 300, 4000],
+            ),
+            (
+                "three, two of them below one folder",
+                [none(), name("x", 3), name("x", 3), name("x", 3)],
+                [54_321, 320, 300, 4000],
+            ),
+            (
+                "one outside the analysis",
+                [none(), none(), name("x", 3), name("x", 3)],
+                [4321, 320, 300, 4000],
+            ),
+        ] {
+            let (tree, folders) = holding(names);
+            assert_eq!(folders.map(|id| freed(&tree, id)), expected, "{case}");
+        }
+    }
+
+    #[test]
+    fn what_a_removal_frees_is_unknown_until_told() {
+        let (mut tree, a, _) = two_names(true);
+        assert_eq!(tree.entry(a).unwrap().freed(), None);
+        let again = read_again("a", size(1, 1), vec![linked("shared")], Vec::new());
+        assert!(tree.replace(a, again));
+        assert_eq!(tree.entry(a).unwrap().freed(), None, "read again");
+    }
+
+    /// The numbers of a fixed seed (xorshift), below `bound`.
+    fn numbers(mut state: u64) -> impl FnMut(usize) -> usize {
+        move |bound| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            usize::try_from(state % u64::try_from(bound).unwrap()).unwrap()
+        }
+    }
+
+    #[test]
+    fn what_folders_free_is_what_counting_the_names_below_each_gives() {
+        const FOLDERS: usize = 60;
+        const FILES: u64 = 200;
+        let mut next = numbers(0x9E37_79B9_7F4A_7C15);
+        // Each folder below an earlier one; each file with one to five
+        // names, some of them not met.
+        let parents: Vec<usize> = (1..FOLDERS).map(&mut next).collect();
+        let files: Vec<(u64, u64, Vec<usize>)> = (0..FILES)
+            .map(|number| {
+                let names: Vec<usize> = (0..=next(4)).map(|_| next(FOLDERS)).collect();
+                let unseen = u64::from(next(4) == 0);
+                let links = u64::try_from(names.len()).unwrap() + unseen;
+                (1000 + number * number, links, names)
+            })
+            .collect();
+        let mut tree = tree();
+        let mut ids = vec![None; FOLDERS];
+        ids[0] = Some(NodeId::ROOT);
+        for index in 0..FOLDERS {
+            let below: Vec<usize> = (1..FOLDERS)
+                .filter(|child| parents[child - 1] == index)
+                .collect();
+            let children = below.iter().map(|child| Child {
+                name: format!("d{child}").into(),
+                ..directory("d")
+            });
+            let mut linked = Vec::new();
+            for (number, (allocated, links, names)) in (0..).zip(&files) {
+                for (place, _) in names.iter().enumerate().filter(|(_, at)| **at == index) {
+                    linked.push(name_of(
+                        number,
+                        &format!("{number}-{place}"),
+                        *allocated,
+                        *links,
+                    ));
+                }
+            }
+            let own = size(u64::try_from(index).unwrap(), 0);
+            let read = tree.record(ids[index].unwrap(), own, linked, false, children.collect());
+            for (child, id) in below.into_iter().zip(read.children) {
+                ids[child] = Some(id);
+            }
+        }
+        tree.hold();
+        let is_below = |mut index: usize, folder: usize| {
+            while index > folder {
+                index = parents[index - 1];
+            }
+            index == folder
+        };
+        for (folder, id) in ids.into_iter().enumerate() {
+            let own: usize = (0..FOLDERS).filter(|index| is_below(*index, folder)).sum();
+            let whole: u64 = files
+                .iter()
+                .filter(|(_, links, names)| {
+                    let below = names.iter().filter(|at| is_below(**at, folder)).count();
+                    u64::try_from(below).unwrap() == *links
+                })
+                .map(|(allocated, ..)| allocated)
+                .sum();
+            assert_eq!(
+                freed(&tree, id.unwrap()),
+                u64::try_from(own).unwrap() + whole,
+                "folder {folder}"
+            );
+        }
+    }
+
+    #[test]
+    fn what_folders_free_is_told_again_once_one_is_read_again() {
+        let (mut tree, a, b) = two_names(true);
+        tree.hold();
+        assert_eq!([a, b].map(|id| freed(&tree, id)), [1, 20]);
+        // Its name in `a` went, removed or moved away: `b`, not read since,
+        // still says two.
+        let read = |name, own, linked| read_again(name, own, linked, Vec::new());
+        assert!(tree.replace(a, read("a", size(1, 0), Vec::new())));
+        assert_eq!([a, b].map(|id| freed(&tree, id)), [1, 20]);
+        assert_eq!(freed(&tree, NodeId::ROOT), 21);
+        let alone = LinkedName {
+            links: 1,
+            ..linked("shared")
+        };
+        assert!(tree.replace(b, read("b", size(20, 1), vec![alone])));
+        assert_eq!([a, b].map(|id| freed(&tree, id)), [1, 120]);
+        assert_eq!(freed(&tree, NodeId::ROOT), 121);
+    }
+
+    #[test]
+    fn a_folder_read_again_tells_what_the_new_ones_below_it_free() {
+        let name = |name, links| vec![name_of(1, name, 50_000, links)];
+        let (mut tree, [root, a, _, b]) =
+            holding([Vec::new(), Vec::new(), name("x", 2), name("x", 2)]);
+        // `a` now holds `d/e`, its name of the file in `e`, `d` naming twice
+        // another one.
+        let mut read = read_again("a", size(20, 0), Vec::new(), vec![directory("d")]);
+        let twice = vec![name_of(2, "y", 700_000, 2), name_of(2, "z", 700_000, 2)];
+        let below = read.record(NodeId(1), size(300, 0), twice, false, vec![directory("e")]);
+        read.record(
+            below.children[0],
+            size(6, 0),
+            name("x", 2),
+            false,
+            Vec::new(),
+        );
+        assert!(tree.replace(a, read));
+        let [d] = tree.children(a).collect::<Vec<_>>().try_into().unwrap();
+        let [e] = tree.children(d).collect::<Vec<_>>().try_into().unwrap();
+        assert_eq!(
+            [root, a, d, e, b].map(|id| freed(&tree, id)),
+            [754_327, 700_326, 700_306, 6, 4000]
+        );
     }
 }

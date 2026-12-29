@@ -1,4 +1,4 @@
-import { ListView } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme, Screen } from "theme.slint";
 import { Size, Words } from "cleaner-model.slint";
 import { VolumeShown } from "dashboard-model.slint";
@@ -259,76 +259,91 @@ component StartChoice inherits Rectangle {
     }
 }
 
-// Before an analysis: what to look at.
+// Before an analysis: what to look at. The page scrolls, « Analyser » stays
+// under it.
 component Start inherits VerticalLayout {
-    padding: Screen.page-margin;
-    spacing: Theme.spacing-xl;
-    VerticalLayout {
-        spacing: Theme.spacing-xs;
-        TitleLine {
-            text: @tr("Espace disque");
-            loading: DiskUsage.volumes-state == DiskVolumes.reading;
-            loading-text: @tr("Lecture des disques…");
-        }
-        Detail {
-            text: @tr("Cet écran ne supprime rien.");
-        }
-    }
-    if DiskUsage.start-refused == DiskRefusal.folder: Banner {
-        text: @tr("Ce dossier n'a pas pu être ouvert : rien n'a été analysé.");
-        warning: true;
-    }
-    if DiskUsage.start-refused == DiskRefusal.volume: Banner {
-        text: @tr("Ce disque n'est pas lu en ce moment (débranché, ou il ne répond pas) : rien n'a été analysé.");
-        warning: true;
-    }
-    Text {
-        text: @tr("Que voulez-vous analyser ?");
-        color: Theme.text;
-        font-size: Theme.font-heading;
-        font-weight: Theme.weight-semibold;
-    }
-    StartChoice {
-        selected: DiskUsage.choice == -1;
-        name: @tr("Dossier personnel");
-        badge: @tr("Conseillé");
-        icon: @image-url("../assets/icons/home.svg");
-        chosen => {
-            DiskUsage.choice = -1;
-        }
-    }
-    Text {
-        text: @tr("Ou un disque entier");
-        color: Theme.text-2;
-        font-weight: Theme.weight-semibold;
-    }
-    if DiskUsage.volumes-state == DiskVolumes.unavailable: Detail {
-        text: @tr("Les disques ne peuvent pas être lus pour l'instant.");
-    }
-    for volume[index] in DiskUsage.volumes: StartChoice {
-        selected: DiskUsage.choice == index;
-        name: DashboardWords.volume-name(volume);
-        description: @tr("{} libres sur {}", Words.size(volume.free), Words.size(volume.total));
-        icon: @image-url("../assets/icons/hard-drive.svg");
-        used: volume.percent / 100;
-        chosen => {
-            DiskUsage.choice = index;
+    view := ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            padding: Screen.page-margin;
+            padding-bottom: Theme.spacing-xs;
+            spacing: Theme.spacing-xl;
+            alignment: start;
+            VerticalLayout {
+                spacing: Theme.spacing-xs;
+                TitleLine {
+                    text: @tr("Espace disque");
+                    loading: DiskUsage.volumes-state == DiskVolumes.reading;
+                    loading-text: @tr("Lecture des disques…");
+                }
+                Detail {
+                    text: @tr("Cet écran ne supprime rien.");
+                }
+            }
+            if DiskUsage.start-refused == DiskRefusal.folder: Banner {
+                text: @tr("Ce dossier n'a pas pu être ouvert : rien n'a été analysé.");
+                warning: true;
+            }
+            if DiskUsage.start-refused == DiskRefusal.volume: Banner {
+                text: @tr("Ce disque n'est pas lu en ce moment (débranché, ou il ne répond pas) : rien n'a été analysé.");
+                warning: true;
+            }
+            Text {
+                text: @tr("Que voulez-vous analyser ?");
+                color: Theme.text;
+                font-size: Theme.font-heading;
+                font-weight: Theme.weight-semibold;
+            }
+            StartChoice {
+                selected: DiskUsage.choice == -1;
+                name: @tr("Dossier personnel");
+                badge: @tr("Conseillé");
+                icon: @image-url("../assets/icons/home.svg");
+                chosen => {
+                    DiskUsage.choice = -1;
+                }
+            }
+            Text {
+                text: @tr("Ou un disque entier");
+                color: Theme.text-2;
+                font-weight: Theme.weight-semibold;
+            }
+            if DiskUsage.volumes-state == DiskVolumes.unavailable: Detail {
+                text: @tr("Les disques ne peuvent pas être lus pour l'instant.");
+            }
+            for volume[index] in DiskUsage.volumes: StartChoice {
+                selected: DiskUsage.choice == index;
+                name: DashboardWords.volume-name(volume);
+                description: @tr("{} libres sur {}", Words.size(volume.free), Words.size(volume.total));
+                icon: @image-url("../assets/icons/hard-drive.svg");
+                used: volume.percent / 100;
+                chosen => {
+                    DiskUsage.choice = index;
+                }
+            }
         }
     }
     Rectangle {
-        vertical-stretch: 1;
-    }
-    HorizontalLayout {
-        alignment: end;
-        analyze := ActionButton {
-            text: @tr("Analyser");
-            kind: ButtonKind.primary;
-            large: true;
-            clicked => {
-                if DiskUsage.choice < 0 {
-                    DiskUsage.analyze-home();
-                } else {
-                    DiskUsage.analyze-volume(DiskUsage.choice);
+        // Drawn while the page goes on underneath.
+        Rectangle {
+            y: 0;
+            height: Theme.border-width;
+            background: view.content-y > view.visible-height - view.content-height ? Theme.border : transparent;
+        }
+        HorizontalLayout {
+            padding: Screen.page-margin;
+            padding-top: Theme.spacing-l;
+            alignment: end;
+            ActionButton {
+                text: @tr("Analyser");
+                kind: ButtonKind.primary;
+                large: true;
+                clicked => {
+                    if DiskUsage.choice < 0 {
+                        DiskUsage.analyze-home();
+                    } else {
+                        DiskUsage.analyze-volume(DiskUsage.choice);
+                    }
                 }
             }
         }

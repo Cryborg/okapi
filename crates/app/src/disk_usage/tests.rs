@@ -17,7 +17,7 @@ use slint::Model as _;
 
 use super::*;
 use crate::cleaner::Seams;
-use crate::cleaner::tests::{button, seams_never_scanning, shows};
+use crate::cleaner::tests::{SIDEBAR_STOPS, button, seams_never_scanning, shows};
 use crate::dashboard::tests::{GB, Sampler, known, noting, silent, take_in};
 
 /// How long a test waits for an analysis: a fault fails, it never hangs.
@@ -258,6 +258,46 @@ fn the_sidebar_leads_to_the_start_and_the_volumes_read() {
         ui::DiskVolumes::Unavailable
     );
     assert_eq!(disk(&window).get_volumes().row_count(), 0);
+}
+
+#[test]
+fn many_disks_scroll_and_leave_the_button_in_view() {
+    const HEIGHT: u16 = 800;
+    let home = home();
+    let manager = Rc::default();
+    let (window, sampler) = on_disk(seams(&home, &manager));
+    window
+        .window()
+        .set_size(slint::PhysicalSize::new(1280, u32::from(HEIGHT)));
+    send_volumes(
+        &sampler,
+        Ok((0..12)
+            .map(|index| volume(&format!("disk{index}"), VolumeKind::Local, SPACE))
+            .collect()),
+    );
+    read_until(&window, |window| {
+        disk(window).get_volumes().row_count() == 12
+    });
+    // Top and bottom.
+    let edges = |name: &str| {
+        let element = ElementHandle::find_by_accessible_label(&window, name)
+            .next()
+            .unwrap();
+        let top = element.absolute_position().y;
+        (top, top + element.size().height)
+    };
+    assert!(edges("Analyser").1 <= f32::from(HEIGHT));
+    assert!(
+        !shows(&window, "disk11"),
+        "more disks than the window holds"
+    );
+    // Past the sidebar, the home folder then each disk.
+    for _ in 0..SIDEBAR_STOPS + 1 + 12 {
+        press(&window, slint::platform::Key::Tab);
+    }
+    let (top, bottom) = edges("disk11");
+    assert!(top >= 0.0 && bottom <= edges("Analyser").0, "scrolled to");
+    assert!(edges("Analyser").1 <= f32::from(HEIGHT));
 }
 
 #[test]

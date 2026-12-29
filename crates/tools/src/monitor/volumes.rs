@@ -82,17 +82,19 @@ pub(crate) struct Selection {
     pub set_aside: BTreeMap<&'static str, usize>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-enum Key {
-    Device(Device),
-    Pool(String),
+/// Whether both mounts are of one volume: datasets of a ZFS pool, or one disk.
+fn are_of_one_volume(first: &Mount, second: &Mount) -> bool {
+    match (&first.class, &second.class) {
+        (MountClass::Pool { pool: first }, MountClass::Pool { pool: second }) => first == second,
+        _ => first.shares_disk_with(second),
+    }
 }
 
 /// The volumes among `mounts`: each filesystem on a block device, each
-/// network share, each ZFS pool, once (a filesystem mounted several times,
-/// btrfs subvolumes included, shares its device), shown at its shortest mount
-/// point. Virtual, loop, memory and boot mounts are set aside. `label_of`
-/// gives a mount's filesystem label, `kind_of` whether it is removable.
+/// network share, each ZFS pool, once (however many times it is mounted, its
+/// btrfs subvolumes included), shown at its shortest mount point. Virtual,
+/// loop, memory and boot mounts are set aside. `label_of` gives a mount's
+/// filesystem label, `kind_of` whether it is removable.
 pub(crate) fn candidates(
     mounts: &[Mount],
     label_of: impl Fn(&Mount) -> Option<String>,
@@ -104,25 +106,27 @@ pub(crate) fn candidates(
     for (index, mount) in mounts.iter().enumerate() {
         last_at.insert(&mount.mount_point, index);
     }
-    let mut groups: Vec<(Key, Vec<&Mount>)> = Vec::new();
+    let mut groups: Vec<Vec<&Mount>> = Vec::new();
     for (index, mount) in mounts.iter().enumerate() {
         if last_at.get(mount.mount_point.as_path()) != Some(&index) {
             continue;
         }
-        let key = match &mount.class {
-            MountClass::Block | MountClass::Network => Key::Device(mount.device),
-            MountClass::Pool { pool } => Key::Pool(pool.clone()),
+        match &mount.class {
+            MountClass::Block | MountClass::Network | MountClass::Pool { .. } => {}
             other => {
                 *selection.set_aside.entry(class_name(other)).or_default() += 1;
                 continue;
             }
-        };
-        match groups.iter_mut().find(|(known, _)| *known == key) {
-            Some((_, members)) => members.push(mount),
-            None => groups.push((key, vec![mount])),
+        }
+        let known = groups
+            .iter_mut()
+            .find(|group| group.iter().any(|member| are_of_one_volume(member, mount)));
+        match known {
+            Some(group) => group.push(mount),
+            None => groups.push(vec![mount]),
         }
     }
-    for (key, group) in groups {
+    for group in groups {
         let Some(shown) = group
             .iter()
             .copied()
@@ -130,9 +134,9 @@ pub(crate) fn candidates(
         else {
             continue;
         };
-        let members = match key {
+        let members = match shown.class {
             // A dataset mounted twice (a bind mount) counts once.
-            Key::Pool(_) => {
+            MountClass::Pool { .. } => {
                 let mut members: Vec<Member> = Vec::new();
                 for mount in &group {
                     if !members.iter().any(|member| member.device == mount.device) {
@@ -144,8 +148,9 @@ pub(crate) fn candidates(
                 }
                 members
             }
-            Key::Device(device) => vec![Member {
-                device,
+            // Each subvolume tells the space of the whole disk: read once.
+            _ => vec![Member {
+                device: shown.device,
                 mount_point: shown.mount_point.clone(),
             }],
         };
@@ -354,7 +359,7 @@ mod tests {
                 MountClass::Block,
             ),
             mount(2, (0, 40), "/data", "btrfs", "/dev/sda2", MountClass::Block),
-            mount(3, (0, 41), "/srv", "btrfs", "/dev/sda2", MountClass::Block),
+            mount(3, (0, 41), "/srv", "btrfs", "/dev/sda3", MountClass::Block),
             mount(4, (8, 1), "/mnt/a", "ext4", "/dev/sdb1", MountClass::Block),
             mount(5, (8, 1), "/mnt/b", "ext4", "/dev/sdc1", MountClass::Block),
         ];
@@ -367,7 +372,154 @@ mod tests {
         assert_eq!(
             points,
             [Path::new("/data"), Path::new("/srv"), Path::new("/mnt/a")],
-            "same device: one volume, whatever the source; other device: another"
+            "same device: one volume, whatever the source; other device and source: another"
+        );
+    }
+
+    /// openSUSE as it installs itself: a device number for each subvolume.
+    fn opensuse_mounts() -> Vec<Mount> {
+        let subvolumes = [
+            (32, "/"),
+            (43, "/.snapshots"),
+            (44, "/home"),
+            (45, "/opt"),
+            (46, "/root"),
+            (47, "/srv"),
+            (48, "/usr/local"),
+            (49, "/var"),
+        ];
+        let mut mounts: Vec<Mount> = subvolumes
+            .into_iter()
+            .map(|(minor, point)| {
+                mount(
+                    minor,
+                    (0, minor),
+                    point,
+                    "btrfs",
+                    "/dev/vda2",
+                    MountClass::Block,
+                )
+            })
+            .collect();
+        mounts.push(mount(
+            50,
+            (0, 50),
+            "/boot/grub2/x86_64-efi",
+            "btrfs",
+            "/dev/vda2",
+            MountClass::Boot,
+        ));
+        mounts.push(mount(
+            51,
+            (253, 1),
+            "/boot/efi",
+            "vfat",
+            "/dev/vda1",
+            MountClass::Boot,
+        ));
+        mounts
+    }
+
+    #[test]
+    fn the_subvolumes_of_opensuse_are_one_disk_read_once() {
+        let mut mounts = opensuse_mounts();
+        for _ in 0..mounts.len() {
+            mounts.rotate_left(1);
+            let selection = select(&mounts);
+            assert_eq!(selection.candidates.len(), 1, "whatever their order");
+            let disk = &selection.candidates[0];
+            assert_eq!(disk.name, VolumeName::System);
+            assert_eq!(
+                disk.members,
+                [Member {
+                    device: Device {
+                        major: 0,
+                        minor: 32
+                    },
+                    mount_point: PathBuf::from("/"),
+                }]
+            );
+        }
+    }
+
+    #[test]
+    fn the_other_disks_of_opensuse_stay_apart() {
+        let mut mounts = opensuse_mounts();
+        mounts.extend([
+            mount(
+                60,
+                (0, 44),
+                "/mnt/bound-home",
+                "btrfs",
+                "/dev/vda2",
+                MountClass::Block,
+            ),
+            mount(
+                61,
+                (0, 61),
+                "/data",
+                "btrfs",
+                "/dev/vda3",
+                MountClass::Block,
+            ),
+            mount(
+                62,
+                (0, 62),
+                "/data/photos",
+                "btrfs",
+                "/dev/vda3",
+                MountClass::Block,
+            ),
+            mount(
+                63,
+                (253, 4),
+                "/work",
+                "ext4",
+                "/dev/vda4",
+                MountClass::Block,
+            ),
+            mount(
+                64,
+                (0, 64),
+                "/run/media/ana/KINGSTON",
+                "btrfs",
+                "/dev/sdb1",
+                MountClass::Block,
+            ),
+            mount(
+                65,
+                (0, 65),
+                "/mnt/photos",
+                "nfs4",
+                "nas:/photos",
+                MountClass::Network,
+            ),
+            mount(
+                66,
+                (0, 66),
+                "/mnt/more-photos",
+                "nfs4",
+                "nas:/photos",
+                MountClass::Network,
+            ),
+        ]);
+        let selection = select(&mounts);
+        let points: Vec<&Path> = selection
+            .candidates
+            .iter()
+            .map(|candidate| candidate.mount_point.as_path())
+            .collect();
+        assert_eq!(
+            points,
+            [
+                "/",
+                "/data",
+                "/work",
+                "/run/media/ana/KINGSTON",
+                "/mnt/photos",
+                "/mnt/more-photos",
+            ]
+            .map(Path::new)
         );
     }
 
@@ -413,29 +565,30 @@ mod tests {
                 pool(),
             ),
             mount(4, (0, 62), "/srv/ana", "zfs", "rpool/USERDATA/ana", pool()),
+            mount(
+                5,
+                (0, 64),
+                "/tank",
+                "zfs",
+                "tank/data",
+                MountClass::Pool {
+                    pool: "tank".to_owned(),
+                },
+            ),
         ];
         let selection = select(&mounts);
-        assert_eq!(selection.candidates.len(), 1);
-        let volume = &selection.candidates[0];
-        assert_eq!(volume.name, VolumeName::System);
+        let volumes: Vec<(&VolumeName, usize)> = selection
+            .candidates
+            .iter()
+            .map(|candidate| (&candidate.name, candidate.members.len()))
+            .collect();
         assert_eq!(
-            volume.members.len(),
-            3,
-            "a dataset mounted twice counts once"
-        );
-        let elsewhere = [mount(
-            1,
-            (0, 61),
-            "/tank",
-            "zfs",
-            "tank/data",
-            MountClass::Pool {
-                pool: "tank".to_owned(),
-            },
-        )];
-        assert_eq!(
-            select(&elsewhere).candidates[0].name,
-            VolumeName::Pool("tank".to_owned())
+            volumes,
+            [
+                (&VolumeName::System, 3),
+                (&VolumeName::Pool("tank".to_owned()), 1)
+            ],
+            "a dataset mounted twice counts once, another pool stays apart"
         );
     }
 

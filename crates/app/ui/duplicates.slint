@@ -830,13 +830,9 @@ component DuplicateConfirmation inherits ModalFrame {
 
 // What the search found, and which copies go to the trash.
 component DuplicateResult inherits VerticalLayout {
-    // Opened and closed by Rust; a page built again shows it still open.
+    // Opened and closed by Rust; a page built again shows it still open, once
+    // the tree has the focus (nothing to confirm without a tree).
     property <bool> confirming: Duplicates.confirming;
-    init => {
-        if self.confirming {
-            confirmation.show();
-        }
-    }
     changed confirming => {
         if self.confirming {
             confirmation.show();
@@ -935,6 +931,11 @@ component DuplicateResult inherits VerticalLayout {
                 Tree {
                     init => {
                         self.focus();
+                        // After the focus, for it to be taken from the tree,
+                        // and given back once closed.
+                        if root.confirming {
+                            confirmation.show();
+                        }
                     }
                 }
             }

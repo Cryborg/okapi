@@ -1146,10 +1146,11 @@ component BigConfirmation inherits ModalFrame {
 
 // What the search found, and which files go to the trash.
 component BigResult inherits VerticalLayout {
-    // Opened and closed by Rust; a page built again shows it still open.
+    // Opened and closed by Rust; a page built again shows it still open: here
+    // without a list, else by the list once it has the focus.
     property <bool> confirming: LargeFiles.confirming;
     init => {
-        if self.confirming {
+        if self.confirming && LargeFiles.rows.length == 0 {
             confirmation.show();
         }
     }
@@ -1302,6 +1303,11 @@ component BigResult inherits VerticalLayout {
                 BigList {
                     init => {
                         self.focus();
+                        // After the focus, for it to be taken from the list,
+                        // and given back once closed.
+                        if root.confirming {
+                            confirmation.show();
+                        }
                     }
                 }
             }

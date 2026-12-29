@@ -678,6 +678,53 @@ fn the_confirmation_waits_on_cancel_and_escape_closes_it() {
 }
 
 #[test]
+fn a_page_built_again_under_the_confirmation_leaves_it_the_focus() {
+    let sandbox = Sandbox::new();
+    sandbox.write("Téléchargements/c.iso", 2, 1, 10);
+    sandbox.write("Vidéos/v.mkv", 3, 2, 10);
+    let (window, _screen) = on_large_files(seams(&sandbox, &Rc::default(), &no_exclusion(), None));
+    searched(&window);
+    large(&window).invoke_toggle(0);
+    large(&window).invoke_trash();
+    slint::platform::update_timers_and_animations();
+    // A screen reader's actions on the sidebar, behind the confirmation.
+    button(&window, "Accueil").invoke_accessible_default_action();
+    assert!(!shows(&window, "Mettre à la corbeille"), "the page is gone");
+    button(&window, "Gros fichiers").invoke_accessible_default_action();
+    assert!(shows(&window, "Mettre à la corbeille"), "built again");
+    assert!(large(&window).get_confirming());
+    press(&window, Key::DownArrow);
+    assert_eq!(large(&window).get_current(), 0, "the list has no focus");
+    press(&window, Key::Return);
+    slint::platform::update_timers_and_animations();
+    assert!(!large(&window).get_confirming(), "« Annuler » has it");
+    press(&window, Key::DownArrow);
+    assert_eq!(large(&window).get_current(), 1, "given back to the list");
+}
+
+#[test]
+fn a_page_built_again_without_its_list_still_shows_the_confirmation() {
+    let sandbox = Sandbox::new();
+    sandbox.write("Vidéos/v.mkv", 3, 2, 10);
+    let (window, _screen) = on_large_files(seams(&sandbox, &Rc::default(), &no_exclusion(), None));
+    searched(&window);
+    large(&window).invoke_toggle(0);
+    large(&window).invoke_filter_kind(kind_rank(FileKind::Archive));
+    assert!(rows(&window).is_empty(), "checked, but filtered out");
+    large(&window).invoke_trash();
+    slint::platform::update_timers_and_animations();
+    button(&window, "Accueil").invoke_accessible_default_action();
+    button(&window, "Gros fichiers").invoke_accessible_default_action();
+    assert!(shows(&window, "Mettre 1 fichier à la corbeille ?"));
+    press(&window, Key::Return);
+    slint::platform::update_timers_and_animations();
+    assert!(
+        !large(&window).get_confirming(),
+        "« Annuler » has the focus"
+    );
+}
+
+#[test]
 fn what_the_confirmation_names_is_what_goes_in_the_report_s_order() {
     let sandbox = Sandbox::new();
     // By size: a, b, c. By date: c, a, b.

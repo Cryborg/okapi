@@ -814,7 +814,7 @@ export component CommandToCopy inherits HorizontalLayout {
     // What it is for: it tells two of them apart for a screen reader.
     in property <string> subject;
     // Beyond it, the end of the command is cut; it is copied whole.
-    in property <length> widest: 100000px;
+    in property <length> widest: Theme.unbounded;
     callback copied;
     // The keyboard came to it.
     callback reached;
@@ -822,7 +822,7 @@ export component CommandToCopy inherits HorizontalLayout {
     Rectangle {
         min-width: min(field.preferred-width, root.widest);
         max-width: self.min-width;
-        height: field.preferred-height;
+        height: max(field.preferred-height, Theme.control-height-compact);
         clip: true;
         background: Theme.surface-2;
         border-width: Theme.border-width;

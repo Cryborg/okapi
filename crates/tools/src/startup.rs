@@ -244,18 +244,20 @@ pub fn set(places: &Places, name: &EntryName, enabled: bool) -> Result<(), SetEr
     done.map(|_| ())
 }
 
-/// The names of `autostart` files among `names`, in order; one that is not
-/// UTF-8 is left out and traced.
+/// The names of `autostart` files among `names`, in order.
 fn desktop_files(names: Vec<std::ffi::OsString>) -> std::collections::BTreeSet<String> {
-    names
-        .into_iter()
-        .filter_map(|name| {
-            name.into_string()
-                .inspect_err(|name| tracing::debug!(?name, "a name not in UTF-8 left out"))
-                .ok()
-        })
+    text_names(names)
         .filter(|name| name.ends_with(DESKTOP_SUFFIX))
         .collect()
+}
+
+/// `names` as text; one that is not UTF-8 is left out and traced.
+fn text_names(names: Vec<std::ffi::OsString>) -> impl Iterator<Item = String> {
+    names.into_iter().filter_map(|name| {
+        name.into_string()
+            .inspect_err(|name| tracing::debug!(?name, "a name not in UTF-8 left out"))
+            .ok()
+    })
 }
 
 /// The names in the folder at `path`, none when there is no such folder.

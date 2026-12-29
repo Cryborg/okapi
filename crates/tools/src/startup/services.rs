@@ -12,7 +12,7 @@ use std::time::Instant;
 use okapi_platform::read_regular_capped;
 use thiserror::Error;
 
-use super::{StartupError, names_in, unit};
+use super::{StartupError, names_in, text_names, unit};
 use crate::dpkg::{self, base, database};
 
 const SERVICE_SUFFIX: &str = ".service";
@@ -21,13 +21,11 @@ const SOCKET_SUFFIX: &str = ".socket";
 const LINK_FOLDERS: [&str; 2] = [".wants", ".requires"];
 /// snapd starts and stops its own.
 const SNAP_PREFIX: &str = "snap.";
+const CONFIGURED: &str = "/etc/systemd/system";
+const GIVEN: &str = "/usr/lib/systemd/system";
 /// The folders of the services as packages name them, the last one from
 /// before `/lib` led to `/usr/lib`.
-const PACKAGED: [&str; 3] = [
-    "/etc/systemd/system/",
-    "/usr/lib/systemd/system/",
-    "/lib/systemd/system/",
-];
+const PACKAGED: [&str; 3] = [CONFIGURED, GIVEN, "/lib/systemd/system"];
 /// The only distribution whose base was tried.
 const UBUNTU: &str = "ubuntu";
 /// The most read of a service's file, or of one of its memory's.
@@ -52,8 +50,8 @@ impl ServicePlaces {
     #[must_use]
     pub fn system() -> Self {
         Self {
-            configured: PathBuf::from("/etc/systemd/system"),
-            given: PathBuf::from("/usr/lib/systemd/system"),
+            configured: PathBuf::from(CONFIGURED),
+            given: PathBuf::from(GIVEN),
             dpkg: PathBuf::from(dpkg::DPKG_DIRECTORY),
             running: PathBuf::from("/sys/fs/cgroup/system.slice"),
             distribution: okapi_platform::distribution_id()
@@ -246,10 +244,8 @@ impl Providers {
 
 /// The service a package's `file` is, if it is one.
 fn packaged_service(file: &str) -> Option<&str> {
-    PACKAGED
-        .iter()
-        .find_map(|folder| file.strip_prefix(folder))
-        .filter(|name| name.ends_with(SERVICE_SUFFIX) && !name.contains('/'))
+    let (folder, name) = file.rsplit_once('/')?;
+    (PACKAGED.contains(&folder) && name.ends_with(SERVICE_SUFFIX)).then_some(name)
 }
 
 fn added(
@@ -257,12 +253,15 @@ fn added(
     providers: &Providers,
     left_out: &mut BTreeMap<Left, usize>,
 ) -> Result<Vec<Service>, Untold> {
-    let configured = text_names(&places.configured)?;
+    let configured = text_names(names_in(&places.configured)?).collect::<Vec<_>>();
     let links = links(&places.configured, &configured)?;
     // The administrator's file decides of a name both have.
     let mut folders: BTreeMap<String, &Path> = BTreeMap::new();
     for (folder, names) in [
-        (&places.given, text_names(&places.given)?),
+        (
+            &places.given,
+            text_names(names_in(&places.given)?).collect(),
+        ),
         (&places.configured, configured),
     ] {
         folders.extend(
@@ -323,26 +322,13 @@ fn judge(
     Ok((safe, unit))
 }
 
-/// The names in `folder`; one that is not UTF-8 names no service listed.
-fn text_names(folder: &Path) -> Result<Vec<String>, Untold> {
-    let names = names_in(folder)?;
-    Ok(names
-        .into_iter()
-        .filter_map(|name| {
-            name.into_string()
-                .inspect_err(|name| tracing::debug!(?name, "a name not in UTF-8 left out"))
-                .ok()
-        })
-        .collect())
-}
-
 /// The units enabled: those linked in a folder of links of `configured`,
 /// which holds `names`.
 fn links(configured: &Path, names: &[String]) -> Result<BTreeSet<String>, Untold> {
     let mut links = BTreeSet::new();
     for name in names {
         if LINK_FOLDERS.iter().any(|suffix| name.ends_with(suffix)) {
-            links.extend(text_names(&configured.join(name))?);
+            links.extend(text_names(names_in(&configured.join(name))?));
         }
     }
     Ok(links)

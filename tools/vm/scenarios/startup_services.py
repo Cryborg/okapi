@@ -21,7 +21,7 @@ PACKAGE = "mysql-server"
 UNIT = "mysql.service"
 TITLE = "MySQL Community Server"
 # What the bench's image adds to Ubuntu (`guest/provision.sh`), with what it brings.
-BENCH_PACKAGES = {"auditd", "containerd", "docker.io", "nfs-kernel-server"}
+BENCH_PACKAGES = {"auditd", "containerd", "docker.io", "nfs-common", "nfs-kernel-server"}
 APT = "DEBIAN_FRONTEND=noninteractive apt-get install --yes"
 TERMINAL = "okapi-vm-terminal"
 STATE_SECONDS = 60
@@ -33,6 +33,14 @@ def package_of(line: str) -> str:
 
 def state(bench: Bench, question: str) -> str:
     return bench.root(shlex.join(["systemctl", question, UNIT]), check=False).strip()
+
+
+def wait_state(bench: Bench, question: str, expected: str, what: str) -> None:
+    deadline = time.monotonic() + STATE_SECONDS
+    while (found := state(bench, question)) != expected:
+        if time.monotonic() > deadline:
+            raise ScenarioFailure(f"{what} ({question}: {found})")
+        time.sleep(startup.POLL_SECONDS)
 
 
 def open_page(bench: Bench) -> None:
@@ -89,4 +97,4 @@ def run(bench: Bench) -> None:
     open_page(bench)
     turn(bench, "enable", "activé")
     startup.reboot(bench)
-    bench.check(state(bench, "is-active") == "active", "DEM-012: turned back on, it runs after a restart")
+    wait_state(bench, "is-active", "active", "DEM-012: turned back on, it does not run after a restart")

@@ -1789,10 +1789,6 @@ msgid "{} au total"
 msgstr "{} in all"
 
 msgctxt "Browse"
-msgid "L'espace que l'analyse n'a pas pu voir ne peut pas être calculé pour ce disque."
-msgstr "The space the analysis could not see cannot be worked out for this disk."
-
-msgctxt "Browse"
 msgid "au moins {} dans ce dossier"
 msgstr "at least {} in this folder"
 

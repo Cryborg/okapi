@@ -12,6 +12,7 @@ mod tree;
 pub use files::{FileEntry, FileKind};
 pub use scan::{
     AgainError, FilesError, Outcome, Progress, ReadAgain, ScanError, UsageScan, default_threads,
+    shares_data,
 };
 pub use tree::{Entry, NodeId, NodeState, Size, View};
 

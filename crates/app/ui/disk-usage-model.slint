@@ -133,9 +133,6 @@ export global DiskUsage {
     in property <Size> unexplained;
     in property <Size> free;
     in property <Size> total;
-    // Why the unexplained space is not told at this root: another mount of
-    // this disk, or a pool.
-    in property <bool> unexplained-untold;
     in property <int> unreadable;
     // Minutes since the analysis ended.
     in property <int> minutes;

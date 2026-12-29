@@ -22,7 +22,7 @@ use okapi_platform::{MountList, Space};
 use okapi_rules::Language;
 use okapi_tools::disk_usage::{
     AgainError, FileEntry, FilesError, NodeId, NodeState, Outcome, ReadAgain, ScanError, UsageScan,
-    View, default_threads,
+    View, default_threads, shares_data,
 };
 use okapi_tools::monitor::{Unavailable, Volume, VolumeKind, VolumeSpace};
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
@@ -118,13 +118,15 @@ struct Target {
     volume: Option<VolumeTarget>,
 }
 
-/// A volume analyzed whole: its space when the analysis started, and
-/// whether what it could not see can be told.
+/// A volume analyzed whole: its space when the analysis started, whether
+/// its files add up to what it holds (not where they may share their data),
+/// and whether what the analysis could not see can be told.
 #[derive(Debug, Clone)]
 struct VolumeTarget {
     shown: ui::VolumeShown,
     total: u64,
     available: u64,
+    adds_up: bool,
     told: bool,
 }
 
@@ -612,9 +614,11 @@ impl DiskUsageScreen {
             return;
         };
         let mounts = (self.0.borrow().seams.mounts)();
-        let told = mounts
-            .as_ref()
-            .is_some_and(|mounts| rows::unexplained_told(&volume.mount_point, mounts));
+        let adds_up = !shares_data(&volume.filesystem);
+        let told = adds_up
+            && mounts
+                .as_ref()
+                .is_some_and(|mounts| rows::unexplained_told(&volume.mount_point, mounts));
         let shown = crate::dashboard::volume(volume);
         self.0.borrow_mut().mounts = mounts;
         self.start(&Target {
@@ -623,6 +627,7 @@ impl DiskUsageScreen {
                 shown,
                 total: space.total,
                 available: space.available,
+                adds_up,
                 told,
             }),
         });
@@ -1458,12 +1463,9 @@ impl DiskUsageScreen {
             disk.set_unreadable(shown(progress.unreadable));
             if let Some(volume) = &volume {
                 let taken = volume.total.saturating_sub(volume.available);
-                disk.set_determinate(true);
+                disk.set_determinate(volume.adds_up);
                 disk.set_done(rows::bar(seen, taken));
                 disk.set_volume_bar(tells_unexplained(volume.told, phase));
-                disk.set_unexplained_untold(
-                    !volume.told && phase == Phase::Ended(Outcome::Complete),
-                );
                 let unexplained = rows::unexplained(taken, seen);
                 disk.set_seen_part(rows::bar(seen, volume.total));
                 disk.set_unexplained_part(rows::bar(unexplained, volume.total));
@@ -1474,7 +1476,6 @@ impl DiskUsageScreen {
             } else {
                 disk.set_determinate(false);
                 disk.set_volume_bar(false);
-                disk.set_unexplained_untold(false);
             }
         });
     }

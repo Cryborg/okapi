@@ -637,28 +637,30 @@ fn mount(minor: u32, point: PathBuf) -> Mount {
     }
 }
 
-#[test]
-fn a_volume_mounted_once_tells_the_space_unexplained_at_its_root() {
-    let home = home();
-    let manager = Rc::default();
+/// The analysis of `home` as a volume of `filesystem`, whose disk is
+/// mounted there and at `elsewhere`, shown to its end.
+fn analyzed_volume(
+    home: &tempfile::TempDir,
+    filesystem: &str,
+    elsewhere: &[&str],
+) -> ui::AppWindow {
+    let table = std::iter::once(root(home)).chain(elsewhere.iter().map(PathBuf::from));
     let mounts = Rc::new(RefCell::new(Some(MountList {
-        mounts: vec![mount(1, root(&home))],
+        mounts: table
+            .map(|point| Mount {
+                filesystem: filesystem.to_owned(),
+                ..mount(1, point)
+            })
+            .collect(),
         malformed: 0,
     })));
-    let (window, sampler) = on_disk(seams_with(&home, &manager, true, &mounts));
-    // The filesystem's reserve is taken, never used nor available.
-    let (taken, used) = (700 * GB, 600 * GB);
+    let (window, sampler) = on_disk(seams_with(home, &Rc::default(), true, &mounts));
     send_volumes(
         &sampler,
         Ok(vec![Volume {
-            mount_point: root(&home),
-            kind: VolumeKind::Local,
-            space: VolumeSpace::Known(Space {
-                total: 1000 * GB,
-                available: 300 * GB,
-                used,
-            }),
-            ..volume("home", VolumeKind::Local, SPACE)
+            mount_point: root(home),
+            filesystem: filesystem.to_owned(),
+            ..volume("home", VolumeKind::Local, RESERVING)
         }]),
     );
     read_until(&window, |window| {
@@ -668,36 +670,61 @@ fn a_volume_mounted_once_tells_the_space_unexplained_at_its_root() {
     read_until(&window, |window| {
         step(window) == ui::DiskStep::Result && names(window).contains(&"note".to_owned())
     });
-    let last = lines(&window).pop().unwrap();
-    assert_eq!(last.kind, ui::DiskLineKind::Unexplained);
+    window
+}
+
+/// A volume whose filesystem keeps a reserve: taken, never used nor
+/// available.
+const RESERVING: VolumeSpace = VolumeSpace::Known(Space {
+    total: 1000 * GB,
+    available: 300 * GB,
+    used: 600 * GB,
+});
+
+fn unexplained(window: &ui::AppWindow) -> Option<ui::DiskLine> {
+    lines(window)
+        .into_iter()
+        .find(|line| line.kind == ui::DiskLineKind::Unexplained)
+}
+
+#[test]
+fn a_volume_mounted_once_tells_the_space_unexplained_at_its_root() {
+    let home = home();
+    let window = analyzed_volume(&home, "ext4", &[]);
     // What the analysis saw is a few megabytes: under a tenth of a gigabyte.
-    assert_eq!(last.size, size(taken - 1));
-    assert_ne!(last.size, size(used));
-    assert!(!disk(&window).get_unexplained_untold());
+    let line = unexplained(&window).unwrap();
+    assert_eq!(line.size, size(700 * GB - 1));
+    assert_eq!(lines(&window).last(), Some(&line));
+    assert!(disk(&window).get_volume_bar());
+    assert!(disk(&window).get_determinate());
     disk(&window).invoke_enter(index_of(&window, "large"));
     read_until(&window, |window| names(window) == ["inner"]);
-    assert!(
-        lines(&window)
-            .iter()
-            .all(|line| line.kind != ui::DiskLineKind::Unexplained),
-        "said at the root only"
-    );
-    // The same disk mounted twice: what it holds elsewhere is not seen.
-    *mounts.borrow_mut() = Some(MountList {
-        mounts: vec![mount(1, root(&home)), mount(1, PathBuf::from("/elsewhere"))],
-        malformed: 0,
-    });
-    disk(&window).invoke_change();
+    assert_eq!(unexplained(&window), None, "said at the root only");
+}
+
+#[test]
+fn a_volume_mounted_twice_holds_elsewhere_what_is_not_seen() {
+    let window = analyzed_volume(&home(), "ext4", &["/elsewhere"]);
+    assert_eq!(unexplained(&window), None);
+    assert!(!disk(&window).get_volume_bar());
+    assert!(disk(&window).get_determinate());
+}
+
+#[test]
+fn where_files_share_their_data_no_space_is_unexplained_and_the_progress_is_unknown() {
+    let window = analyzed_volume(&home(), "btrfs", &[]);
+    assert_eq!(unexplained(&window), None);
+    assert!(!disk(&window).get_volume_bar());
+    assert!(!disk(&window).get_determinate());
+}
+
+#[test]
+fn an_analysis_that_opens_shows_no_progress_of_the_one_before() {
+    let window = analyzed_volume(&home(), "ext4", &[]);
     disk(&window).invoke_analyze_volume(0);
-    read_until(&window, |window| {
-        step(window) == ui::DiskStep::Result && names(window).contains(&"note".to_owned())
-    });
-    assert!(
-        lines(&window)
-            .iter()
-            .all(|line| line.kind != ui::DiskLineKind::Unexplained)
-    );
-    assert!(disk(&window).get_unexplained_untold());
+    assert_eq!(step(&window), ui::DiskStep::Opening);
+    assert!(!disk(&window).get_determinate());
+    assert!(!disk(&window).get_volume_bar());
 }
 
 #[test]

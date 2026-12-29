@@ -22,7 +22,7 @@ use okapi_platform::{MountList, Space};
 use okapi_rules::Language;
 use okapi_tools::disk_usage::{
     AgainError, FileEntry, FilesError, NodeId, NodeState, Outcome, ReadAgain, ScanError, UsageScan,
-    View, default_threads,
+    View, default_threads, shares_data,
 };
 use okapi_tools::monitor::{Unavailable, Volume, VolumeKind, VolumeSpace};
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
@@ -118,13 +118,15 @@ struct Target {
     volume: Option<VolumeTarget>,
 }
 
-/// A volume analyzed whole: its space when the analysis started, and
-/// whether what it could not see can be told.
+/// A volume analyzed whole: its space when the analysis started, whether
+/// its files add up to what it holds (not where they may share their data),
+/// and whether what the analysis could not see can be told.
 #[derive(Debug, Clone)]
 struct VolumeTarget {
     shown: ui::VolumeShown,
     total: u64,
     available: u64,
+    adds_up: bool,
     told: bool,
 }
 
@@ -612,6 +614,7 @@ impl DiskUsageScreen {
             return;
         };
         let mounts = (self.0.borrow().seams.mounts)();
+        let adds_up = !shares_data(&volume.filesystem);
         let told = mounts
             .as_ref()
             .is_some_and(|mounts| rows::unexplained_told(&volume.mount_point, mounts));
@@ -623,6 +626,7 @@ impl DiskUsageScreen {
                 shown,
                 total: space.total,
                 available: space.available,
+                adds_up,
                 told,
             }),
         });
@@ -682,6 +686,8 @@ impl DiskUsageScreen {
             disk.set_refresh_refused(ui::DiskRefreshRefusal::None);
             disk.set_chosen(-1);
             disk.set_current(0);
+            disk.set_determinate(false);
+            disk.set_volume_bar(false);
             disk.set_phase(ui::DiskPhase::Running);
             disk.set_step(ui::DiskStep::Opening);
         });
@@ -1458,12 +1464,9 @@ impl DiskUsageScreen {
             disk.set_unreadable(shown(progress.unreadable));
             if let Some(volume) = &volume {
                 let taken = volume.total.saturating_sub(volume.available);
-                disk.set_determinate(true);
+                disk.set_determinate(volume.adds_up);
                 disk.set_done(rows::bar(seen, taken));
                 disk.set_volume_bar(tells_unexplained(volume.told, phase));
-                disk.set_unexplained_untold(
-                    !volume.told && phase == Phase::Ended(Outcome::Complete),
-                );
                 let unexplained = rows::unexplained(taken, seen);
                 disk.set_seen_part(rows::bar(seen, volume.total));
                 disk.set_unexplained_part(rows::bar(unexplained, volume.total));
@@ -1471,10 +1474,6 @@ impl DiskUsageScreen {
                 disk.set_unexplained(size(unexplained));
                 disk.set_free(size(volume.available));
                 disk.set_total(size(volume.total));
-            } else {
-                disk.set_determinate(false);
-                disk.set_volume_bar(false);
-                disk.set_unexplained_untold(false);
             }
         });
     }
@@ -1782,8 +1781,6 @@ impl DiskUsageScreen {
             name: line.name.to_string_lossy().as_ref().into(),
             path: path.display().to_string().into(),
             allocated: size(line.allocated),
-            apparent: size(line.apparent),
-            sparse: line.is_sparse(),
             freed_told: freed.is_some(),
             freed: freed.unwrap_or_default(),
             files: grouped(line.files, language).into(),
@@ -2014,8 +2011,6 @@ fn unexplained_detail() -> ui::DiskDetail {
         name: SharedString::new(),
         path: SharedString::new(),
         allocated: size(0),
-        apparent: size(0),
-        sparse: false,
         freed_told: false,
         freed: size(0),
         files: SharedString::new(),
@@ -2082,7 +2077,6 @@ mod unit {
             kind: LineKind::Folder(NodeId::ROOT),
             state: LineState::Read,
             allocated,
-            apparent: allocated,
             files: 1,
             freed,
         };

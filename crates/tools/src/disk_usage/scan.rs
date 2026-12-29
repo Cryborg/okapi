@@ -29,6 +29,13 @@ const STOP_LOOK_EVERY: Duration = Duration::from_millis(50);
 /// common (reflinks, snapshots): what removing one frees cannot be told.
 const SHARING_FILESYSTEMS: &[&str] = &["btrfs", "xfs", "zfs", "bcachefs"];
 
+/// Whether files of `filesystem` may share their data without a name in
+/// common: what they take does not add up to what the filesystem holds.
+#[must_use]
+pub fn shares_data(filesystem: &str) -> bool {
+    SHARING_FILESYSTEMS.contains(&filesystem)
+}
+
 /// The threads an analysis uses by default: one per processor, at most
 /// [`MOST_THREADS`].
 #[must_use]
@@ -300,7 +307,7 @@ impl UsageScan {
             known,
             freed_told: filesystem
                 .as_deref()
-                .is_some_and(|filesystem| !SHARING_FILESYSTEMS.contains(&filesystem)),
+                .is_some_and(|filesystem| !shares_data(filesystem)),
             root_device: status.identity.device(),
             counts: Counts::default(),
             started: Instant::now(),

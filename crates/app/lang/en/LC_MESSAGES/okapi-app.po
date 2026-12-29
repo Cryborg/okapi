@@ -1673,10 +1673,6 @@ msgid "Place libérée si vous le supprimez : {}"
 msgstr "Space freed if you delete it: {}"
 
 msgctxt "Panel"
-msgid "Fichier creux : il annonce {} mais n'occupe que {}. Les parties vides ne sont pas écrites sur le disque."
-msgstr "Sparse file: it announces {} but takes only {}. Its empty parts are not written to the disk."
-
-msgctxt "Panel"
 msgid "Fichiers : {}. Sous-dossiers : {}."
 msgstr "Files: {}. Subfolders: {}."
 
@@ -1791,10 +1787,6 @@ msgstr "Free: {}"
 msgctxt "Browse"
 msgid "{} au total"
 msgstr "{} in all"
-
-msgctxt "Browse"
-msgid "L'espace que l'analyse n'a pas pu voir ne peut pas être calculé pour ce disque."
-msgstr "The space the analysis could not see cannot be worked out for this disk."
 
 msgctxt "Browse"
 msgid "au moins {} dans ce dossier"

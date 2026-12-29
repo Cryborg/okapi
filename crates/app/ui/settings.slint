@@ -674,7 +674,7 @@ export component SettingsPage inherits VerticalLayout {
     // general settings: each list then shows all its lines.
     ScrollView {
         vertical-stretch: 1;
-        VerticalLayout {
+        content := VerticalLayout {
             padding: Screen.page-margin;
             spacing: Theme.spacing-xl;
             alignment: start;
@@ -728,6 +728,9 @@ export component SettingsPage inherits VerticalLayout {
             // One under the other when the window has no room for both.
             FlexboxLayout {
                 vertical-stretch: 1;
+                // Its own minimum is measured with the texts unwrapped: the
+                // page would not scroll down to its last lines.
+                min-height: self.preferred-height;
                 spacing: Theme.spacing-l;
                 alignment: stretch;
                 // Without a preferred width, each column would take the room

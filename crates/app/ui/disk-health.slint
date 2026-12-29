@@ -80,12 +80,34 @@ global DiskHealthWords {
         before == "" ? after : after == "" ? before : before + separator + after
     }
 
+    pure function wear(line: DiskHealthLine) -> string {
+        line.wear == 0 ? "" : @tr("Usure : {} %", line.wear)
+    }
+
+    pure function written(line: DiskHealthLine) -> string {
+        line.has-written ? @tr("{} écrits", Words.size(line.written)) : ""
+    }
+
+    pure function power-cycles(line: DiskHealthLine) -> string {
+        line.power-cycles == 0 ? "" : @tr("{n} allumage" | "{n} allumages" % line.power-cycles)
+    }
+
+    pure function replaced(line: DiskHealthLine) -> string {
+        line.replaced-sectors == 0 ? "" : @tr("{n} secteur remplacé" | "{n} secteurs remplacés" % line.replaced-sectors)
+    }
+
+    pure function read-errors(line: DiskHealthLine) -> string {
+        line.read-errors == 0 ? "" : @tr("{n} erreur de lecture" | "{n} erreurs de lecture" % line.read-errors)
+    }
+
+    // How much the disk served. Slint 1.18 makes Rust that does not compile
+    // of a local variable given to `joined`: each fact is a function.
+    pure function use(line: DiskHealthLine, separator: string) -> string {
+        joined(joined(joined(wear(line), written(line), separator), powered-on(line), separator), power-cycles(line), separator)
+    }
+
     pure public function facts(line: DiskHealthLine, separator: string) -> string {
-        let wear = line.wear == 0 ? "" : @tr("Usure : {} %", line.wear);
-        let replaced = line.replaced-sectors == 0 ? ""
-            : @tr("{n} secteur remplacé" | "{n} secteurs remplacés" % line.replaced-sectors);
-        let errors = line.read-errors == 0 ? "" : @tr("{n} erreur de lecture" | "{n} erreurs de lecture" % line.read-errors);
-        joined(joined(joined(wear, powered-on(line), separator), replaced, separator), errors, separator)
+        joined(joined(use(line, separator), replaced(line), separator), read-errors(line), separator)
     }
 
     pure public function read-ago(line: DiskHealthLine) -> string {

@@ -84,7 +84,7 @@ def health_drives() -> list[str]:
     size = config.HEALTH_DISK_BYTES
     return [
         "-blockdev", f"driver=null-co,node-name=sata,size={size},read-zeroes=on",
-        "-device", f"ide-hd,drive=sata,bus=ide.0,model={config.SATA_MODEL},serial=okapi-vm-sata",
+        "-device", f"ide-hd,drive=sata,bus=ide.0,model={config.SATA_MODEL},serial=okapi-vm-sata,rotation_rate=7200",
         "-blockdev", f"driver=null-co,node-name=nvme,size={size},read-zeroes=on",
         "-device", f"nvme,drive=nvme,id={NVME_DEVICE},serial=okapi-vm-nvme",
     ]

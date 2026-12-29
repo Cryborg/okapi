@@ -69,7 +69,12 @@ pub enum UnknownReason {
 pub struct Facts {
     /// In percent of the life its maker planned: may be over 100.
     pub wear: Option<u64>,
+    /// In bytes. Never told of an ATA disk: each maker counts them in a unit
+    /// of its own, and udisks2 takes them all for the same.
+    pub written: Option<u64>,
     pub powered_on_hours: Option<u64>,
+    /// Told of a hard disk alone: its starts wear its mechanics.
+    pub power_cycles: Option<u64>,
     pub replaced_sectors: Option<u64>,
     pub read_errors: Option<u64>,
 }
@@ -96,15 +101,21 @@ pub(super) struct AtaRecord {
     pub powered_on_seconds: Option<u64>,
     /// For the traces alone: wear attributes below their threshold count.
     pub attributes_failing: Option<i32>,
+    /// A hard disk, not an SSD.
+    pub rotating: Option<bool>,
     /// `None` when not read.
     pub attributes: Option<AtaAttributes>,
 }
 
-/// Counted in sectors; `None` when the disk does not count them.
+/// `None` when the disk does not count them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(super) struct AtaAttributes {
+    /// In sectors, as the next.
     pub reallocated: Option<u64>,
     pub pending: Option<u64>,
+    /// Reads the disk could not correct, ever.
+    pub uncorrectable: Option<u64>,
+    pub power_cycles: Option<u64>,
 }
 
 /// `org.freedesktop.UDisks2.NVMe.Controller`.
@@ -127,6 +138,7 @@ pub(super) struct NvmeAttributes {
     pub spare: Option<u8>,
     pub spare_threshold: Option<u8>,
     pub media_errors: Option<u64>,
+    pub written: Option<u64>,
 }
 
 impl Record {
@@ -259,6 +271,7 @@ fn only_worn(attributes: NvmeAttributes) -> bool {
         spare: Some(spare),
         spare_threshold: Some(threshold),
         media_errors: Some(0),
+        ..
     } = attributes
     else {
         return false;
@@ -269,24 +282,30 @@ fn only_worn(attributes: NvmeAttributes) -> bool {
 pub(super) fn facts(record: &Record) -> Facts {
     let facts = match record {
         Record::NotGiven => Facts::default(),
-        Record::Ata(ata) => Facts {
-            powered_on_hours: ata
-                .powered_on_seconds
-                .map(|seconds| seconds / SECONDS_PER_HOUR),
-            replaced_sectors: ata.attributes.and_then(|attributes| attributes.reallocated),
-            ..Facts::default()
-        },
-        Record::Nvme(nvme) => Facts {
-            wear: nvme
-                .attributes
-                .and_then(|attributes| attributes.percent_used)
-                .map(u64::from),
-            powered_on_hours: nvme.powered_on_hours,
-            read_errors: nvme
-                .attributes
-                .and_then(|attributes| attributes.media_errors),
-            ..Facts::default()
-        },
+        Record::Ata(ata) => {
+            let attributes = ata.attributes.unwrap_or_default();
+            Facts {
+                powered_on_hours: ata
+                    .powered_on_seconds
+                    .map(|seconds| seconds / SECONDS_PER_HOUR),
+                power_cycles: attributes
+                    .power_cycles
+                    .filter(|_| ata.rotating == Some(true)),
+                replaced_sectors: attributes.reallocated,
+                read_errors: attributes.uncorrectable,
+                ..Facts::default()
+            }
+        }
+        Record::Nvme(nvme) => {
+            let attributes = nvme.attributes.unwrap_or_default();
+            Facts {
+                wear: attributes.percent_used.map(u64::from),
+                written: attributes.written,
+                powered_on_hours: nvme.powered_on_hours,
+                read_errors: attributes.media_errors,
+                ..Facts::default()
+            }
+        }
     };
     let counted = |counter: Option<u64>| counter.filter(|count| *count > 0);
     // Without a reading, no other value means anything (udisks2's doc).
@@ -295,7 +314,9 @@ pub(super) fn facts(record: &Record) -> Facts {
     }
     Facts {
         wear: counted(facts.wear),
+        written: counted(facts.written),
         powered_on_hours: counted(facts.powered_on_hours),
+        power_cycles: counted(facts.power_cycles),
         replaced_sectors: counted(facts.replaced_sectors),
         read_errors: counted(facts.read_errors),
     }
@@ -314,9 +335,11 @@ pub(super) mod tests {
             self_test: Some("success".to_owned()),
             powered_on_seconds: Some(7200),
             attributes_failing: Some(0),
+            rotating: Some(true),
             attributes: Some(AtaAttributes {
                 reallocated: Some(0),
                 pending: Some(0),
+                ..AtaAttributes::default()
             }),
         }
     }
@@ -333,6 +356,7 @@ pub(super) mod tests {
                 spare: Some(100),
                 spare_threshold: Some(5),
                 media_errors: Some(0),
+                written: None,
             }),
         }
     }
@@ -364,6 +388,7 @@ pub(super) mod tests {
                 spare: Some(100),
                 spare_threshold: Some(5),
                 media_errors: Some(0),
+                written: None,
             };
             change(&mut attributes);
             record.attributes = Some(attributes);
@@ -439,8 +464,8 @@ pub(super) mod tests {
         let unreadable = Health::Watch(WatchReason::UnreadableData);
         let pending = |record: &mut AtaRecord| {
             record.attributes = Some(AtaAttributes {
-                reallocated: None,
                 pending: Some(1),
+                ..AtaAttributes::default()
             });
         };
         assert_eq!(ata(|record| record.failing = Some(true)), failing);
@@ -514,6 +539,8 @@ pub(super) mod tests {
         record.attributes = Some(AtaAttributes {
             reallocated: Some(6),
             pending: Some(0),
+            uncorrectable: Some(2),
+            power_cycles: None,
         });
         let record = Record::Ata(record);
         assert_eq!(health(&record), Health::Fine);
@@ -522,9 +549,26 @@ pub(super) mod tests {
             Facts {
                 powered_on_hours: Some(2),
                 replaced_sectors: Some(6),
+                read_errors: Some(2),
                 ..Facts::default()
             }
         );
+    }
+
+    #[test]
+    fn the_starts_are_told_of_a_hard_disk_alone() {
+        let cycles = |rotating| {
+            let mut record = fine_ata();
+            record.rotating = rotating;
+            record.attributes = Some(AtaAttributes {
+                power_cycles: Some(1250),
+                ..AtaAttributes::default()
+            });
+            facts(&Record::Ata(record)).power_cycles
+        };
+        assert_eq!(cycles(Some(true)), Some(1250));
+        assert_eq!(cycles(Some(false)), None);
+        assert_eq!(cycles(None), None);
     }
 
     #[test]

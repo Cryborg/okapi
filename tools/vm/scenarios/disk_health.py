@@ -68,7 +68,7 @@ def run(bench: Bench) -> None:
 
     common.open_screen(bench, disk_health.PAGE)
     check_said(bench, "SAN-001", nvme, disk_health.FINE)
-    check_said(bench, "SAN-001", sata, disk_health.FINE)
+    check_said(bench, "SAN-001", sata, disk_health.FINE, f"{disk_health.STARTS} allumages")
     check_said(bench, "SAN-002", config.VIRTIO_MODEL, disk_health.UNKNOWN)
     bench.screenshot("sains")
 

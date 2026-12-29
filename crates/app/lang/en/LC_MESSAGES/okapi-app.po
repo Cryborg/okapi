@@ -5206,6 +5206,16 @@ msgstr[0] "{n} hour of use"
 msgstr[1] "{n} hours of use"
 
 msgctxt "DiskHealthWords"
+msgid "{} écrits"
+msgstr "{} written"
+
+msgctxt "DiskHealthWords"
+msgid "{n} allumage"
+msgid_plural "{n} allumages"
+msgstr[0] "{n} start-up"
+msgstr[1] "{n} start-ups"
+
+msgctxt "DiskHealthWords"
 msgid "{n} secteur remplacé"
 msgid_plural "{n} secteurs remplacés"
 msgstr[0] "{n} sector replaced"

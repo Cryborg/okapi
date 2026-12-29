@@ -649,6 +649,8 @@ fn disk_health(window: &ui::AppWindow, scene: &str) {
     };
     let fine = ui::DiskHealthLine {
         wear: 13,
+        written: size(52, 4, ui::SizeUnit::Terabyte),
+        has_written: true,
         ..line(
             "Samsung SSD 990 PRO",
             1,
@@ -661,6 +663,8 @@ fn disk_health(window: &ui::AppWindow, scene: &str) {
         ui::DiskHealthLine {
             reason: ui::DiskReason::EndOfLife,
             wear: 104,
+            written: size(300, 4, ui::SizeUnit::Terabyte),
+            has_written: true,
             read_errors: 2,
             ..line(
                 if small { LONG_MODEL } else { "Crucial P3" },
@@ -672,6 +676,7 @@ fn disk_health(window: &ui::AppWindow, scene: &str) {
         },
         ui::DiskHealthLine {
             reason: ui::DiskReason::UnreadableData,
+            power_cycles: 1250,
             replaced_sectors: 6,
             read_hours_ago: 3,
             ..line(

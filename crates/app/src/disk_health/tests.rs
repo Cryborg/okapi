@@ -95,6 +95,7 @@ fn each_state_is_said_with_its_reason_and_its_facts_on_one_card() {
     let worn = Disk {
         facts: Facts {
             wear: Some(104),
+            written: Some(300_400_000_000_000),
             powered_on_hours: Some(3 * HOURS_PER_YEAR),
             read_errors: Some(2),
             ..Facts::default()
@@ -104,6 +105,7 @@ fn each_state_is_said_with_its_reason_and_its_facts_on_one_card() {
     let unreadable = Disk {
         facts: Facts {
             powered_on_hours: Some(HOURS_PER_YEAR),
+            power_cycles: Some(1250),
             replaced_sectors: Some(1),
             ..Facts::default()
         },
@@ -118,8 +120,8 @@ fn each_state_is_said_with_its_reason_and_its_facts_on_one_card() {
     assert_eq!(
         cards_of(disks.clone(), Language::French),
         [
-            "Crucial P3, 500 Go, panne possible. Le disque est en fin de vie. Sauvegardez vos données et remplacez-le. Usure : 104 %, 3 ans de fonctionnement, 2 erreurs de lecture.",
-            "WDC, 500 Go, à surveiller. Des données de ce disque sont illisibles. Sauvegardez vos données. 1 an de fonctionnement, 1 secteur remplacé. Lu il y a 3 h.",
+            "Crucial P3, 500 Go, panne possible. Le disque est en fin de vie. Sauvegardez vos données et remplacez-le. Usure : 104 %, 300,4 To écrits, 3 ans de fonctionnement, 2 erreurs de lecture.",
+            "WDC, 500 Go, à surveiller. Des données de ce disque sont illisibles. Sauvegardez vos données. 1 an de fonctionnement, 1250 allumages, 1 secteur remplacé. Lu il y a 3 h.",
             "Seagate, inconnu.",
             "Samsung, 500 Go, rien à signaler.",
         ]
@@ -127,8 +129,8 @@ fn each_state_is_said_with_its_reason_and_its_facts_on_one_card() {
     assert_eq!(
         cards_of(disks, Language::English),
         [
-            "Crucial P3, 500 GB, possible failure. The disk is at the end of its life. Back up your data and replace it. Wear: 104%, 3 years of use, 2 read errors.",
-            "WDC, 500 GB, keep an eye on it. Some data on this disk cannot be read. Back up your data. 1 year of use, 1 sector replaced. Read 3 h ago.",
+            "Crucial P3, 500 GB, possible failure. The disk is at the end of its life. Back up your data and replace it. Wear: 104%, 300.4 TB written, 3 years of use, 2 read errors.",
+            "WDC, 500 GB, keep an eye on it. Some data on this disk cannot be read. Back up your data. 1 year of use, 1250 start-ups, 1 sector replaced. Read 3 h ago.",
             "Seagate, unknown.",
             "Samsung, 500 GB, nothing to report.",
         ]

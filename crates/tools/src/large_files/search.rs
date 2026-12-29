@@ -89,7 +89,7 @@ impl LargeFileSearch {
         if owners == Owners::Only(None) {
             tracing::warn!("the user is unknown: no file is the user's, none is listed");
         }
-        let opened = open_roots(roots)?;
+        let opened = open_roots(roots.iter().map(|root| (root.as_path(), None)))?;
         let counts = Counts::default();
         let searching = Searching::spawn(
             "okapi-large-files",

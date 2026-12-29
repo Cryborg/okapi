@@ -27,7 +27,8 @@ pub use directory::{
 #[cfg(target_os = "linux")]
 pub use elevation::{HELPER_PATH, PKEXEC_PATH};
 pub use filesystems::{
-    filesystem_is_network, filesystem_may_alias, filesystem_of, filesystem_undated, mount_of,
+    filesystem_is_network, filesystem_is_sure, filesystem_may_alias, filesystem_of,
+    filesystem_undated, mount_of,
 };
 pub use identity::{
     FileIdentity, IDENTITY_SUPPORTED, file_identity, last_change, link_count, ownership,

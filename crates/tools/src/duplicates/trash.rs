@@ -5,12 +5,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
+use std::path::Path;
 
 use okapi_engine::Exclusions;
 use okapi_platform::{
     Directory, EntryStatus, Trash, TrashError, effective_user, tells_mount_roots,
 };
 
+use super::reference::Reference;
 use super::report::{CopyId, DuplicateReport, FileCopy, Group};
 use crate::listing::{Unlocated, located, trash_folder};
 pub use crate::trashing::Refusal;
@@ -23,6 +25,8 @@ pub enum KeepReason {
     UnknownCopy,
     /// Every copy of its group was asked for: one always stays.
     LastCopy,
+    /// It lies in a folder of reference: none of its files ever goes.
+    Reference,
     /// It has other names: moving it would free nothing.
     OtherNames,
     /// The user excluded it since the search.
@@ -57,6 +61,7 @@ impl KeepReason {
         match self {
             Self::UnknownCopy => "unknownCopy",
             Self::LastCopy => "lastCopy",
+            Self::Reference => "reference",
             Self::OtherNames => "otherNames",
             Self::Excluded => "excluded",
             Self::Changed => "changed",
@@ -119,8 +124,9 @@ impl TrashReceipt {
     }
 }
 
-/// Moves the copies `ids` of `report` to `bin`, but never one the user
-/// excludes (`exclusions`, read afresh, by path or by identity) nor the last of a group.
+/// Moves the copies `ids` of `report` to `bin`, but never one of a folder of
+/// reference (the report's), one the user excludes (`exclusions`, read
+/// afresh, by path or by identity) nor the last of a group.
 /// Two movings, of one report or of two, never run at once: this one may
 /// wait for another, and reads the disks (a mount that stopped answering
 /// holds it), so it is never called on the interface's thread.
@@ -235,7 +241,7 @@ fn trace(report: &DuplicateReport, outcome: &TrashOutcome) {
 
 /// Whether `path` lies in a trash, a folder of its: a file there is on its
 /// way out, even under a folder searched on purpose.
-fn in_a_trash(path: &std::path::Path) -> bool {
+fn in_a_trash(path: &Path) -> bool {
     path.parent().is_some_and(|folder| {
         folder
             .components()
@@ -268,10 +274,44 @@ struct Mover<'a> {
 }
 
 impl Mover<'_> {
-    /// Moves `copy` of `group` to the trash, if it is still the file read
-    /// and another copy, not asked for, still is too.
+    /// Whether `copy` lies in a folder of reference as `holds` tells, traced
+    /// with what tells it (`told_by`).
+    fn of_reference(
+        &self,
+        copy: &FileCopy,
+        told_by: &str,
+        holds: impl Fn(&Reference, &Path) -> bool,
+    ) -> bool {
+        let holding = self
+            .report
+            .references()
+            .iter()
+            .find(|reference| holds(reference, copy.path()));
+        if let Some(reference) = holding {
+            tracing::info!(
+                path = %copy.path().display(),
+                reference = %reference.path().display(),
+                told_by,
+                "copy in a folder of reference"
+            );
+        }
+        holding.is_some()
+    }
+
+    /// Moves `copy` of `group` to the trash, if it is in no folder of
+    /// reference, still the file read, and another copy, not asked for,
+    /// still is too.
     fn run(&self, group: &Group, copy: &FileCopy) -> TrashResult {
         let kept = TrashResult::Kept;
+        if copy.reference().is_some() {
+            tracing::info!(path = %copy.path().display(), told_by = "search", "copy in a folder of reference");
+            return kept(KeepReason::Reference);
+        }
+        // A folder put in the place of the reference during the search was
+        // searched as an ordinary one.
+        if self.of_reference(copy, "path", Reference::holds) {
+            return kept(KeepReason::Reference);
+        }
         if !copy.frees() {
             return kept(KeepReason::OtherNames);
         }
@@ -281,6 +321,10 @@ impl Mover<'_> {
         // Nothing is read of a copy the trash cannot take.
         if copy.identity().device() != self.bin.device() {
             return kept(KeepReason::OtherDevice);
+        }
+        // The folder of reference itself put on the way since the search.
+        if self.of_reference(copy, "identity", Reference::holds_through_identity) {
+            return kept(KeepReason::Reference);
         }
         // Through a bind mount of a folder excluded since (the folder
         // itself shown elsewhere): read only once the copy is known to lie
@@ -438,6 +482,8 @@ mod tests {
         /// It lies in a trash folder.
         trashed: bool,
         owner: u32,
+        /// The folder of reference it lies in.
+        reference: Option<usize>,
     }
 
     const SURE: Other = Other {
@@ -446,6 +492,7 @@ mod tests {
         undated: false,
         trashed: false,
         owner: USER,
+        reference: None,
     };
 
     /// A report of one group, `a` and `b`; its dates.
@@ -461,11 +508,12 @@ mod tests {
                 status: Seen::of(&status),
             }
         };
-        let root = |index: u64, may_alias, undated| Root {
+        let root = |index: u64, may_alias, undated, reference| Root {
             path: format!("/root{index}").into(),
             identity: FileIdentity::new(1, index),
             may_alias,
             undated,
+            reference,
         };
         let report = DuplicateReport::new(
             vec![vec![
@@ -478,7 +526,11 @@ mod tests {
                     b.owner,
                 ),
             ]],
-            vec![root(0, false, false), root(1, b.may_alias, b.undated)],
+            vec![
+                root(0, false, false, None),
+                root(1, b.may_alias, b.undated, b.reference),
+            ],
+            Vec::new(),
             SearchStats::default(),
         );
         (report, modified)
@@ -535,6 +587,7 @@ mod tests {
             undated: true,
             trashed: true,
             owner: OTHER_USER,
+            reference: None,
         };
         assert_eq!(unsure(every), Some("alias"));
         let no_alias = Other {
@@ -604,6 +657,53 @@ mod tests {
         assert_eq!(keeps(others, Some(OTHER_USER)), Err(KeepReason::Gone));
         assert_eq!(keeps(SURE, Some(USER)), Err(KeepReason::Gone));
         assert_eq!(keeps(SURE, None), Err(KeepReason::NoSureKeeper));
+    }
+
+    #[test]
+    fn a_copy_the_search_found_in_a_reference_stays_wherever_it_is_now() {
+        // No folder of reference holds it any more, by its path nor by
+        // identity: what the search found is enough.
+        let reference = Other {
+            reference: Some(0),
+            ..SURE
+        };
+        let result = |b| {
+            judged(b, Some(USER), |mover, _, b| {
+                mover.run(&mover.report.groups()[0], b)
+            })
+        };
+        assert_eq!(result(reference), TrashResult::Kept(KeepReason::Reference));
+        assert_ne!(result(SURE), TrashResult::Kept(KeepReason::Reference));
+    }
+
+    #[test]
+    fn a_copy_of_reference_keeps_only_as_any_other_would() {
+        let reference = Other {
+            reference: Some(0),
+            ..SURE
+        };
+        assert_eq!(keeps(reference, Some(USER)), Err(KeepReason::Gone), "read");
+        for unsure in [
+            Other {
+                undated: true,
+                ..reference
+            },
+            Other {
+                device: 2,
+                may_alias: true,
+                ..reference
+            },
+            Other {
+                trashed: true,
+                ..reference
+            },
+            Other {
+                owner: OTHER_USER,
+                ..reference
+            },
+        ] {
+            assert_eq!(keeps(unsure, Some(USER)), Err(KeepReason::NoSureKeeper));
+        }
     }
 
     #[test]

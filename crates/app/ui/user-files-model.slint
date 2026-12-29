@@ -12,8 +12,10 @@ export enum SearchPhase { opening, running, stopped, failed }
 // Why nothing started, or nothing moved: the settings unreadable, their
 // last change still being written or not written, an exclusion refused, the
 // home folder unread, no folder that opens, the system gave no thread, the
-// trash cannot be opened, a move to the trash cut short.
-export enum ToolRefusal { none, settings, saving, unsaved, exclusion, home, folder, thread, trash, interrupted }
+// trash cannot be opened, a move to the trash cut short. The duplicates'
+// own: every folder searched is always kept, or a folder always kept cannot
+// be used (its line says why, no banner does).
+export enum ToolRefusal { none, settings, saving, unsaved, exclusion, home, folder, thread, trash, interrupted, only-references, reference }
 
 // What the start knows of the personal folders: being read, read, none
 // named, or they could not be read; or the home folder itself is unknown.
@@ -27,8 +29,9 @@ export struct PersonalShown {
 }
 
 // Why a file asked for stayed where it was, or went unchecked. The
-// duplicates' own: the copy kept changed, no other copy is sure to stay.
-export enum ReceiptWhy { changed, gone, keeper-changed, no-sure-keeper, other-device, refused, excluded, unsupported, okapi, unchecked }
+// duplicates' own: the copy kept changed, no other copy is sure to stay, it
+// lies in a folder always kept.
+export enum ReceiptWhy { changed, gone, keeper-changed, no-sure-keeper, reference, other-device, refused, excluded, unsupported, okapi, unchecked }
 
 // A file that stayed where it was, or went to the trash unchecked.
 export struct KeptShown {

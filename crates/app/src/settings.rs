@@ -10,8 +10,9 @@
 //! one failed: an exclusion just added, or a folder to clean just taken
 //! out, is never missed by the next cleaning without a word.
 //!
-//! Two lists of paths are edited alike: the exclusions and the folders to
-//! clean. Where a line of either lies is read on a thread of its own (a
+//! The lists of paths are edited alike: the exclusions, the folders to
+//! clean, and the folders the duplicates always keep (shown on their start,
+//! not here). Where a line of any lies is read on a thread of its own (a
 //! mount that stopped answering would hold the window): waited for a little
 //! as it is added, in the background for the lines shown.
 
@@ -28,11 +29,12 @@ use okapi_engine::{
 };
 use okapi_rules::{Language, Os, RuleSet};
 use okapi_store::{Replaced, Settings, Theme};
+use okapi_tools::duplicates::{Reference, ReferenceRefusal};
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
 use crate::saving::{LastWrite, Saver, WRITE_CHECK};
 use crate::shown::shown as count;
-use crate::shown::{HOME_MARK, from_home};
+use crate::shown::{HOME_MARK, from_home, name_of};
 use crate::ui;
 
 /// The thread that writes the settings.
@@ -128,6 +130,8 @@ pub struct SettingsSeams {
     pub examine: Examine,
     /// What a folder to clean is.
     pub examine_folder: Examine,
+    /// What a folder always kept is.
+    pub examine_reference: Examine,
 }
 
 impl std::fmt::Debug for SettingsSeams {
@@ -153,6 +157,7 @@ impl SettingsSeams {
             desktop_theme: Rc::new(portal::desktop_theme),
             examine: Arc::new(examine),
             examine_folder: Arc::new(examine_folder),
+            examine_reference: Arc::new(examine_reference),
         }
     }
 }
@@ -272,6 +277,7 @@ struct State {
     check: slint::Timer,
     exclusions: ListState,
     folders: ListState,
+    references: ListState,
     /// The theme the interface shows: none while it follows the desktop,
     /// as it does from the start until a theme is forced.
     theme_shown: Option<Theme>,
@@ -280,7 +286,7 @@ struct State {
     untold: bool,
     /// Told once the writes under way are done, whatever they said.
     when_written: Option<Rc<dyn Fn()>>,
-    /// Looks at the lines being read, of either list.
+    /// Looks at the lines being read, of any list.
     examine_check: slint::Timer,
 }
 
@@ -309,6 +315,7 @@ impl State {
         match list {
             ui::PathList::Exclusions => &self.exclusions,
             ui::PathList::Folders => &self.folders,
+            ui::PathList::References => &self.references,
         }
     }
 
@@ -316,6 +323,7 @@ impl State {
         match list {
             ui::PathList::Exclusions => &mut self.exclusions,
             ui::PathList::Folders => &mut self.folders,
+            ui::PathList::References => &mut self.references,
         }
     }
 
@@ -324,18 +332,24 @@ impl State {
         Arc::clone(match list {
             ui::PathList::Exclusions => &self.seams.examine,
             ui::PathList::Folders => &self.seams.examine_folder,
+            ui::PathList::References => &self.seams.examine_reference,
         })
     }
 }
 
-/// The two lists, in the order the screen shows them.
-const LISTS: [ui::PathList; 2] = [ui::PathList::Exclusions, ui::PathList::Folders];
+/// Every list.
+const LISTS: [ui::PathList; 3] = [
+    ui::PathList::Exclusions,
+    ui::PathList::Folders,
+    ui::PathList::References,
+];
 
 /// The lines of `list` the settings hold, as written.
 fn entries(settings: &Settings, list: ui::PathList) -> &Vec<String> {
     match list {
         ui::PathList::Exclusions => &settings.exclusions,
         ui::PathList::Folders => &settings.custom_folders,
+        ui::PathList::References => &settings.reference_folders,
     }
 }
 
@@ -343,6 +357,7 @@ fn entries_mut(settings: &mut Settings, list: ui::PathList) -> &mut Vec<String> 
     match list {
         ui::PathList::Exclusions => &mut settings.exclusions,
         ui::PathList::Folders => &mut settings.custom_folders,
+        ui::PathList::References => &mut settings.reference_folders,
     }
 }
 
@@ -388,9 +403,11 @@ impl SettingsScreen {
                 .ok()
         });
         let (exclusions, folders) = (ListState::new(), ListState::new());
+        let references = ListState::new();
         let preferences = window.global::<ui::Preferences>();
         preferences.set_exclusions(ModelRc::from(Rc::clone(&exclusions.rows)));
         preferences.set_folders(ModelRc::from(Rc::clone(&folders.rows)));
+        preferences.set_references(ModelRc::from(Rc::clone(&references.rows)));
         let options: Vec<SharedString> = MIN_AGE_CHOICES
             .iter()
             .map(|&minutes| preferences.invoke_age(count(minutes)))
@@ -416,6 +433,7 @@ impl SettingsScreen {
             check: slint::Timer::default(),
             exclusions,
             folders,
+            references,
             theme_shown: None,
             untold: false,
             when_written: None,
@@ -659,7 +677,7 @@ impl SettingsScreen {
         }
     }
 
-    /// Whether a line shown, of either list, is still being read.
+    /// Whether a line shown, of any list, is still being read.
     fn reads_lines(&self) -> bool {
         let state = self.0.borrow();
         LISTS
@@ -955,6 +973,7 @@ impl SettingsScreen {
             match list {
                 ui::PathList::Exclusions => preferences.set_entry_error(error),
                 ui::PathList::Folders => preferences.set_folder_entry_error(error),
+                ui::PathList::References => preferences.set_reference_error(error),
             }
         }
     }
@@ -966,6 +985,8 @@ impl SettingsScreen {
             match list {
                 ui::PathList::Exclusions => preferences.set_entry(text),
                 ui::PathList::Folders => preferences.set_folder_entry(text),
+                // Chosen, never typed: no field to set.
+                ui::PathList::References => {}
             }
         }
         self.refuse(list, error);
@@ -1003,6 +1024,7 @@ impl SettingsScreen {
         let title = match list {
             ui::PathList::Exclusions => preferences.get_chooser_title(),
             ui::PathList::Folders => preferences.get_folder_chooser_title(),
+            ui::PathList::References => preferences.get_reference_chooser_title(),
         }
         .to_string();
         let choose = Rc::clone(&state.seams.choose_folder);
@@ -1049,6 +1071,7 @@ impl State {
                 .iter()
                 .map(|entry| ui::PathRow {
                     text: from_home(Path::new(entry), home).into(),
+                    name: name_of(Path::new(entry)).into(),
                     kind: held
                         .kinds
                         .get(entry)
@@ -1138,14 +1161,14 @@ fn expanded(typed: &str, home: Option<&Path>) -> String {
 
 /// Whether two lines of `list` are the same to the engine. It matches
 /// exclusions, paths and extensions, ignoring case: `/data/` is `/data`,
-/// `*.LOG` is `*.log`; a folder to clean is the path it names: `/data/` is
-/// `/data`, `/Data` is another.
+/// `*.LOG` is `*.log`; a folder is the path it names: `/data/` is `/data`,
+/// `/Data` is another.
 fn same(list: ui::PathList, one: &str, other: &str) -> bool {
     match list {
         ui::PathList::Exclusions => {
             Path::new(&one.to_lowercase()) == Path::new(&other.to_lowercase())
         }
-        ui::PathList::Folders => Path::new(one) == Path::new(other),
+        ui::PathList::Folders | ui::PathList::References => Path::new(one) == Path::new(other),
     }
 }
 
@@ -1154,6 +1177,7 @@ const fn added(list: ui::PathList) -> &'static str {
     match list {
         ui::PathList::Exclusions => "exclusion added",
         ui::PathList::Folders => "folder to clean added",
+        ui::PathList::References => "folder always kept added",
     }
 }
 
@@ -1162,6 +1186,7 @@ const fn removed(list: ui::PathList) -> &'static str {
     match list {
         ui::PathList::Exclusions => "exclusion removed",
         ui::PathList::Folders => "folder to clean removed",
+        ui::PathList::References => "folder always kept removed",
     }
 }
 
@@ -1240,12 +1265,31 @@ fn examine_folder(entry: &str) -> Examined {
     })
 }
 
+/// What a folder always kept is, as the duplicates judge it at each search
+/// ([`Reference::read`], traced there): a folder, absent (its path is still
+/// protected), or why they refuse it. Reading it waits on a mount that
+/// stopped answering: called on a thread of its own ([`examine_off`]).
+fn examine_reference(entry: &str) -> Examined {
+    match Reference::read(Path::new(entry)) {
+        Ok(reference) if reference.real().is_some() => Ok(ui::PathKind::Folder),
+        Ok(_) => Ok(ui::PathKind::Absent),
+        Err(refusal) => Err(match refusal {
+            ReferenceRefusal::Invalid => ui::EntryError::Invalid,
+            ReferenceRefusal::NotADirectory => ui::EntryError::NotFolder,
+            ReferenceRefusal::Unreadable(_) => ui::EntryError::Unreadable,
+            ReferenceRefusal::UnsureFilesystem => ui::EntryError::Unsure,
+        }),
+    }
+}
+
 /// Whether a line of `list` read to be `kind` may be added: any exclusion
-/// the engine takes (an absent path still protects what will come there),
-/// only a folder to clean an analysis would walk. Why not otherwise.
+/// or folder always kept that is taken (an absent path still protects what
+/// will come there), only a folder to clean an analysis would walk. Why not
+/// otherwise.
 fn admitted(list: ui::PathList, kind: ui::PathKind) -> Examined {
     match (list, kind) {
-        (ui::PathList::Exclusions, _) | (ui::PathList::Folders, ui::PathKind::Folder) => Ok(kind),
+        (ui::PathList::Exclusions | ui::PathList::References, _)
+        | (ui::PathList::Folders, ui::PathKind::Folder) => Ok(kind),
         (ui::PathList::Folders, refused) => Err(match refused {
             ui::PathKind::Absent => ui::EntryError::Absent,
             ui::PathKind::Link => ui::EntryError::Link,
@@ -1295,13 +1339,17 @@ fn examine_off(
 /// How a line of `list` read is shown. An exclusion the engine refuses,
 /// whatever why, stops every analysis, which says why; a folder to clean
 /// does so only when it is invalid as written, and is otherwise left alone,
-/// as unreadable.
+/// as unreadable; a folder always kept says why the duplicates refuse it.
 const fn kind_shown(list: ui::PathList, examined: Examined) -> ui::PathKind {
     match (list, examined) {
         (_, Ok(kind)) => kind,
         (ui::PathList::Exclusions, Err(_))
-        | (ui::PathList::Folders, Err(ui::EntryError::Invalid)) => ui::PathKind::Invalid,
-        (ui::PathList::Folders, Err(_)) => ui::PathKind::Unreadable,
+        | (ui::PathList::Folders | ui::PathList::References, Err(ui::EntryError::Invalid)) => {
+            ui::PathKind::Invalid
+        }
+        (ui::PathList::References, Err(ui::EntryError::NotFolder)) => ui::PathKind::NotFolder,
+        (ui::PathList::References, Err(ui::EntryError::Unsure)) => ui::PathKind::Unsure,
+        (ui::PathList::Folders | ui::PathList::References, Err(_)) => ui::PathKind::Unreadable,
     }
 }
 

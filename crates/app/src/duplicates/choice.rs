@@ -1,7 +1,9 @@
 //! Which copies of each group are checked to go to the trash, and why the
 //! others stay: the rule applied to a result, the quick selections, a copy
 //! checked or not by hand. One copy of a group always stays unchecked; the
-//! engine refuses the last one anyway (`KeepReason::LastCopy`).
+//! engine refuses the last one anyway (`KeepReason::LastCopy`). A copy in a
+//! folder always kept is never checked, the others are; the engine still asks
+//! of it what it asks of any copy that stays.
 
 use std::cmp::Ordering;
 use std::path::Path;
@@ -22,19 +24,24 @@ pub(crate) struct Facts<'a> {
     pub trashable: bool,
     /// The personal folder it lies in, by its rank among those known.
     pub folder: Option<usize>,
+    /// The folder always kept the search found it in, by its rank in the
+    /// report.
+    pub reference: Option<usize>,
 }
 
 impl Facts<'_> {
-    /// Whether it may go to the trash: it frees its size, and the trash
-    /// takes it.
+    /// Whether it may go to the trash: no folder always kept holds it, it
+    /// frees its size, and the trash takes it.
     const fn may_go(&self) -> bool {
-        self.frees && self.trashable
+        self.reference.is_none() && self.frees && self.trashable
     }
 }
 
 /// Why a copy is kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Reason {
+    /// It lies in this folder always kept, by its rank in the report.
+    Reference(usize),
     /// It has other names: moving it would free nothing.
     OtherNames,
     /// It lies outside the folders where the others are, by their ranks:
@@ -60,6 +67,8 @@ pub(crate) enum Quick {
     Shortest,
     /// The copies in this personal folder, by its rank.
     InFolder(usize),
+    /// The copies in this folder always kept, by its rank in the report.
+    InReference(usize),
 }
 
 /// One copy as chosen: checked to go to the trash, or kept, with why the
@@ -205,13 +214,18 @@ fn shortest(copies: &[Facts<'_>], left: &[usize]) -> Vec<usize> {
 /// application's folder, or on another disk (removable, maybe), is never
 /// checked beforehand, nor kept by the rule at the expense of one of the
 /// user's. Among them, the keeper is kept with its reason, every other that
-/// may go is checked.
+/// may go is checked; there is no keeper among them when a folder always
+/// kept holds a copy of the group, which is then the one that stays.
 pub(crate) fn preselected(copies: &[Facts<'_>], folders: &[Folder]) -> Vec<Chosen> {
     let ruled: Vec<usize> = (0..copies.len())
         .filter(|&index| copies[index].folder.is_some() && copies[index].trashable)
         .collect();
     let among: Vec<Facts<'_>> = ruled.iter().map(|&index| copies[index]).collect();
-    let kept = keeper(&among, folders).map(|(rank, reason)| (ruled[rank], reason));
+    let kept = if in_reference(copies).is_empty() {
+        keeper(&among, folders).map(|(rank, reason)| (ruled[rank], reason))
+    } else {
+        None
+    };
     copies
         .iter()
         .enumerate()
@@ -226,9 +240,17 @@ pub(crate) fn preselected(copies: &[Facts<'_>], folders: &[Folder]) -> Vec<Chose
         .collect()
 }
 
+/// The copies that lie in a folder always kept.
+fn in_reference(copies: &[Facts<'_>]) -> Vec<usize> {
+    (0..copies.len())
+        .filter(|&index| copies[index].reference.is_some())
+        .collect()
+}
+
 /// A group as `quick` chooses it, or `None` when it does not apply (no
 /// copy of the group in its folder): the copies it keeps, with their
-/// reason, every other that may go checked, wherever it is.
+/// reason, every other that may go checked, wherever it is. Asked for one
+/// copy, it takes those of the folders always kept when there are some.
 pub(crate) fn quick_selected(copies: &[Facts<'_>], quick: Quick) -> Option<Vec<Chosen>> {
     let all: Vec<usize> = (0..copies.len()).collect();
     let by_date = |wanted: Ordering| {
@@ -247,7 +269,11 @@ pub(crate) fn quick_selected(copies: &[Facts<'_>], quick: Quick) -> Option<Vec<C
             .collect();
         shortest(copies, &alike).first().copied()
     };
+    let always_kept = in_reference(copies);
     let (kept, reason): (Vec<usize>, Reason) = match quick {
+        Quick::Oldest | Quick::Newest | Quick::Shortest if !always_kept.is_empty() => {
+            return Some(all_but(copies, &always_kept, None));
+        }
         Quick::Oldest => (
             by_date(Ordering::Less).into_iter().collect(),
             Reason::Oldest,
@@ -271,31 +297,40 @@ pub(crate) fn quick_selected(copies: &[Facts<'_>], quick: Quick) -> Option<Vec<C
                 .collect(),
             Reason::InFolder(folder),
         ),
+        Quick::InReference(rank) => (
+            all.iter()
+                .copied()
+                .filter(|&index| copies[index].reference == Some(rank))
+                .collect(),
+            Reason::Reference(rank),
+        ),
     };
-    if kept.is_empty() {
-        return None;
-    }
-    Some(
-        copies
-            .iter()
-            .enumerate()
-            .map(|(index, copy)| {
-                if kept.contains(&index) {
-                    Chosen::Kept(Some(reason.clone()))
-                } else {
-                    Chosen::going_if(copy.may_go())
-                }
-            })
-            .collect(),
-    )
+    (!kept.is_empty()).then(|| all_but(copies, &kept, Some(&reason)))
 }
 
-/// Why the copy is said kept: what the file itself is first (on another
-/// disk than the trash, of other names), always true; else why the last
-/// rule applied kept it. None for a copy checked.
+/// Every copy that may go checked, but those `kept` for `reason`.
+fn all_but(copies: &[Facts<'_>], kept: &[usize], reason: Option<&Reason>) -> Vec<Chosen> {
+    copies
+        .iter()
+        .enumerate()
+        .map(|(index, copy)| {
+            if kept.contains(&index) {
+                Chosen::Kept(reason.cloned())
+            } else {
+                Chosen::going_if(copy.may_go())
+            }
+        })
+        .collect()
+}
+
+/// Why the copy is said kept: the folder always kept it lies in, chosen by
+/// the user; then what the file itself is (on another disk than the trash,
+/// of other names), always true; else why the last rule applied kept it.
+/// None for a copy checked.
 pub(crate) fn said_reason(copy: &Facts<'_>, chosen: &Chosen) -> Option<Reason> {
     match chosen {
         Chosen::Checked => None,
+        Chosen::Kept(_) if let Some(rank) = copy.reference => Some(Reason::Reference(rank)),
         Chosen::Kept(_) if !copy.trashable => Some(Reason::OtherDevice),
         Chosen::Kept(_) if !copy.frees => Some(Reason::OtherNames),
         Chosen::Kept(reason) => reason.clone(),
@@ -303,8 +338,8 @@ pub(crate) fn said_reason(copy: &Facts<'_>, chosen: &Chosen) -> Option<Reason> {
 }
 
 /// What moving all copies but one of a group of `size` bytes away frees at
-/// most, as the screen can: a copy of other names, or on another disk than
-/// the trash, never goes.
+/// most, as the screen can: a copy always kept, of other names, or on
+/// another disk than the trash, never goes.
 pub(crate) fn gain(copies: &[Facts<'_>], size: u64) -> u64 {
     let going = copies.iter().filter(|copy| copy.may_go()).count();
     let going = if going == copies.len() {
@@ -402,6 +437,7 @@ mod tests {
         days: u64,
         frees: bool,
         trashable: bool,
+        reference: Option<usize>,
     }
 
     fn copy(path: &str, days: u64) -> Copy {
@@ -410,8 +446,21 @@ mod tests {
             days,
             frees: true,
             trashable: true,
+            reference: None,
         }
     }
+
+    /// A copy in the first folder always kept.
+    fn always_kept(path: &str, days: u64) -> Copy {
+        Copy {
+            reference: Some(0),
+            ..copy(path, days)
+        }
+    }
+
+    /// Whether a copy frees its size and may go, its personal folder, its
+    /// days, the folder always kept it lies in.
+    type Kind<'a> = (bool, bool, Option<&'a str>, u64, Option<usize>);
 
     fn elsewhere(path: &str, days: u64) -> Copy {
         Copy {
@@ -436,6 +485,7 @@ mod tests {
                 frees: copy.frees,
                 trashable: copy.trashable,
                 folder: folder_of(&copy.path, folders),
+                reference: copy.reference,
             })
             .collect()
     }
@@ -617,6 +667,77 @@ mod tests {
     }
 
     #[test]
+    fn with_a_copy_always_kept_every_other_of_the_personal_folders_is_checked() {
+        let folders = folders();
+        let copies = [
+            always_kept("/media/ana/Archives/a.jpg", 9),
+            copy("/home/ana/Documents/a.jpg", 1),
+            copy("/home/ana/Téléchargements/a.jpg", 2),
+            copy("/home/ana/Android/a.jpg", 1),
+            linked("/home/ana/Images/a.jpg", 1),
+            elsewhere("/home/ana/Images/b.jpg", 1),
+        ];
+        let facts = facts(&copies, &folders);
+        let chosen = preselected(&facts, &folders);
+        assert_eq!(checked(&chosen), [false, true, true, false, false, false]);
+        assert_eq!(
+            said_reason(&facts[0], &chosen[0]),
+            Some(Reason::Reference(0))
+        );
+        assert_eq!(reason(&chosen[3]), Some(Reason::OutsidePersonal));
+        // The only one out of the folder always kept is checked too.
+        let pair = &facts[..2];
+        assert_eq!(checked(&preselected(pair, &folders)), [false, true]);
+    }
+
+    #[test]
+    fn asked_for_one_copy_a_quick_selection_takes_the_one_always_kept() {
+        let folders = folders();
+        let copies = [
+            copy("/home/ana/Documents/a", 1),
+            always_kept("/media/ana/Archives/deep/down/a", 5),
+            copy("/home/ana/Images/a", 9),
+            copy("/home/ana/Android/a", 4),
+        ];
+        let facts = facts(&copies, &folders);
+        for quick in [Quick::Oldest, Quick::Newest, Quick::Shortest] {
+            let chosen = quick_selected(&facts, quick).unwrap();
+            assert_eq!(checked(&chosen), [true, false, true, true], "{quick:?}");
+        }
+        // The copies of a folder asked for stay beside it.
+        let chosen = quick_selected(&facts, Quick::InFolder(PICTURES)).unwrap();
+        assert_eq!(checked(&chosen), [true, false, false, true]);
+        assert_eq!(quick_selected(&facts, Quick::InFolder(DOWNLOAD)), None);
+        // The folder always kept asked for: only its own groups change.
+        let chosen = quick_selected(&facts, Quick::InReference(0)).unwrap();
+        assert_eq!(checked(&chosen), [true, false, true, true]);
+        assert_eq!(quick_selected(&facts, Quick::InReference(1)), None);
+    }
+
+    #[test]
+    fn a_copy_always_kept_is_never_checked_and_says_so_before_anything_else() {
+        let folders = folders();
+        let copies = [
+            Copy {
+                frees: false,
+                trashable: false,
+                ..always_kept("/media/ana/Archives/a", 1)
+            },
+            copy("/home/ana/Images/a", 2),
+        ];
+        let facts = facts(&copies, &folders);
+        let mut chosen = vec![Chosen::default(); 2];
+        assert!(!toggle(&facts, &mut chosen, 0));
+        assert_eq!(
+            said_reason(&facts[0], &chosen[0]),
+            Some(Reason::Reference(0)),
+            "before its other names"
+        );
+        assert!(toggle(&facts, &mut chosen, 1), "it keeps the other");
+        assert_eq!(gain(&facts, 4), 4);
+    }
+
+    #[test]
     fn each_quick_selection_keeps_its_copy_wherever_the_others_are() {
         let folders = folders();
         let copies = [
@@ -784,24 +905,30 @@ mod tests {
             for trashable in [true, false] {
                 for place in places {
                     for days in [1, 2] {
-                        kinds.push((frees, trashable, place, days));
+                        kinds.push((frees, trashable, place, days, None));
                     }
                 }
             }
         }
-        let build = |picked: &[(bool, bool, Option<&str>, u64)]| -> Vec<Copy> {
+        for place in places {
+            kinds.push((true, true, place, 1, Some(0)));
+        }
+        let build = |picked: &[Kind<'_>]| -> Vec<Copy> {
             picked
                 .iter()
                 .enumerate()
-                .map(|(index, &(frees, trashable, place, days))| Copy {
-                    path: PathBuf::from(format!(
-                        "/home/ana/{}/{index}/a",
-                        place.unwrap_or("Android")
-                    )),
-                    days,
-                    frees,
-                    trashable,
-                })
+                .map(
+                    |(index, &(frees, trashable, place, days, reference))| Copy {
+                        path: PathBuf::from(format!(
+                            "/home/ana/{}/{index}/a",
+                            place.unwrap_or("Android")
+                        )),
+                        days,
+                        frees,
+                        trashable,
+                        reference,
+                    },
+                )
                 .collect()
         };
         let mut groups = Vec::new();
@@ -814,12 +941,20 @@ mod tests {
             }
         }
         let some_left = |chosen: &[Chosen]| chosen.iter().any(|choice| !choice.is_checked());
+        let none_always_kept = |facts: &[Facts<'_>], chosen: &[Chosen]| {
+            facts
+                .iter()
+                .zip(chosen)
+                .all(|(copy, choice)| copy.reference.is_none() || !choice.is_checked())
+        };
         for copies in &groups {
             let facts = facts(copies, &folders);
             let mut chosen = preselected(&facts, &folders);
-            assert!(some_left(&chosen));
+            assert!(some_left(&chosen) && none_always_kept(&facts, &chosen));
             // No copy is checked beforehand for a keeper in a place less
-            // surely chosen (Downloads, an application's reach).
+            // surely chosen (Downloads, an application's reach), unless the
+            // user always keeps that one.
+            let always_kept = !in_reference(&facts).is_empty();
             let kept_places: Vec<Place> = facts
                 .iter()
                 .zip(&chosen)
@@ -829,7 +964,9 @@ mod tests {
             for (copy, choice) in facts.iter().zip(&chosen) {
                 let here = place(copy, &folders);
                 assert!(
-                    !choice.is_checked() || kept_places.iter().any(|kept| *kept <= here),
+                    !choice.is_checked()
+                        || always_kept
+                        || kept_places.iter().any(|kept| *kept <= here),
                     "a copy checked for a keeper in a worse place"
                 );
             }
@@ -839,14 +976,15 @@ mod tests {
                 Quick::Shortest,
                 Quick::InFolder(DOCUMENTS),
                 Quick::InFolder(DOWNLOAD),
+                Quick::InReference(0),
             ] {
                 if let Some(quick) = quick_selected(&facts, quick) {
-                    assert!(some_left(&quick));
+                    assert!(some_left(&quick) && none_always_kept(&facts, &quick));
                 }
             }
             for round in 0..2 * facts.len() {
                 toggle(&facts, &mut chosen, round % facts.len());
-                assert!(some_left(&chosen));
+                assert!(some_left(&chosen) && none_always_kept(&facts, &chosen));
                 for (index, choice) in chosen.iter().enumerate() {
                     assert!(!choice.is_checked() || facts[index].may_go());
                 }

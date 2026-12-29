@@ -11,6 +11,8 @@ use okapi_engine::Exclusions;
 
 use super::*;
 
+mod references;
+
 /// How long a test waits for a search: a deadlock fails, it never hangs.
 const WAIT: Duration = Duration::from_secs(20);
 const BLOCK: usize = 4096;
@@ -47,6 +49,7 @@ fn options(threads: usize) -> SearchOptions {
         min_size: MIN,
         threads: NonZeroUsize::new(threads).unwrap(),
         exclusions: Exclusions::none(),
+        references: Vec::new(),
     }
 }
 
@@ -445,11 +448,11 @@ fn a_root_that_is_no_folder_is_refused() {
     let file = write(&temporary.path().join("file"), b"x");
     assert!(matches!(
         DuplicateSearch::start(&[file], options(1)),
-        Err(SearchError::Root { .. })
+        Err(StartError::Search(SearchError::Root { .. }))
     ));
     assert!(matches!(
         DuplicateSearch::start(&[], options(1)),
-        Err(SearchError::NoRoot)
+        Err(StartError::Search(SearchError::NoRoot))
     ));
 }
 
@@ -697,16 +700,16 @@ mod moving {
     use super::*;
     use crate::duplicates::trash::trash_dated;
 
-    const DATE: &str = "2026-11-14T23:30:00";
+    pub(super) const DATE: &str = "2026-11-14T23:30:00";
 
     /// A sandbox: folders searched below `root`, the trash in `data`.
-    struct Sandbox {
+    pub(super) struct Sandbox {
         _temporary: tempfile::TempDir,
-        root: PathBuf,
+        pub(super) root: PathBuf,
         data: PathBuf,
     }
 
-    fn sandbox() -> Sandbox {
+    pub(super) fn sandbox() -> Sandbox {
         let temporary = tempfile::tempdir().unwrap();
         let base = fs::canonicalize(temporary.path()).unwrap();
         let data = base.join("share");
@@ -733,7 +736,7 @@ mod moving {
     }
 
     impl Sandbox {
-        fn copies(&self, names: &[&str], seed: u32) {
+        pub(super) fn copies(&self, names: &[&str], seed: u32) {
             for name in names {
                 write(&self.root.join(name), &data(seed, 3));
             }
@@ -745,11 +748,11 @@ mod moving {
             search
         }
 
-        fn bin(&self) -> Trash {
+        pub(super) fn bin(&self) -> Trash {
             Trash::in_folder(&self.data).unwrap()
         }
 
-        fn trashed(&self) -> BTreeSet<String> {
+        pub(super) fn trashed(&self) -> BTreeSet<String> {
             fs::read_dir(self.data.join("Trash/files"))
                 .map(|entries| {
                     entries
@@ -761,7 +764,7 @@ mod moving {
     }
 
     /// The identifier of the copy at `name` below the root.
-    fn id(search: &DuplicateSearch, sandbox: &Sandbox, name: &str) -> CopyId {
+    pub(super) fn id(search: &DuplicateSearch, sandbox: &Sandbox, name: &str) -> CopyId {
         let path = sandbox.root.join(name);
         search
             .report()
@@ -774,7 +777,7 @@ mod moving {
             .id()
     }
 
-    fn results(receipt: &TrashReceipt) -> Vec<TrashResult> {
+    pub(super) fn results(receipt: &TrashReceipt) -> Vec<TrashResult> {
         receipt
             .outcomes()
             .iter()
@@ -782,7 +785,11 @@ mod moving {
             .collect()
     }
 
-    fn moved(search: &DuplicateSearch, sandbox: &Sandbox, names: &[&str]) -> Vec<TrashResult> {
+    pub(super) fn moved(
+        search: &DuplicateSearch,
+        sandbox: &Sandbox,
+        names: &[&str],
+    ) -> Vec<TrashResult> {
         let ids: Vec<CopyId> = names.iter().map(|name| id(search, sandbox, name)).collect();
         let receipt = trash_dated(
             search.report().unwrap(),
@@ -795,7 +802,7 @@ mod moving {
     }
 
     const SIZE: u64 = 3 * BLOCK as u64;
-    const TRASHED: TrashResult = TrashResult::Trashed { bytes: SIZE };
+    pub(super) const TRASHED: TrashResult = TrashResult::Trashed { bytes: SIZE };
 
     #[test]
     fn copies_asked_for_go_to_the_trash_and_one_stays() {

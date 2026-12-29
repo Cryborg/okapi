@@ -33,6 +33,9 @@ pub struct Settings {
     /// The folders the user wants emptied, as written: checked again at
     /// each scan, never kept resolved.
     pub custom_folders: Vec<String>,
+    /// The folders whose files the duplicates always keep, as written: read
+    /// again at each search, never kept resolved.
+    pub reference_folders: Vec<String>,
     /// The minimum age, in minutes; `None` leaves the engine's default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub min_age_minutes: Option<u64>,
@@ -55,6 +58,7 @@ impl Default for Settings {
         Self {
             exclusions: Vec::new(),
             custom_folders: Vec::new(),
+            reference_folders: Vec::new(),
             min_age_minutes: None,
             deletion_log: false,
             admin_operations: admin_operations_by_default(),
@@ -87,6 +91,8 @@ struct RawSettings {
     exclusions: Vec<String>,
     #[serde(default)]
     custom_folders: Vec<String>,
+    #[serde(default)]
+    reference_folders: Vec<String>,
     min_age_minutes: Option<u64>,
     #[serde(default)]
     deletion_log: bool,
@@ -145,6 +151,7 @@ impl Settings {
         let Self {
             exclusions,
             custom_folders,
+            reference_folders,
             min_age_minutes,
             deletion_log,
             admin_operations,
@@ -154,6 +161,10 @@ impl Settings {
         [
             ("exclusions", *exclusions != other.exclusions),
             ("customFolders", *custom_folders != other.custom_folders),
+            (
+                "referenceFolders",
+                *reference_folders != other.reference_folders,
+            ),
             ("minAgeMinutes", *min_age_minutes != other.min_age_minutes),
             ("deletionLog", *deletion_log != other.deletion_log),
             (
@@ -186,6 +197,7 @@ impl Settings {
         let settings = Self {
             exclusions: raw.exclusions,
             custom_folders: raw.custom_folders,
+            reference_folders: raw.reference_folders,
             min_age_minutes: raw.min_age_minutes,
             deletion_log: raw.deletion_log,
             admin_operations: raw.admin_operations,
@@ -231,6 +243,7 @@ mod tests {
         let settings = load(
             r#"{"version": 1, "exclusions": ["/data/keep", "*.log"],
                 "customFolders": ["/data/build", "/home/ana/tmp", "/srv/drop"],
+                "referenceFolders": ["/media/ana/Archives"],
                 "minAgeMinutes": 90, "deletionLog": true, "adminOperations": false,
                 "language": "en", "theme": "dark"}"#,
         )
@@ -259,6 +272,7 @@ mod tests {
                 "/home/ana/tmp".to_owned(),
                 "/srv/drop".to_owned(),
             ],
+            reference_folders: vec!["/media/ana/Archives".to_owned()],
             min_age_minutes: Some(90),
             deletion_log: true,
             admin_operations: false,
@@ -362,6 +376,7 @@ mod tests {
             [
                 "exclusions",
                 "customFolders",
+                "referenceFolders",
                 "minAgeMinutes",
                 "deletionLog",
                 "adminOperations",
@@ -384,6 +399,7 @@ mod tests {
             directory.path().join(SETTINGS_FILE),
             r#"{"theme":"dark","exclusions":["/data/keep","*.log"],"version":1,
                 "customFolders":["/data/build","/home/ana/tmp","/srv/drop"],
+                "referenceFolders":["/media/ana/Archives"],
                 "language":"en","deletionLog":true,"minAgeMinutes":90,"adminOperations":false}"#,
         )
         .unwrap();
@@ -406,7 +422,7 @@ mod tests {
         assert_eq!(written, Replaced::Written);
         assert_eq!(
             fs::read_to_string(directory.path().join(SETTINGS_FILE)).unwrap(),
-            "{\n  \"version\": 1,\n  \"exclusions\": [],\n  \"customFolders\": [],\n  \"deletionLog\": false,\n  \"adminOperations\": true\n}\n"
+            "{\n  \"version\": 1,\n  \"exclusions\": [],\n  \"customFolders\": [],\n  \"referenceFolders\": [],\n  \"deletionLog\": false,\n  \"adminOperations\": true\n}\n"
         );
     }
 

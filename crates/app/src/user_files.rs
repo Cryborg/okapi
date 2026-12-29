@@ -28,9 +28,11 @@ const SNAP_FOLDER: &str = okapi_tools::apps::snap::SNAP_DATA;
 /// line to end: hundreds of renames take less than a second.
 const CLOSING_WAIT: Duration = Duration::from_secs(5);
 
-/// Reads the exclusions of the settings, once the writes under way are
+/// Reads a list of paths of the settings, once the writes under way are
 /// done (the cleaner's own reading).
-pub type ReadExclusions = Rc<dyn Fn() -> Result<Vec<PathBuf>, Problem>>;
+pub type ReadPaths = Rc<dyn Fn() -> Result<Vec<PathBuf>, Problem>>;
+/// Reads the exclusions of the settings.
+pub type ReadExclusions = ReadPaths;
 /// The personal folders named below a home folder.
 pub type ReadFolders = Arc<dyn Fn(&Path) -> io::Result<Vec<PersonalFolder>> + Send + Sync>;
 /// The trash files go to.
@@ -443,7 +445,16 @@ pub(crate) fn exclusion_paths(
     read: &ReadExclusions,
     home: Option<&Path>,
 ) -> Result<Vec<PathBuf>, ui::ToolRefusal> {
-    let mut paths = read().map_err(|problem| {
+    let mut paths = settings_paths(read)?;
+    tracing::info!(settings = paths.len(), "exclusions read");
+    paths.extend(home.map(|home| home.join(SNAP_FOLDER)));
+    Ok(paths)
+}
+
+/// The paths of the settings read now by `read`, as they are written; why
+/// none can be had.
+pub(crate) fn settings_paths(read: &ReadPaths) -> Result<Vec<PathBuf>, ui::ToolRefusal> {
+    read().map_err(|problem| {
         tracing::warn!(?problem, "settings not read: nothing done");
         match problem {
             Problem::SettingsSaving => ui::ToolRefusal::Saving,
@@ -451,10 +462,7 @@ pub(crate) fn exclusion_paths(
             Problem::Exclusion => ui::ToolRefusal::Exclusion,
             _ => ui::ToolRefusal::Settings,
         }
-    })?;
-    tracing::info!(settings = paths.len(), "exclusions read");
-    paths.extend(home.map(|home| home.join(SNAP_FOLDER)));
-    Ok(paths)
+    })
 }
 
 /// The window closes: the work on `what` heard on `moving` is waited for a

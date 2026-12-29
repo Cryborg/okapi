@@ -49,6 +49,16 @@ pub fn filesystem_undated(filesystem: &str) -> bool {
     UNDATED_FILESYSTEMS.contains(&filesystem)
 }
 
+/// Whether the dates and the identities of the files of the filesystem
+/// `filesystem` can be trusted: known, it keeps a change date of its own and
+/// never shows a file under another identity.
+#[must_use]
+pub fn filesystem_is_sure(filesystem: Option<&str>) -> bool {
+    filesystem.is_some_and(|filesystem| {
+        !filesystem_undated(filesystem) && !filesystem_may_alias(filesystem)
+    })
+}
+
 /// The mount `path` lies on: the deepest whose mount point holds it.
 #[must_use]
 pub fn mount_of<'a>(path: &Path, mounts: &'a [Mount]) -> Option<&'a Mount> {
@@ -133,6 +143,17 @@ mod tests {
         for filesystem in ["ext4", "btrfs", "xfs", "ntfs3", "fuseblk"] {
             assert!(!filesystem_undated(filesystem), "{filesystem}");
         }
+    }
+
+    #[test]
+    fn only_a_known_dated_filesystem_that_never_aliases_is_sure() {
+        for filesystem in ["ext4", "btrfs", "xfs", "ntfs3"] {
+            assert!(filesystem_is_sure(Some(filesystem)), "{filesystem}");
+        }
+        for filesystem in ["vfat", "exfat", "fuseblk", "nfs4", "9p", "overlay"] {
+            assert!(!filesystem_is_sure(Some(filesystem)), "{filesystem}");
+        }
+        assert!(!filesystem_is_sure(None));
     }
 
     #[test]

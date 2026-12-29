@@ -428,18 +428,20 @@ export component CheckMark inherits Rectangle {
     height: Theme.checkbox;
     border-radius: Theme.radius-small;
     border-width: Theme.checkbox-border;
-    border-color: checked || partial ? Theme.accent : Theme.border-strong;
-    background: checked || partial ? Theme.accent : Theme.surface;
-    opacity: enabled ? 1 : Theme.disabled-opacity;
+    // Disabled, its edge still stands out on every line's background: never
+    // faded.
+    property <color> mark: enabled ? Theme.on-accent : Theme.text-3;
+    border-color: !enabled ? Theme.text-3 : checked || partial ? Theme.accent : Theme.border-strong;
+    background: !enabled ? Theme.track : checked || partial ? Theme.accent : Theme.surface;
     if partial && !checked: Icon {
         source: @image-url("../assets/icons/minus.svg");
-        colorize: Theme.on-accent;
+        colorize: root.mark;
         width: Theme.icon-badge;
         height: Theme.icon-badge;
     }
     if checked: Icon {
         source: @image-url("../assets/icons/check.svg");
-        colorize: Theme.on-accent;
+        colorize: root.mark;
         width: Theme.icon-badge;
         height: Theme.icon-badge;
     }

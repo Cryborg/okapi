@@ -319,6 +319,7 @@ mod tests {
                 identity: FileIdentity::new(device, 1),
                 may_alias: false,
                 undated: false,
+                reference: None,
             }],
             SearchStats::default(),
         )

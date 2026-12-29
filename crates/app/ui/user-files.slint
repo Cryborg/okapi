@@ -23,6 +23,9 @@ global ReceiptWords {
         if kept.why == ReceiptWhy.no-sure-keeper {
             return @tr("Pas d'autre copie sûre");
         }
+        if kept.why == ReceiptWhy.reference {
+            return @tr("Dans un dossier à toujours garder");
+        }
         if kept.why == ReceiptWhy.other-device {
             return @tr("Pas de corbeille sur ce disque");
         }
@@ -45,7 +48,7 @@ global ReceiptWords {
     // the reason and its icon say it all.
     pure public function why-more(kept: KeptShown, okapi: string) -> string {
         if kept.why == ReceiptWhy.changed || kept.why == ReceiptWhy.keeper-changed
-            || kept.why == ReceiptWhy.other-device || kept.why == ReceiptWhy.refused {
+            || kept.why == ReceiptWhy.reference || kept.why == ReceiptWhy.other-device || kept.why == ReceiptWhy.refused {
             return "";
         }
         if kept.why == ReceiptWhy.gone {
@@ -81,6 +84,7 @@ export component RefusalBanner inherits Banner {
         : root.refused == ToolRefusal.trash ? @tr("La corbeille n'a pas pu être ouverte : rien n'a bougé. Le détail est dans le journal.")
         : root.refused == ToolRefusal.home ? @tr("Votre dossier personnel n'a pas pu être lu : rien n'a été recherché. Le détail est dans le journal.")
         : root.refused == ToolRefusal.interrupted ? root.interrupted
+        : root.refused == ToolRefusal.only-references ? @tr("Vous avez choisi de toujours garder tous ces dossiers. Il n'y a rien à trier.")
         : @tr("Le système n'a pas donné de quoi travailler : rien n'a été fait. Le détail est dans le journal.");
 }
 

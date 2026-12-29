@@ -31,11 +31,13 @@ export struct DuplicateRow {
     open: bool,
     checked-count: int,
     // A copy: when it last changed, whether it goes, may be checked, is
-    // the last one left unchecked of its group, frees nothing.
+    // the last one left unchecked of its group, lies in a folder always
+    // kept, frees nothing.
     modified: Moment,
     checked: bool,
     checkable: bool,
     last: bool,
+    reference: bool,
     other-names: bool,
     why: KeptWhy,
     // The folders a reason names: one or two.
@@ -48,6 +50,8 @@ export struct DuplicateRow {
 export global Duplicates {
     in property <ToolStep> step;
     in property <ToolRefusal> refused: ToolRefusal.none;
+    // Refused for a folder always kept: its line among them.
+    in property <int> refused-reference;
 
     // The start: the personal folders, being read or read; the whole home
     // folder instead.
@@ -79,13 +83,16 @@ export global Duplicates {
     in property <int> groups;
     // The rule is said: personal folders are known.
     in property <bool> rule-said;
+    // The names of the folders always kept that were not found: nothing is
+    // checked beforehand then.
+    in property <[string]> absent-references;
     in property <Size> duplicated;
     in property <string> compared;
     in property <int> minutes;
     in property <[DuplicateRow]> rows;
     in-out property <int> current: 0;
-    // The personal folders holding a copy, for « Garder celles d'un
-    // dossier ».
+    // The personal folders holding a copy, then the folders always kept that
+    // do, for « Garder celles d'un dossier ».
     in property <[string]> quick-folders;
     in property <Size> chosen-size;
     in property <int> chosen-files;

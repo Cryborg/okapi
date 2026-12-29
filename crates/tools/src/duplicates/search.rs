@@ -14,10 +14,11 @@ use okapi_engine::Exclusions;
 use okapi_platform::mount_of;
 
 use super::compare::{self, Comparing, Pass};
+use super::reference::{self, Reference};
 use super::report::DuplicateReport;
 use crate::listing::{
-    self, Cancelled, Found, Listing, Measure, Mounts, Opened, Owners, SearchError, SearchStats,
-    open_roots,
+    self, Cancelled, Found, Listing, Measure, Mounts, Opened, Owners, Root, SearchError,
+    SearchStats,
 };
 use crate::mounts::mounts_below;
 use crate::searching::{Outcome, Searching};
@@ -37,15 +38,22 @@ pub fn default_threads(rotational: Option<bool>) -> NonZeroUsize {
     threads_for(rotational, processors)
 }
 
-/// The threads to read `roots` with: [`default_threads`], each root on the
-/// disk of the mount that holds it, from the table of mounts.
+/// The threads to read `roots` and the `references` that are there with:
+/// [`default_threads`], each on the disk of the mount that holds it, from
+/// the table of mounts.
 #[must_use]
-pub fn threads_for_roots(roots: &[PathBuf]) -> NonZeroUsize {
+pub fn threads_for_roots(roots: &[PathBuf], references: &[Reference]) -> NonZeroUsize {
+    let read: Vec<PathBuf> = roots
+        .iter()
+        .map(PathBuf::as_path)
+        .chain(references.iter().filter_map(Reference::real))
+        .map(PathBuf::from)
+        .collect();
     let mounts = okapi_platform::mounts()
         .inspect_err(|error| tracing::warn!(%error, "mounts unreadable: one thread reads"))
         .ok();
     default_threads(rotational_of(
-        roots,
+        &read,
         mounts.as_ref(),
         okapi_platform::rotational,
     ))
@@ -93,6 +101,19 @@ pub struct SearchOptions {
     pub threads: NonZeroUsize,
     /// What the user never wants touched.
     pub exclusions: Exclusions,
+    /// The folders whose files are compared, wherever they are, and never
+    /// go.
+    pub references: Vec<Reference>,
+}
+
+/// Why a search for copies did not start.
+#[derive(Debug, thiserror::Error)]
+pub enum StartError {
+    #[error(transparent)]
+    Search(#[from] SearchError),
+    /// Every folder to search is a folder of reference or lies in one.
+    #[error("every folder to search is one of reference")]
+    OnlyReferences,
 }
 
 /// What a search has done so far, step by step; the files listed, at every
@@ -142,13 +163,15 @@ impl DuplicateSearch {
     /// interface's (a root on a mount that stopped answering would hold it).
     /// Each is searched where it is (a link is followed to it, none below
     /// it); one given twice is searched once, one inside another as its own.
+    /// The folders of reference are searched too, before them.
     ///
     /// # Errors
     ///
+    /// [`StartError::OnlyReferences`] when nothing found could go;
     /// [`SearchError::NoRoot`] without a root, [`SearchError::Root`] when
     /// one is not a folder that opens, [`SearchError::Thread`] when the
     /// system gives no thread.
-    pub fn start(roots: &[PathBuf], options: SearchOptions) -> Result<Self, SearchError> {
+    pub fn start(roots: &[PathBuf], options: SearchOptions) -> Result<Self, StartError> {
         Self::start_with(
             roots,
             options,
@@ -164,15 +187,16 @@ impl DuplicateSearch {
         options: SearchOptions,
         mounts: Mounts,
         #[cfg(test)] before_read: Option<fn(&std::path::Path)>,
-    ) -> Result<Self, SearchError> {
+    ) -> Result<Self, StartError> {
         let span = tracing::info_span!(
             "duplicates",
             roots = roots.len(),
+            references = options.references.len(),
             min_size = options.min_size,
             threads = options.threads.get()
         );
         let _entered = span.enter();
-        let opened = open_roots(roots)?;
+        let opened = reference::open(roots, &options.references)?;
         let counts = Counts {
             step: Mutex::new(Step::Listing),
             listed: listing::Counts::default(),
@@ -188,7 +212,7 @@ impl DuplicateSearch {
                     cancelled,
                     counts,
                     opened,
-                    &options,
+                    options,
                     mounts,
                     #[cfg(test)]
                     before_read,
@@ -250,7 +274,7 @@ fn search(
     cancelled: &AtomicBool,
     counts: &Counts,
     opened: Opened,
-    options: &SearchOptions,
+    options: SearchOptions,
     mounts: Mounts,
     #[cfg(test)] before_read: Option<fn(&std::path::Path)>,
 ) -> Option<DuplicateReport> {
@@ -282,7 +306,7 @@ fn search(
     let groups = found
         .and_then(|found| compare(counts, found, &comparing, &mut stats))
         .ok()?;
-    let report = DuplicateReport::new(groups, roots, stats);
+    let report = DuplicateReport::new(groups, roots, options.references, stats);
     tracing::info!(
         elapsed = ?started.elapsed(),
         listing = ?listed,
@@ -290,13 +314,16 @@ fn search(
         bytes_read = counts.bytes_read.load(Ordering::Relaxed),
         groups = report.groups().len(),
         gain = report.gain(),
+        copies_of_reference = report.copies_of_reference(),
+        groups_with_reference = report.groups_with_reference(),
         "duplicate search ended"
     );
     Some(report)
 }
 
 /// Groups `found` by size, then by the key of their ends, then of their
-/// whole content.
+/// whole content. A class whose every file is of reference is dropped before
+/// each pass: nothing could go, so nothing more of it is read.
 fn compare(
     counts: &Counts,
     found: Vec<Found>,
@@ -307,15 +334,33 @@ fn compare(
     for file in found {
         by_size.entry(file.status.size).or_default().push(file);
     }
-    let same_size: Vec<Vec<Found>> = by_size
-        .into_values()
-        .filter(|files| files.len() > 1)
-        .collect();
+    let mut only_reference = 0;
+    let mut with_ordinary = |mut classes: Vec<Vec<Found>>| {
+        let before = classes.len();
+        classes.retain(|files| {
+            files
+                .iter()
+                .any(|file| !of_reference(comparing.roots, file.root))
+        });
+        only_reference += before - classes.len();
+        classes
+    };
+    let same_size = with_ordinary(
+        by_size
+            .into_values()
+            .filter(|files| files.len() > 1)
+            .collect(),
+    );
     let candidates = count(&same_size);
     counts.enter(Step::Ends {
         to_read: candidates as u64,
     });
-    let same_ends = compare::split(same_size, Pass::Ends, comparing, &mut stats.dropped)?;
+    let same_ends = with_ordinary(compare::split(
+        same_size,
+        Pass::Ends,
+        comparing,
+        &mut stats.dropped,
+    )?);
     let to_read = same_ends
         .iter()
         .flatten()
@@ -325,14 +370,25 @@ fn compare(
         bytes_to_read: to_read,
     });
     let after_ends = count(&same_ends);
-    let groups = compare::split(same_ends, Pass::Content, comparing, &mut stats.dropped)?;
+    let groups = with_ordinary(compare::split(
+        same_ends,
+        Pass::Content,
+        comparing,
+        &mut stats.dropped,
+    )?);
     tracing::debug!(
         candidates,
         after_ends,
         after_content = count(&groups),
-        "files left after each pass"
+        only_reference,
+        "files left after each pass, classes all of reference dropped"
     );
     Ok(groups)
+}
+
+/// Whether the files below the root of rank `root` are of reference.
+fn of_reference(roots: &[Root], root: usize) -> bool {
+    roots.get(root).is_some_and(|root| root.reference.is_some())
 }
 
 fn count(groups: &[Vec<Found>]) -> usize {

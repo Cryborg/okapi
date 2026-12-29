@@ -4,19 +4,23 @@
 //! It never follows a link, never enters another mount, a hidden folder nor
 //! a project (but one the user chose), and counts a file of several names
 //! once. Copies go to the trash only by identifiers of that report, each
-//! read again just before, never the last of a group ([`trash`]). What it found
+//! read again just before, never the last of a group nor one of a folder of
+//! reference ([`Reference`]) ([`trash`]). What it found
 //! ([`DuplicateReport`]) names each copy by an identifier valid in it only.
 
 mod compare;
+mod reference;
 mod report;
 mod search;
 mod trash;
 
 pub use crate::listing::{SearchError, SearchStats};
 pub use crate::searching::Outcome;
+pub use reference::{Reference, ReferenceRefusal};
 pub use report::{CopyId, DuplicateReport, FileCopy, Group};
 pub use search::{
-    DuplicateSearch, MIN_SIZE, Progress, SearchOptions, default_threads, threads_for_roots,
+    DuplicateSearch, MIN_SIZE, Progress, SearchOptions, StartError, default_threads,
+    threads_for_roots,
 };
 pub use trash::{KeepReason, Refusal, TrashOutcome, TrashReceipt, TrashResult, trash};
 

@@ -58,6 +58,8 @@ pub struct Inputs {
     pub exclusions: Vec<PathBuf>,
     /// The folders the user chose to have emptied, as written.
     pub custom_folders: Vec<PathBuf>,
+    /// The folders whose files the duplicates always keep, as written.
+    pub reference_folders: Vec<PathBuf>,
     /// Every entry of a cleaning is kept in the history.
     pub deletion_log: bool,
     /// An analysis offers what needs the administrator.
@@ -222,19 +224,30 @@ fn read_system() -> Result<Inputs, Problem> {
         tracing::error!(%error, "settings unusable");
         Problem::Settings
     })?;
-    Ok(Inputs {
+    Ok(inputs(
+        settings,
+        variables,
+        okapi_platform::state_directory(),
+    ))
+}
+
+/// What `settings` ask of a scan and of the tools.
+pub(crate) fn inputs(
+    settings: Settings,
+    variables: TemplateVariables,
+    state_directory: Option<PathBuf>,
+) -> Inputs {
+    let paths = |entries: Vec<String>| entries.into_iter().map(PathBuf::from).collect();
+    Inputs {
         variables,
         min_age_minutes: settings.min_age_minutes,
-        exclusions: settings.exclusions.into_iter().map(PathBuf::from).collect(),
-        custom_folders: settings
-            .custom_folders
-            .into_iter()
-            .map(PathBuf::from)
-            .collect(),
+        exclusions: paths(settings.exclusions),
+        custom_folders: paths(settings.custom_folders),
+        reference_folders: paths(settings.reference_folders),
         deletion_log: settings.deletion_log,
         admin_operations: settings.admin_operations,
-        state_directory: okapi_platform::state_directory(),
-    })
+        state_directory,
+    }
 }
 
 /// The minimum age the settings `inputs` ask for at `now`. It does no I/O,
@@ -2296,10 +2309,25 @@ pub mod tests {
             min_age_minutes: None,
             exclusions: Vec::new(),
             custom_folders: Vec::new(),
+            reference_folders: Vec::new(),
             deletion_log: false,
             admin_operations: true,
             state_directory: None,
         }
+    }
+
+    #[test]
+    fn each_list_of_the_settings_reaches_its_own_use() {
+        let settings = Settings {
+            exclusions: vec!["/excluded".to_owned()],
+            custom_folders: vec!["/emptied".to_owned()],
+            reference_folders: vec!["/kept".to_owned()],
+            ..Settings::default()
+        };
+        let read = inputs(settings, TemplateVariables::new(), None);
+        assert_eq!(read.exclusions, [PathBuf::from("/excluded")]);
+        assert_eq!(read.custom_folders, [PathBuf::from("/emptied")]);
+        assert_eq!(read.reference_folders, [PathBuf::from("/kept")]);
     }
 
     /// Seams reading the defaults, whose analysis, if asked for, stops
@@ -2995,6 +3023,7 @@ pub mod tests {
                 min_age_minutes: Some(0),
                 exclusions: Self::excluded(),
                 custom_folders: Vec::new(),
+                reference_folders: Vec::new(),
                 deletion_log: true,
                 admin_operations: true,
                 state_directory: state_directory.map(Path::to_path_buf),

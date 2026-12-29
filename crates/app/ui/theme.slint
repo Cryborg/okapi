@@ -110,6 +110,10 @@ export global Theme {
     // Where to search, the indent of a folder under the home folder: its
     // box lands under the home folder's icon.
     out property <length> picker-child-indent: checkbox + spacing-m;
+    // A folder always kept: beside the cross that takes it out, and the part
+    // of the line its path takes at most.
+    out property <length> reference-cross-margin: 6px;
+    out property <float> reference-path-share: 60%;
     out property <length> empty-icon-box: 88px;
     out property <length> radius-empty-icon: 24px;
     out property <length> empty-width: 560px;

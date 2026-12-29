@@ -3921,7 +3921,7 @@ pub mod tests {
     }
 
     /// The screens the unfolded sidebar leads to, each a stop of Tab.
-    pub const SIDEBAR_ENTRIES: usize = 14;
+    pub const SIDEBAR_ENTRIES: usize = 15;
     /// The groups' titles of the unfolded sidebar, each a stop of Tab.
     pub const SIDEBAR_GROUPS: usize = okapi_store::SidebarGroup::ALL.len();
     /// The stops of Tab in the sidebar of a wide window, every group open:

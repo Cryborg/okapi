@@ -126,6 +126,7 @@ SIDEBAR_GROUPS = {
     "Espace disque": "Nettoyage",
     "Applications": "Logiciels",
     "Mises à jour": "Logiciels",
+    "Moniteur": "Performances",
     "Démarrage": "Performances",
     "Doublons": "Stockage",
     "Gros fichiers": "Stockage",

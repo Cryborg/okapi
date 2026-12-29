@@ -69,9 +69,12 @@ pub(crate) fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
 }
 
 /// `text` on one line, without control characters.
-#[cfg(all(
-    target_os = "linux",
-    any(feature = "disk-health", feature = "protection")
+#[cfg(any(
+    feature = "monitor",
+    all(
+        target_os = "linux",
+        any(feature = "disk-health", feature = "protection")
+    )
 ))]
 pub(crate) fn one_line(text: &str) -> String {
     text.split(|character: char| character.is_whitespace() || character.is_control())

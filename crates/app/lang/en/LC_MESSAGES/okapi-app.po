@@ -5798,3 +5798,101 @@ msgstr "{}. The space is freed when the trash is emptied."
 msgctxt "DownloadsReceipt"
 msgid "Actualiser"
 msgstr "Refresh"
+
+msgctxt "Sidebar"
+msgid "Moniteur"
+msgstr "Monitor"
+
+msgctxt "MonitorWords"
+msgid "{},{}"
+msgstr "{}.{}"
+
+msgctxt "MonitorWords"
+msgid "{} %"
+msgstr "{}%"
+
+msgctxt "MonitorWords"
+msgid "{} Mo/s"
+msgstr "{} MB/s"
+
+msgctxt "MonitorWords"
+msgid "{n} processus"
+msgid_plural "{n} processus"
+msgstr[0] "{n} process"
+msgstr[1] "{n} processes"
+
+msgctxt "MonitorWords"
+msgid "{}, numéro {}, processeur {}, mémoire {}"
+msgstr "{}, number {}, processor {}, memory {}"
+
+msgctxt "MonitorWords"
+msgid "{}, processeur {}, mémoire {}, {}"
+msgstr "{}, processor {}, memory {}, {}"
+
+msgctxt "MonitorWords"
+msgid "{}, processeur {}, mémoire {}"
+msgstr "{}, processor {}, memory {}"
+
+msgctxt "Unavailable"
+msgid "Indisponible"
+msgstr "Unavailable"
+
+msgctxt "MonitorCard"
+msgid "Lecture en cours"
+msgstr "Reading"
+
+msgctxt "MonitorCard"
+msgid "Indisponible"
+msgstr "Unavailable"
+
+msgctxt "MonitorCard"
+msgid "2 min"
+msgstr "2 min"
+
+msgctxt "Rows"
+msgid "Applications"
+msgstr "Applications"
+
+msgctxt "MonitorPage"
+msgid "Moniteur"
+msgstr "Monitor"
+
+msgctxt "MonitorPage"
+msgid "Processeur"
+msgstr "Processor"
+
+msgctxt "MonitorPage"
+msgid "sur {}"
+msgstr "of {}"
+
+msgctxt "MonitorPage"
+msgid "Mémoire"
+msgstr "Memory"
+
+msgctxt "MonitorPage"
+msgid "Swap : {}"
+msgstr "Swap: {}"
+
+msgctxt "MonitorPage"
+msgid "Lecture"
+msgstr "Read"
+
+msgctxt "MonitorPage"
+msgid "Écriture"
+msgstr "Written"
+
+msgctxt "MonitorPage"
+msgid "Disques"
+msgstr "Disks"
+
+msgctxt "MonitorPage"
+msgid "Applications : indisponible"
+msgstr "Applications: unavailable"
+
+msgctxt "MonitorPage"
+msgid "Nom"
+msgstr "Name"
+
+msgctxt "MonitorPage"
+msgid "Lecture des applications en cours"
+msgstr "Reading the applications"

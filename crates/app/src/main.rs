@@ -16,6 +16,7 @@ use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 mod apps;
 mod cleaner;
 mod closing;
+mod curve;
 mod dashboard;
 mod dates;
 mod disk_health;
@@ -28,6 +29,7 @@ mod history;
 mod kept_interface;
 mod kept_selections;
 mod large_files;
+mod monitor;
 #[cfg(target_os = "linux")]
 mod portal;
 mod protection;
@@ -840,7 +842,10 @@ mod tests {
                 ("Mises à jour", Page::Updates),
             ],
         ),
-        ("Performances", &[("Démarrage", Page::Startup)]),
+        (
+            "Performances",
+            &[("Moniteur", Page::Monitor), ("Démarrage", Page::Startup)],
+        ),
         (
             "Stockage",
             &[
@@ -1364,11 +1369,11 @@ mod tests {
         press(Key::Escape);
         assert_eq!(buttons(&window, "Doublons"), 0);
         assert_eq!(window.get_page(), Page::Home);
-        // Above it, the family of the startup screen.
+        // Above it, the family of the monitor.
         press(Key::Backtab);
         press(Key::Return);
         press(Key::Return);
-        assert_eq!(window.get_page(), Page::Startup);
+        assert_eq!(window.get_page(), Page::Monitor);
     }
 
     #[test]
@@ -1665,7 +1670,7 @@ mod tests {
     }
 
     /// Texts the same in both languages.
-    const SAME_IN_ENGLISH: [&str; 34] = [
+    const SAME_IN_ENGLISH: [&str; 35] = [
         "Image",
         "Images",
         "Document",
@@ -1688,6 +1693,7 @@ mod tests {
         "Français",
         "English",
         "{} min",
+        "2 min",
         "{} h",
         "snap",
         "{}, version {}",
@@ -1836,6 +1842,11 @@ mod tests {
         "TopicCard",
         "UpdatesCard",
         "FirewallCard",
+        "MonitorWords",
+        "MonitorCard",
+        "MonitorPage",
+        "Unavailable",
+        "Rows",
         "LocalFold",
         "AccessCard",
         "ProtectionPage",

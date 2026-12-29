@@ -1,0 +1,87 @@
+import { Size } from "cleaner-model.slint";
+import { ReadingState } from "dashboard-model.slint";
+
+// The column the applications are sorted by (`crates/app/src/sorting.rs`).
+export enum MonitorSort { name, processor, memory }
+
+// A figure with one decimal below 10, none above (nor for zero).
+export struct Decimal {
+    whole: int,
+    tenths: int,
+    has-tenths: bool,
+}
+
+// The curves are the commands of paths in a box `Monitor.curve-span` wide
+// and `Monitor.curve-scale` high.
+export struct MonitorProcessor {
+    state: ReadingState,
+    percent: Decimal,
+    line: string,
+    area: string,
+}
+
+export struct MonitorMemory {
+    state: ReadingState,
+    used: Size,
+    total: Size,
+    // Some of the swap is used.
+    swapping: bool,
+    swap-used: Size,
+    line: string,
+    area: string,
+}
+
+// Megabytes each second, every disk together.
+export struct MonitorDisks {
+    state: ReadingState,
+    read: Decimal,
+    written: Decimal,
+    read-line: string,
+    // In dashes.
+    written-line: string,
+}
+
+// A line of the list: an application, or a process of the one unfolded
+// above.
+export struct MonitorRow {
+    process: bool,
+    // Gone while the lines keep their place: its line stays, empty.
+    gone: bool,
+    name: string,
+    // A process's number.
+    pid: int,
+    // An application's: how many it has, and whether they are listed below.
+    processes: int,
+    unfolded: bool,
+    processor: Decimal,
+    memory: Size,
+    // The processes' lines above it, shorter than the others.
+    processes-before: int,
+}
+
+// The monitor: Rust fills it, the page shows it and calls back.
+export global Monitor {
+    in property <MonitorProcessor> processor;
+    in property <MonitorMemory> memory;
+    in property <MonitorDisks> disks;
+    in property <int> curve-span: 1;
+    in property <int> curve-scale: 1;
+    // The room a curve is drawn in, for dashes as long however wide it is.
+    in-out property <length> plot-width;
+    in-out property <length> plot-height;
+
+    in property <ReadingState> list;
+    in property <MonitorSort> sort: MonitorSort.processor;
+    in property <bool> descending: true;
+    in property <[MonitorRow]> rows;
+    // The line the keyboard is on.
+    in-out property <int> current: 0;
+
+    callback sort-by(MonitorSort);
+    // The line at an index, or its application's when it is a process's.
+    callback toggle(int);
+    callback unfold(int);
+    callback fold(int);
+    // The pointer moved over the list, or a key was pressed in it.
+    callback touched();
+}

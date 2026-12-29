@@ -31,6 +31,8 @@ mod ui {
 /// The sizes the mockups draw the window at.
 const LARGE: (u32, u32) = (1280, 800);
 const SMALL: (u32, u32) = (960, 640);
+/// A full high-definition screen, where the columns have room to spare.
+const WIDE: (u32, u32) = (1920, 1080);
 /// Twice as wide as tall, as a hosting site shows a project's picture, and
 /// narrow enough for the Home page to keep the three columns of the mockups.
 const SOCIAL: (u32, u32) = (1440, 720);
@@ -2424,7 +2426,7 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
             app.global::<ui::OldVersions>().set_finding(true);
         }
         other => panic!(
-            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-trash, settings-trash-small, settings-browser, settings-browser-small, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick (each also -small)"
+            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick (each also -small)"
         ),
     }
 }
@@ -2445,6 +2447,8 @@ fn main() {
         });
     let (width, height) = if screen.ends_with("-small") {
         SMALL
+    } else if screen.ends_with("-wide") {
+        WIDE
     } else if screen.ends_with("-social") {
         SOCIAL
     } else {
@@ -2505,6 +2509,7 @@ fn main() {
         }
         "settings"
         | "settings-small"
+        | "settings-wide"
         | "settings-trash"
         | "settings-trash-small"
         | "settings-browser"

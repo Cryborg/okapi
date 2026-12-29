@@ -49,7 +49,7 @@ pub(crate) enum LineState {
     Unreadable(std::io::ErrorKind),
     /// Changed while it was read: no size.
     Changed,
-    /// Another disk, or a part of this one mounted apart: never entered.
+    /// Another disk, or a part of this one mounted apart, not entered.
     OtherMount,
     /// A name of a file counted in the folder `NodeId`: no size here.
     CountedElsewhere(NodeId),
@@ -988,6 +988,7 @@ mod tests {
                 major: 8,
                 minor: device,
             },
+            root: PathBuf::from("/"),
             mount_point: PathBuf::from(point),
             filesystem: "ext4".into(),
             source: "/dev/sda".into(),

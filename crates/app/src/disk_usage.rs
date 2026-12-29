@@ -21,8 +21,8 @@ use jiff::Timestamp;
 use okapi_platform::{MountList, Space};
 use okapi_rules::Language;
 use okapi_tools::disk_usage::{
-    AgainError, FileEntry, FilesError, NodeId, NodeState, Outcome, ReadAgain, ScanError, UsageScan,
-    View, default_threads, shares_data,
+    AgainError, Extent, FileEntry, FilesError, NodeId, NodeState, Outcome, ReadAgain, ScanError,
+    UsageScan, View, default_threads, shares_data,
 };
 use okapi_tools::monitor::{Unavailable, Volume, VolumeKind, VolumeSpace};
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
@@ -665,7 +665,7 @@ impl DiskUsageScreen {
             .spawn(move || {
                 // Given up, or the screen gone: then nobody waits, and the
                 // analysis refused stops as it is dropped.
-                let _ = sender.send(UsageScan::start(&root, threads));
+                let _ = sender.send(UsageScan::start(&root, threads, Extent::Disk));
             });
         if let Err(error) = spawned {
             tracing::warn!(%error, "disk usage not started");

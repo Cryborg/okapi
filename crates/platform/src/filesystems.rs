@@ -161,6 +161,7 @@ mod tests {
         let mount = |point: &str, filesystem: &str| Mount {
             id: 1,
             device: Device { major: 0, minor: 1 },
+            root: PathBuf::from("/"),
             mount_point: PathBuf::from(point),
             filesystem: filesystem.to_owned(),
             source: String::new(),

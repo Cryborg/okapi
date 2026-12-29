@@ -248,6 +248,7 @@ mod tests {
                 major: device.0,
                 minor: device.1,
             },
+            root: PathBuf::from("/"),
             mount_point: PathBuf::from(point),
             filesystem: filesystem.to_owned(),
             source: source.to_owned(),

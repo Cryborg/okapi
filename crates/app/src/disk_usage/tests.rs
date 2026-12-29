@@ -630,6 +630,7 @@ fn mount(minor: u32, point: PathBuf) -> Mount {
     Mount {
         id: minor,
         device: Device { major: 8, minor },
+        root: PathBuf::from("/"),
         mount_point: point,
         filesystem: "ext4".to_owned(),
         source: "/dev/sda".to_owned(),

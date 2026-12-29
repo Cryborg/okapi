@@ -411,6 +411,7 @@ mod tests {
         okapi_platform::Mount {
             id: 1,
             device: okapi_platform::Device { major: 8, minor: 1 },
+            root: PathBuf::from("/"),
             mount_point: PathBuf::from(point),
             filesystem: "ext4".to_owned(),
             source: source.to_owned(),

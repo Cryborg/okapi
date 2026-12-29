@@ -47,6 +47,9 @@ pub enum MountClass {
 pub struct Mount {
     pub id: u32,
     pub device: Device,
+    /// The folder of its filesystem it shows: `/` most often, `/@home` for a
+    /// btrfs subvolume, the folder a bind mount repeats.
+    pub root: PathBuf,
     pub mount_point: PathBuf,
     pub filesystem: String,
     pub source: String,
@@ -140,7 +143,7 @@ fn parse_line(line: &[u8]) -> Option<Mount> {
         major: major.parse().ok()?,
         minor: minor.parse().ok()?,
     };
-    let _root = fields.next()?;
+    let root = path_from_bytes(unescape(fields.next()?));
     let mount_point = path_from_bytes(unescape(fields.next()?));
     let _options = fields.next()?;
     fields.find(|field| *field == b"-")?;
@@ -150,6 +153,7 @@ fn parse_line(line: &[u8]) -> Option<Mount> {
     Some(Mount {
         id,
         device,
+        root,
         mount_point,
         filesystem,
         source,
@@ -232,7 +236,7 @@ mod tests {
 33 24 0:60 / /mnt/nas rw shared:41 - nfs4 nas:/photos rw
 34 24 0:61 / / rw shared:42 - zfs rpool/ROOT/ubuntu rw
 35 24 0:62 / /home/ana rw shared:43 - zfs rpool/USERDATA/ana rw
-36 24 0:70 / /media/My\\040Disk rw shared:44 - btrfs /dev/mapper/backup rw
+36 24 0:70 /@/My\\040Data /media/My\\040Disk rw shared:44 - btrfs /dev/mapper/backup rw
 37 24 0:70
 38 24 0:23 / /tmp rw shared:45 - tmpfs tmpfs rw
 ";
@@ -292,6 +296,13 @@ mod tests {
             .find(|mount| mount.filesystem == "nfs4")
             .unwrap();
         assert_eq!(nas.source, "nas:/photos");
+        assert_eq!(nas.root, std::path::Path::new("/"));
+        let subvolume = list
+            .mounts
+            .iter()
+            .find(|mount| mount.filesystem == "btrfs")
+            .unwrap();
+        assert_eq!(subvolume.root, std::path::Path::new("/@/My Data"));
     }
 
     #[cfg(unix)]

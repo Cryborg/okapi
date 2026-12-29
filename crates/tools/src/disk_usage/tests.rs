@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use okapi_platform::{Device, Mount, MountClass, MountList};
+
 use super::*;
 
 /// How long a test waits for an analysis: a deadlock fails, it never hangs.
@@ -69,20 +71,42 @@ fn oracle(root: &Path) -> Size {
 /// never told of the end shows as a slow test, not a passing one.
 fn analyzed(root: &Path, count: usize) -> UsageScan {
     let started = Instant::now();
-    let scan = UsageScan::start(root, threads(count)).unwrap();
+    let scan = UsageScan::start(root, threads(count), Extent::Disk).unwrap();
     assert_eq!(scan.wait(WAIT), Some(Outcome::Complete));
     assert!(started.elapsed() < WAIT / 4, "{:?}", started.elapsed());
     scan
 }
 
-/// The table of mounts of a machine without any below the root.
-fn no_mounts(_root: &Path) -> (BTreeSet<PathBuf>, Option<String>) {
-    (BTreeSet::new(), None)
+/// No table of mounts.
+fn no_mounts(_root: &Path) -> MountList {
+    MountList::default()
+}
+
+/// A mount of `filesystem`, its device `minor`, showing the folder `root` of
+/// it at `point`.
+fn mount(filesystem: &str, minor: u32, root: &str, point: PathBuf) -> Mount {
+    Mount {
+        id: 1,
+        device: Device { major: 0, minor },
+        root: root.into(),
+        mount_point: point,
+        filesystem: filesystem.to_owned(),
+        source: "/dev/sda".to_owned(),
+        class: MountClass::Block,
+    }
+}
+
+fn mounted(mounts: Vec<Mount>) -> MountList {
+    MountList {
+        mounts,
+        malformed: 0,
+    }
 }
 
 /// The analysis of `root` with `hook` before each folder read, to its end.
 fn hooked(root: &Path, count: usize, hook: fn(&Path) -> bool) -> UsageScan {
-    let scan = UsageScan::start_with(root, threads(count), no_mounts, Some(hook)).unwrap();
+    let scan =
+        UsageScan::start_with(root, threads(count), Extent::Disk, no_mounts, Some(hook)).unwrap();
     assert_eq!(scan.wait(WAIT), Some(Outcome::Complete));
     scan
 }
@@ -247,8 +271,8 @@ fn a_mount_point_is_never_entered() {
 }
 
 /// The folder `listed` of the tests below, said a mount point by the table.
-fn listed_mount(root: &Path) -> (BTreeSet<PathBuf>, Option<String>) {
-    (BTreeSet::from([root.join("listed")]), None)
+fn listed_mount(root: &Path) -> MountList {
+    mounted(vec![mount("ext4", 1, "/", root.join("listed"))])
 }
 
 #[test]
@@ -259,7 +283,7 @@ fn a_mount_point_of_the_table_is_never_read() {
     // `listed` a link: read, it would count as one entry.
     let elsewhere = tempfile::tempdir().unwrap();
     symlink(elsewhere.path(), root.join("listed")).unwrap();
-    let scan = UsageScan::start_with(root, threads(2), listed_mount, None).unwrap();
+    let scan = UsageScan::start_with(root, threads(2), Extent::Disk, listed_mount, None).unwrap();
     assert_eq!(scan.wait(WAIT), Some(Outcome::Complete));
     let entry = find(&scan, &["listed"]);
     assert_eq!(entry.state, NodeState::OtherMount);
@@ -273,15 +297,22 @@ fn a_mount_point_of_the_table_is_never_read() {
 }
 
 /// The table says the root a mount point too.
-fn root_mounted(root: &Path) -> (BTreeSet<PathBuf>, Option<String>) {
-    (BTreeSet::from([root.to_path_buf()]), None)
+fn root_mounted(root: &Path) -> MountList {
+    mounted(vec![mount("ext4", 1, "/", root.to_path_buf())])
 }
 
 #[test]
 fn a_root_that_is_a_mount_point_is_read() {
     let temporary = tempfile::tempdir().unwrap();
     file(&temporary.path().join("f"), 1);
-    let scan = UsageScan::start_with(temporary.path(), threads(1), root_mounted, None).unwrap();
+    let scan = UsageScan::start_with(
+        temporary.path(),
+        threads(1),
+        Extent::Disk,
+        root_mounted,
+        None,
+    )
+    .unwrap();
     assert_eq!(scan.wait(WAIT), Some(Outcome::Complete));
     let root = scan.view(NodeId::ROOT).unwrap().directory;
     assert_eq!(root.state, NodeState::Read);
@@ -405,7 +436,14 @@ fn a_cancellation_in_the_middle_of_a_folder_leaves_it_partial() {
     for name in ["a", "b", "c"] {
         file(&root.join(name), 1);
     }
-    let scan = UsageScan::start_with(&root, threads(1), no_mounts, Some(cancel_at_root)).unwrap();
+    let scan = UsageScan::start_with(
+        &root,
+        threads(1),
+        Extent::Disk,
+        no_mounts,
+        Some(cancel_at_root),
+    )
+    .unwrap();
     assert_eq!(scan.wait(WAIT), Some(Outcome::Cancelled));
     let root_entry = settled_root(&scan);
     assert_eq!(root_entry.state, NodeState::Read);
@@ -422,8 +460,14 @@ fn the_files_of_a_folder_cut_short_never_read_a_mount_point() {
     // listed as one.
     let elsewhere = tempfile::tempdir().unwrap();
     symlink(elsewhere.path(), root.join("listed")).unwrap();
-    let scan =
-        UsageScan::start_with(&root, threads(1), listed_mount, Some(cancel_at_root)).unwrap();
+    let scan = UsageScan::start_with(
+        &root,
+        threads(1),
+        Extent::Disk,
+        listed_mount,
+        Some(cancel_at_root),
+    )
+    .unwrap();
     assert_eq!(scan.wait(WAIT), Some(Outcome::Cancelled));
     assert_eq!(settled_root(&scan).state, NodeState::Read);
     let (files, _) = scan.files(NodeId::ROOT).unwrap();
@@ -479,7 +523,14 @@ fn a_folder_removed_before_its_reading_leaves_no_doubt() {
     for name in ["a", "b", "c"] {
         file(&root.join(name).join("f"), 1);
     }
-    let scan = UsageScan::start_with(&root, threads(1), no_mounts, Some(remove_siblings)).unwrap();
+    let scan = UsageScan::start_with(
+        &root,
+        threads(1),
+        Extent::Disk,
+        no_mounts,
+        Some(remove_siblings),
+    )
+    .unwrap();
     assert_eq!(scan.wait(WAIT), Some(Outcome::Complete));
     let view = scan.view(NodeId::ROOT).unwrap();
     let gone = view
@@ -497,7 +548,8 @@ fn a_panic_in_a_thread_leaves_one_folder_unread_and_the_analysis_ends() {
     let root = temporary.path();
     file(&root.join("boom/lost"), 1);
     file(&root.join("fine/kept"), 1);
-    let scan = UsageScan::start_with(root, threads(1), no_mounts, Some(boom)).unwrap();
+    let scan =
+        UsageScan::start_with(root, threads(1), Extent::Disk, no_mounts, Some(boom)).unwrap();
     assert_eq!(scan.wait(WAIT), Some(Outcome::Complete));
     assert_eq!(
         find(&scan, &["boom"]).state,
@@ -581,8 +633,8 @@ fn a_root_replaced_since_the_analysis_is_not_listed() {
 }
 
 /// `root/sub/listed` said a mount point by the table.
-fn nested_mount(root: &Path) -> (BTreeSet<PathBuf>, Option<String>) {
-    (BTreeSet::from([root.join("sub/listed")]), None)
+fn nested_mount(root: &Path) -> MountList {
+    mounted(vec![mount("ext4", 1, "/", root.join("sub/listed"))])
 }
 
 /// Cancels the analysis as it reads the folder `sub`.
@@ -597,7 +649,14 @@ fn the_files_of_a_nested_folder_cut_short_never_read_a_mount_point() {
     file(&root.join("sub/kept"), 1);
     let elsewhere = tempfile::tempdir().unwrap();
     symlink(elsewhere.path(), root.join("sub/listed")).unwrap();
-    let scan = UsageScan::start_with(root, threads(1), nested_mount, Some(cancel_at_sub)).unwrap();
+    let scan = UsageScan::start_with(
+        root,
+        threads(1),
+        Extent::Disk,
+        nested_mount,
+        Some(cancel_at_sub),
+    )
+    .unwrap();
     assert_eq!(scan.wait(WAIT), Some(Outcome::Cancelled));
     let started = Instant::now();
     let sub = loop {
@@ -649,7 +708,7 @@ fn a_mount_missed_by_the_table_is_still_never_entered() {
         eprintln!("skipped: no mount under /dev");
         return;
     };
-    let scan = UsageScan::start_with(dev, threads(2), no_mounts, None).unwrap();
+    let scan = UsageScan::start_with(dev, threads(2), Extent::Disk, no_mounts, None).unwrap();
     assert_eq!(scan.wait(WAIT), Some(Outcome::Complete));
     let entry = find(&scan, &[mounted]);
     assert_eq!(entry.state, NodeState::OtherMount);
@@ -823,7 +882,7 @@ fn a_root_that_is_a_file_is_refused_and_a_link_is_followed_there_only() {
     fs::create_dir(root.join("folder")).unwrap();
     symlink(root.join("folder"), root.join("link")).unwrap();
     assert!(matches!(
-        UsageScan::start(&plain, threads(1)),
+        UsageScan::start(&plain, threads(1), Extent::Disk),
         Err(ScanError::Root(_))
     ));
     // Given by its link, the folder is analyzed where it is.
@@ -979,7 +1038,8 @@ fn nothing_is_read_again_while_a_thread_of_the_analysis_stopped_still_reads() {
     let temporary = tempfile::tempdir().unwrap();
     let root = temporary.path();
     file(&root.join("held/f"), 1);
-    let scan = UsageScan::start_with(root, threads(1), no_mounts, Some(hold_held)).unwrap();
+    let scan =
+        UsageScan::start_with(root, threads(1), Extent::Disk, no_mounts, Some(hold_held)).unwrap();
     hold_until(&HELD);
     scan.cancel();
     let again = || scan.read_again(NodeId::ROOT, threads(1), &AtomicBool::new(false));
@@ -1067,6 +1127,7 @@ fn a_folder_moved_while_it_is_read_again_is_left_as_it_was() {
         find(&scan, &["moving"]).id,
         threads(2),
         &AtomicBool::new(false),
+        MountList::default,
         Some(move_away),
     );
     assert!(matches!(again, Err(AgainError::Folder(FilesError::Gone))));
@@ -1102,7 +1163,13 @@ fn a_second_reading_stopped_leaves_the_first_whole() {
     let before = scan.view(NodeId::ROOT).unwrap();
     file(&root.join("sub/new"), 40);
     let sub = find(&scan, &["sub"]).id;
-    let again = scan.read_again_with(sub, threads(2), &STOP_AGAIN, Some(stop_at_endless));
+    let again = scan.read_again_with(
+        sub,
+        threads(2),
+        &STOP_AGAIN,
+        MountList::default,
+        Some(stop_at_endless),
+    );
     BACK.store(true, Ordering::SeqCst);
     assert!(matches!(again, Err(AgainError::Stopped)));
     assert_eq!(scan.view(NodeId::ROOT).unwrap(), before);
@@ -1111,8 +1178,8 @@ fn a_second_reading_stopped_leaves_the_first_whole() {
 
 /// The table of mounts of a machine without any below the root, itself on
 /// ext4.
-fn on_ext4(_root: &Path) -> (BTreeSet<PathBuf>, Option<String>) {
-    (BTreeSet::new(), Some("ext4".to_owned()))
+fn on_ext4(root: &Path) -> MountList {
+    mounted(vec![mount("ext4", 1, "/", root.to_path_buf())])
 }
 
 /// `a` (a file of its own, and one that `b` names too) and `b`, below the
@@ -1136,7 +1203,7 @@ fn freed(scan: &UsageScan, names: &[&str]) -> Option<u64> {
 
 /// The analysis of `root`, on ext4 as far as it knows, once settled.
 fn settled_on_ext4(root: &Path, hook: Option<fn(&Path) -> bool>) -> UsageScan {
-    let scan = UsageScan::start_with(root, threads(1), on_ext4, hook).unwrap();
+    let scan = UsageScan::start_with(root, threads(1), Extent::Disk, on_ext4, hook).unwrap();
     let started = Instant::now();
     while !scan.settled() && started.elapsed() < WAIT {
         std::thread::yield_now();
@@ -1230,13 +1297,220 @@ fn what_a_removal_frees_is_not_told_where_files_share_their_data_otherwise() {
     let temporary = tempfile::tempdir().unwrap();
     let root = temporary.path();
     sharing(root);
-    let on_btrfs = |_: &Path| (BTreeSet::new(), Some("btrfs".to_owned()));
+    let on_btrfs = |root: &Path| mounted(vec![mount("btrfs", 1, "/", root.to_path_buf())]);
     for mounts in [on_btrfs, no_mounts] {
-        let scan = UsageScan::start_with(root, threads(1), mounts, None).unwrap();
+        let scan = UsageScan::start_with(root, threads(1), Extent::Disk, mounts, None).unwrap();
         assert_eq!(scan.wait(WAIT), Some(Outcome::Complete));
         assert_eq!(freed(&scan, &["a"]), None);
         let (files, _) = scan.files(find(&scan, &["a"]).id).unwrap();
         assert_eq!(files.len(), 2);
         assert!(files.iter().all(|file| file.freed.is_none()));
     }
+}
+
+/// A system on btrfs in `root`: `home` a subvolume mounted apart, another
+/// one below it at `home/ana/deep`, `home/export` a folder of the system
+/// mounted once more, `usb` another disk. Every file takes its own size.
+fn subvolumes(root: &Path) -> Vec<Mount> {
+    vec![
+        mount("btrfs", 1, "/root", root.to_path_buf()),
+        mount("btrfs", 1, "/home", root.join("home")),
+        mount("btrfs", 1, "/deep", root.join("home/ana/deep")),
+        mount("btrfs", 1, "/root/srv", root.join("home/export")),
+        mount("ext4", 2, "/", root.join("usb")),
+    ]
+}
+
+/// The folders of [`subvolumes`], in a sandbox.
+fn system() -> tempfile::TempDir {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    file(&root.join("etc/f"), 1);
+    file(&root.join("home/ana/f"), 2);
+    file(&root.join("home/ana/deep/f"), 4);
+    file(&root.join("home/export/f"), 8);
+    file(&root.join("usb/f"), 16);
+    temporary
+}
+
+/// The analysis of [`system`], as far as `extent`, to its end.
+fn analyzed_system(root: &Path, extent: Extent) -> UsageScan {
+    let table = |root: &Path| mounted(subvolumes(root));
+    let scan = UsageScan::start_with(root, threads(2), extent, table, None).unwrap();
+    assert_eq!(scan.wait(WAIT), Some(Outcome::Complete));
+    scan
+}
+
+/// What `root` takes but the folders at `left_out` below it.
+fn oracle_without(root: &Path, left_out: &[&str]) -> Size {
+    left_out.iter().fold(oracle(root), |total, name| {
+        let out = oracle(&root.join(name));
+        Size {
+            allocated: total.allocated - out.allocated,
+            apparent: total.apparent - out.apparent,
+            files: total.files - out.files,
+        }
+    })
+}
+
+#[test]
+fn a_part_of_the_disk_mounted_below_counts_in_the_folders_above_it() {
+    let system = system();
+    let root = system.path();
+    let scan = analyzed_system(root, Extent::Disk);
+    let home = root.join("home");
+    for (names, taken) in [
+        (&["home", "ana", "deep"][..], oracle(&home.join("ana/deep"))),
+        (&["home", "ana"], oracle(&home.join("ana"))),
+        (&["home"], oracle_without(&home, &["export"])),
+        (&[], oracle_without(root, &["home/export", "usb"])),
+    ] {
+        let entry = find(&scan, names);
+        assert_eq!(
+            (entry.state, entry.total, entry.partial),
+            (NodeState::Read, taken, false),
+            "{names:?}"
+        );
+    }
+    for names in [&["home", "export"][..], &["usb"]] {
+        let entry = find(&scan, names);
+        assert_eq!(
+            (entry.state, entry.total),
+            (NodeState::OtherMount, Size::default()),
+            "{names:?}"
+        );
+    }
+}
+
+#[test]
+fn an_analysis_of_a_mount_alone_enters_no_part_of_its_disk() {
+    let system = system();
+    let root = system.path();
+    let scan = analyzed_system(root, Extent::Mount);
+    assert_eq!(find(&scan, &["home"]).state, NodeState::OtherMount);
+    assert_eq!(
+        find(&scan, &[]).total,
+        oracle_without(root, &["home", "usb"])
+    );
+}
+
+#[test]
+fn a_folder_below_a_part_entered_is_read_again_only_if_it_is_the_same() {
+    let system = system();
+    let root = system.path();
+    let scan = analyzed_system(root, Extent::Disk);
+    let home = find(&scan, &["home"]).id;
+    let ana = find(&scan, &["home", "ana"]).id;
+    let deep = find(&scan, &["home", "ana", "deep"]).id;
+    for folder in [home, ana, deep] {
+        assert!(scan.files(folder).is_ok(), "{folder:?}");
+    }
+    // The part itself moved, what it holds with it, then another in its place.
+    fs::rename(root.join("home/ana/deep"), root.join("deep.away")).unwrap();
+    assert!(matches!(scan.files(deep), Err(FilesError::Gone)));
+    fs::create_dir(root.join("home/ana/deep")).unwrap();
+    assert!(matches!(scan.files(deep), Err(FilesError::Changed)));
+    // A folder of a part, replaced.
+    fs::rename(root.join("home/ana"), root.join("ana.away")).unwrap();
+    fs::create_dir(root.join("home/ana")).unwrap();
+    assert!(matches!(scan.files(ana), Err(FilesError::Changed)));
+    assert!(scan.files(home).is_ok());
+}
+
+/// Reads the folder at `names` again, `table` the mounts as they are now.
+fn read_again_among(scan: &UsageScan, names: &[&str], table: Vec<Mount>) {
+    let again = scan
+        .read_again_with(
+            find(scan, names).id,
+            threads(2),
+            &AtomicBool::new(false),
+            || mounted(table),
+            None,
+        )
+        .unwrap();
+    assert!(scan.replace(again));
+}
+
+#[test]
+fn a_folder_read_again_enters_the_parts_entered_before_and_no_other() {
+    let system = system();
+    let root = &system.path().canonicalize().unwrap();
+    let scan = analyzed_system(root, Extent::Disk);
+    file(&root.join("home/ana/deep/new"), 32);
+
+    // From `home`, the folder of the system mounted there shows nothing seen.
+    read_again_among(&scan, &["home"], subvolumes(root));
+    let home = oracle_without(&root.join("home"), &["export"]);
+    assert_eq!(find(&scan, &["home"]).total, home);
+    assert_eq!(
+        find(&scan, &["home", "export"]).state,
+        NodeState::OtherMount
+    );
+    let deep = find(&scan, &["home", "ana", "deep"]).id;
+    assert_eq!(scan.files(deep).unwrap().0.len(), 2);
+
+    // Another disk, then another subvolume, mounted there since.
+    let whole = find(&scan, &[]).total;
+    for (minor, shown) in [(2, "/deep"), (1, "/other")] {
+        let mut table = subvolumes(root);
+        table.push(mount("btrfs", minor, shown, root.join("home/ana/deep")));
+        read_again_among(&scan, &["home"], table);
+        let deep = find(&scan, &["home", "ana", "deep"]);
+        assert_eq!(deep.state, NodeState::OtherMount, "{minor} {shown}");
+        assert!(find(&scan, &[]).total.allocated < whole.allocated);
+    }
+    read_again_among(&scan, &["home"], subvolumes(root));
+    assert_eq!(find(&scan, &[]).total, whole);
+}
+
+/// Puts another folder in the place of `deep` as it is about to be read.
+fn swap_deep(path: &Path) -> bool {
+    if path.file_name() == Some(OsStr::new("deep")) {
+        fs::rename(path, path.with_extension("away")).unwrap();
+        fs::create_dir(path).unwrap();
+    }
+    false
+}
+
+#[test]
+fn a_part_replaced_since_it_was_listed_is_not_read() {
+    let system = system();
+    let table = |root: &Path| mounted(subvolumes(root));
+    let scan = UsageScan::start_with(
+        system.path(),
+        threads(1),
+        Extent::Disk,
+        table,
+        Some(swap_deep),
+    )
+    .unwrap();
+    assert_eq!(scan.wait(WAIT), Some(Outcome::Complete));
+    let deep = find(&scan, &["home", "ana", "deep"]);
+    assert_eq!(deep.state, NodeState::Changed);
+}
+
+/// `/sys/fs/cgroup`, a mount of the machine, said a part of the disk of
+/// `/sys/fs`.
+#[test]
+fn a_part_that_is_a_real_mount_is_entered_and_its_folders_read_again() {
+    let cgroup = Path::new("/sys/fs/cgroup");
+    if okapi_platform::mount_root(cgroup).ok().flatten() != Some(true) {
+        eprintln!("skipped: no cgroup mount");
+        return;
+    }
+    let table = |root: &Path| {
+        mounted(vec![
+            mount("btrfs", 1, "/fs", root.to_path_buf()),
+            mount("btrfs", 1, "/cgroup", root.join("cgroup")),
+        ])
+    };
+    let root = cgroup.parent().unwrap();
+    let scan = UsageScan::start_with(root, threads(2), Extent::Disk, table, None).unwrap();
+    assert_eq!(scan.wait(WAIT), Some(Outcome::Complete));
+    let entered = find(&scan, &["cgroup"]);
+    assert_eq!(entered.state, NodeState::Read);
+    assert!(scan.files(entered.id).is_ok());
+    // The groups of a system come and go.
+    let below = scan.view(entered.id).unwrap().children;
+    assert!(below.iter().any(|child| scan.files(child.id).is_ok()));
 }

@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use crate::disk_usage::{NodeId, Outcome, UsageScan};
+use crate::disk_usage::{Extent, NodeId, Outcome, UsageScan};
 
 /// How long a wait for the end lasts, between two looks at whether to stop.
 const WAIT_STEP: Duration = Duration::from_millis(100);
@@ -43,7 +43,7 @@ pub fn measure(folder: &Path, stop: &AtomicBool) -> Measured {
         }
         Ok(_) => {}
     }
-    let scan = match UsageScan::start(folder, NonZeroUsize::MIN) {
+    let scan = match UsageScan::start(folder, NonZeroUsize::MIN, Extent::Mount) {
         Ok(scan) => scan,
         Err(error) => {
             tracing::debug!(path = %folder.display(), %error, "folder not measured");

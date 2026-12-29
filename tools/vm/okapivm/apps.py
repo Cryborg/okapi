@@ -73,7 +73,7 @@ def open_page(bench: Bench) -> None:
 
 
 def readings(bench: Bench) -> int:
-    return sum(1 for event in common.journal(bench) if event.get("fields", {}).get("message") == READ_TO_END)
+    return len(common.traced(bench, READ_TO_END))
 
 
 def wait_read(bench: Bench, count: int) -> None:
@@ -180,11 +180,6 @@ def last_uninstall(bench: Bench) -> dict | None:
     assert isinstance(history, list)
     lines = [line for line in history if line.get("kind") == UNINSTALL_KIND]
     return lines[-1] if lines else None
-
-
-def traced(bench: Bench, message: str) -> list[dict]:
-    """The fields of each event of the interface's journal with `message`."""
-    return [event["fields"] for event in common.journal(bench) if event.get("fields", {}).get("message") == message]
 
 
 def shown(bench: Bench, messages: tuple[str, ...]) -> int:

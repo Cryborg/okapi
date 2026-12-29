@@ -101,11 +101,11 @@ def found(bench: Bench) -> None:
         row = apps.leftover(bench, path)
         bench.check(said in row["name"] and "checked" not in row["states"],
                     f"RST-001: {entry} leaves a folder proposed, unchecked ({row['name']!r})")
-    proposed = [fields["path"] for fields in apps.traced(bench, "leftover proposed")]
+    proposed = [fields["path"] for fields in common.traced(bench, "leftover proposed")]
     bench.check(not any(path.endswith(INSTALLED.name) for path in proposed) and len(proposed) == 5,
                 f"RST-001: the folder of a snap installed is not proposed ({proposed})")
 
-    withheld = {fields["path"].rsplit("/", 1)[1]: fields["reason"] for fields in apps.traced(bench, WITHHELD)}
+    withheld = {fields["path"].rsplit("/", 1)[1]: fields["reason"] for fields in common.traced(bench, WITHHELD)}
     expected = {path.rsplit("/", 1)[1]: reason
                 for path, reason in ((MOUNTED, "Mount"), (FOREIGN, "Foreign"), (CLOSED, "Io("))}
     bench.check(withheld.keys() == expected.keys()

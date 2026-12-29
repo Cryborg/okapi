@@ -27,9 +27,6 @@ LOCK_SECONDS = 25
 # As dpkg takes it, by fcntl: it does not see the lock of flock(1).
 HOLD_LOCK = (f"import fcntl, time; lock = open({DPKG_LOCK!r}, 'w'); fcntl.lockf(lock, fcntl.LOCK_EX); "
              f"time.sleep({LOCK_SECONDS})")
-PACKAGEKIT = "packagekit"
-PACKAGEKIT_BUS_SERVICE = "/usr/share/dbus-1/system-services/org.freedesktop.PackageKit.service"
-PACKAGEKIT_BUS_HIDDEN = f"{PACKAGEKIT_BUS_SERVICE}.okapi-vm"
 
 EDITOR = common.Package("okapi-vm-editor")
 PLUGIN = common.Package("okapi-vm-plugin", application=False, fields=(("Depends", EDITOR.name),))
@@ -92,7 +89,7 @@ def list_changed(bench: Bench) -> None:
     apps.confirm(bench)
     bench.ui.wait(pattern=f"^Ce qui partirait : .*{VIEWER_PLUGIN.name}", timeout=60)
     bench.check(installed(bench, VIEWER, VIEWER_PLUGIN) == [VIEWER.name, VIEWER_PLUGIN.name]
-                and bool(apps.traced(bench, "what would go changed since it was shown: nothing removed")),
+                and bool(common.traced(bench, "what would go changed since it was shown: nothing removed")),
                 f"APP-009: {VIEWER_PLUGIN.name} installed meanwhile: nothing removed, the new list shown")
     bench.ui.click(apps.CANCEL, role=apps.BUTTON)
 
@@ -149,7 +146,7 @@ def close_twice(bench: Bench) -> None:
     bench.key("Alt+F4")
     bench.ui.wait("Une désinstallation est en cours. Fermez encore Okapi pour le quitter quand même : elle se "
                   "terminera sans lui, et ne sera pas inscrite à l'historique.", timeout=30)
-    bench.check(bool(apps.traced(bench, "closing asked during an uninstallation: held once")),
+    bench.check(bool(common.traced(bench, "closing asked during an uninstallation: held once")),
                 "APP-012, NAV-011: the first closing is held, the dialog says why")
     bench.screenshot("fermeture-retenue")
     before = len(common.read_store(bench, common.HISTORY) or [])
@@ -166,18 +163,12 @@ def close_twice(bench: Bench) -> None:
 def service_absent(bench: Bench) -> None:
     # Stopped while dpkg still writes, PackageKit leaves the debs unreadable.
     bench.root("while pgrep --exact dpkg > /dev/null; do sleep 0.2; done")
-    bench.root(" && ".join([
-        shlex.join(["systemctl", "stop", PACKAGEKIT]),
-        shlex.join(["mv", PACKAGEKIT_BUS_SERVICE, PACKAGEKIT_BUS_HIDDEN]),
-        shlex.join(["busctl", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
-                    "ReloadConfig"]),
-    ]))
+    common.hide_packagekit(bench)
     bench.launch_app()
     apps.open_page(bench)
     apps.ask_uninstall(bench, ABSENT.name, step=apps.FAILED)
     bench.check("Le service de désinstallation est absent de ce système." in apps.labels(bench)
                 and installed(bench, ABSENT), "APP-010: PackageKit absent: said, nothing removed")
-    bench.root(shlex.join(["mv", PACKAGEKIT_BUS_HIDDEN, PACKAGEKIT_BUS_SERVICE]))
 
 
 def run(bench: Bench) -> None:

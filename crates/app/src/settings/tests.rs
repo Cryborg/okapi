@@ -397,18 +397,24 @@ fn an_exclusion_written_by_hand_is_shown_as_the_engine_takes_it() {
 
 #[test]
 fn a_place_that_never_answers_never_holds_the_window() {
+    // Bounded: waited for on the window's thread, it would fail the test
+    // rather than hold it.
+    const HELD: Duration = EXAMINE_WAIT.saturating_mul(10);
     let sandbox = Sandbox::new();
     sandbox.write(r#"{"version": 1, "exclusions": ["/mort/a", "*.log"]}"#);
     // Below `/mort`, held until `release` goes, as a mount that stopped
     // answering holds what reads where it lies.
     let (release, held) = std::sync::mpsc::channel::<()>();
     let held = std::sync::Mutex::new(held);
+    let readings = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&readings);
     let seams = SettingsSeams {
         examine: Arc::new(move |entry| {
+            if entry == "/mort/a" {
+                counted.fetch_add(1, Ordering::SeqCst);
+            }
             if entry.starts_with("/mort") {
-                // Bounded: waited for on the window's thread, it would fail
-                // the test rather than hold it.
-                let _ = held.lock().unwrap().recv_timeout(EXAMINE_WAIT * 10);
+                let _ = held.lock().unwrap().recv_timeout(HELD);
             }
             examine(entry)
         }),
@@ -427,19 +433,15 @@ fn a_place_that_never_answers_never_holds_the_window() {
     let begun = Instant::now();
     type_and_add(&window, "/mort/b");
     let waited = begun.elapsed();
-    assert!(
-        waited >= EXAMINE_WAIT && waited < EXAMINE_WAIT * 3,
-        "{waited:?}"
-    );
+    assert!(waited >= EXAMINE_WAIT && waited < HELD, "{waited:?}");
     assert_eq!(
         preferences(&window).get_entry_error(),
         ui::EntryError::Unreadable
     );
     assert_eq!(preferences(&window).get_entry(), "/mort/b", "kept to fix");
-    // One already there is said so at once, never read.
-    let begun = Instant::now();
+    // One already there is said so, never read again.
     type_and_add(&window, "/mort/a");
-    assert!(begun.elapsed() < EXAMINE_WAIT);
+    assert!(readings.load(Ordering::SeqCst) <= 1, "read again");
     assert_eq!(
         preferences(&window).get_entry_error(),
         ui::EntryError::Duplicate

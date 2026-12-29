@@ -18,7 +18,7 @@ use slint::Model as _;
 
 use super::*;
 use crate::apps::{AppsSeams, READ_EVERY};
-use crate::cleaner::tests::{button, press, seams_never_scanning, shows};
+use crate::cleaner::tests::{button, checkbox, press, seams_never_scanning, shows};
 
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -778,6 +778,37 @@ fn a_leftover_too_large_to_be_checked_is_never_ticked() {
     assert!(!tab(&window).get_lines().row_data(0).unwrap().checkable);
     tab(&window).invoke_toggle(0);
     assert_eq!(tab(&window).get_checked_count(), 0);
+    tab(&window).invoke_toggle_all();
+    let lines = tab(&window).get_lines();
+    assert!(lines.iter().all(|line| line.checked == line.checkable));
+}
+
+#[test]
+fn all_the_leftovers_are_checked_then_unchecked_at_once_never_behind_the_question() {
+    // Catches a box that inverts each line, and what goes changed behind the
+    // question.
+    let (window, _) = on_page(one_leftover(), crate::apps::tests::arrivals, settings(true));
+    window.global::<ui::Apps>().set_tab(ui::AppsTab::Leftovers);
+    let count = || tab(&window).get_checked_count();
+    let every = i32::try_from(tab(&window).get_lines().row_count()).unwrap();
+    assert!(every > 1);
+    tab(&window).invoke_toggle(0);
+    assert_eq!(tab(&window).get_all_state(), ui::CheckState::Partial);
+    let all = || {
+        checkbox(
+            &window,
+            "Tout cocher : Données laissées dans votre dossier personnel",
+        )
+    };
+    all().invoke_accessible_default_action();
+    assert_eq!(count(), every);
+    assert_eq!(all().accessible_checked(), Some(true));
+    tab(&window).invoke_trash();
+    tab(&window).invoke_toggle_all();
+    assert_eq!(count(), every, "nothing changes behind the question");
+    tab(&window).invoke_cancel();
+    all().invoke_accessible_default_action();
+    assert_eq!(count(), 0);
 }
 
 /// snapd's answer listing firefox's and nordvpn's automatic copies.

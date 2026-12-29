@@ -1,5 +1,5 @@
 // What the applications screen shows, filled by Rust (`apps.rs`).
-import { Size } from "cleaner-model.slint";
+import { CheckState, Size } from "cleaner-model.slint";
 import { Moment } from "dashboard-model.slint";
 
 export enum AppSource { deb, snap, flatpak }
@@ -135,6 +135,9 @@ export global OldVersions {
     in property <bool> finding;
     in property <[OldVersionLine]> snaps;
     in property <[OldVersionLine]> flatpaks;
+    // Of all the lines of each.
+    in property <CheckState> snaps-state: CheckState.unchecked;
+    in property <CheckState> flatpaks-state: CheckState.unchecked;
     // What they take: the tab's badge, when there is any.
     in property <Size> total;
     in property <bool> has-total;
@@ -174,6 +177,8 @@ export global OldVersions {
     in property <bool> unpruned;
 
     callback toggle(int);
+    // Checks every line of a source, or unchecks them once all are.
+    callback toggle-all(AppSource);
     callback retire();
     callback confirm();
     callback cancel();
@@ -242,6 +247,9 @@ export global Leftovers {
     in property <LeftoversBlock> blocked;
     in property <int> checked-count;
     in property <Size> checked-size;
+    // Of all the lines that can be checked, and whether there are several.
+    in property <CheckState> all-state: CheckState.unchecked;
+    in property <bool> several-checkable;
     in property <bool> confirming;
     in property <bool> trashing;
     // An analysis, a move or a forgetting runs: nothing else starts.
@@ -279,6 +287,8 @@ export global Leftovers {
     callback cancel-forget();
     callback close-forgot();
     callback toggle(int);
+    // Checks every line that can be, or unchecks them once all are.
+    callback toggle-all();
     callback trash();
     callback confirm();
     callback cancel();

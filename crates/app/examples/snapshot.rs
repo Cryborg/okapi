@@ -1916,6 +1916,8 @@ fn apps_leftovers(app: &ui::AppWindow, empty: bool, language: Language) {
     leftovers.set_total(size(1, 8, ui::SizeUnit::Gigabyte));
     leftovers.set_has_total(true);
     leftovers.set_checked_count(1);
+    leftovers.set_all_state(ui::CheckState::Partial);
+    leftovers.set_several_checkable(true);
     leftovers.set_checked_size(size(1, 2, ui::SizeUnit::Gigabyte));
     leftovers.set_residual(9);
 }
@@ -1930,7 +1932,8 @@ fn apps_leftovers_tab(app: &ui::AppWindow, screen: &str, language: Language) {
 
 /// The tab of old versions, as on this machine: two revisions of snaps (one
 /// whose file the download cache shares), a flatpak runtime; the question
-/// asked when `screen` ends with `-confirm`.
+/// asked when `screen` ends with `-confirm`, more snaps than the window shows
+/// when it ends with `-many`.
 fn apps_old_versions(app: &ui::AppWindow, screen: &str, language: Language) {
     apps(app, false, false, language);
     app.global::<ui::Apps>().set_tab(ui::AppsTab::OldVersions);
@@ -2003,7 +2006,10 @@ fn apps_old_versions(app: &ui::AppWindow, screen: &str, language: Language) {
         snaps[0].clone(),
         runtime.clone(),
     ])));
-    old.set_snaps(ModelRc::new(VecModel::from(snaps)));
+    let copies = if screen.ends_with("-many") { 5 } else { 1 };
+    old.set_snaps(ModelRc::new(VecModel::from(vec![snaps; copies].concat())));
+    old.set_snaps_state(ui::CheckState::Partial);
+    old.set_flatpaks_state(ui::CheckState::Checked);
     old.set_flatpaks(ModelRc::new(VecModel::from(vec![runtime])));
     old.set_other_accounts(true);
     old.set_total(size(3, 4, ui::SizeUnit::Gigabyte));

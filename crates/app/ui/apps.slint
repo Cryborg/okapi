@@ -5,10 +5,10 @@
 import { LineEdit, ListView } from "std-widgets.slint";
 import { Theme, Screen } from "theme.slint";
 import {
-    ActionButton, Banner, ButtonKind, Card, CheckMark, Detail, FocusRing, Icon, IconButton,
+    ActionButton, AllCheck, Banner, ButtonKind, Card, CheckMark, Detail, FocusRing, Icon, IconButton,
     Badge, ModalFrame, ProgressBar, SilentDetail, SortHeader, StateIcon, TitleLine,
 } from "widgets.slint";
-import { Size, Words } from "cleaner-model.slint";
+import { CheckState, Size, Words } from "cleaner-model.slint";
 import { DashboardWords } from "dashboard-widgets.slint";
 import { AppData, AppDetail, AppLine, AppOrigin, AppSource, AppSpace, Apps, AppsFilter, AppsSort, AppsTab, CopyLine, ForgetOutcome, LeftoverLine, Leftovers, LeftoversBlock, OldVersions, SourceShown, UninstallStep, UninstallWhy } from "apps-model.slint";
 import { OldVersionsConfirm, OldVersionsView } from "old-versions.slint";
@@ -1050,7 +1050,7 @@ component LeftoversView inherits VerticalLayout {
             HorizontalLayout {
                 padding: Theme.spacing-l;
                 spacing: Theme.spacing-m;
-                Text {
+                folders-title := Text {
                     horizontal-stretch: 1;
                     text: @tr("Données laissées dans votre dossier personnel");
                     color: Theme.text;
@@ -1058,6 +1058,15 @@ component LeftoversView inherits VerticalLayout {
                 }
                 if Leftovers.has-total: Detail {
                     text: Words.size(Leftovers.total);
+                }
+                if Leftovers.several-checkable: AllCheck {
+                    card: folders-title.text;
+                    checked: Leftovers.all-state == CheckState.checked;
+                    partial: Leftovers.all-state == CheckState.partial;
+                    enabled: !Leftovers.busy && !Leftovers.frozen;
+                    toggled => {
+                        Leftovers.toggle-all();
+                    }
                 }
             }
             Rectangle {

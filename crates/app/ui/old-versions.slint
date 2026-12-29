@@ -2,10 +2,10 @@
 // kept to go back to, and the flatpak runtimes no application uses. Nothing
 // is checked beforehand (invariant 5); what goes is named before the yes,
 // and removed by snapd or flatpak's helper, never by Okapi.
-import { ListView } from "std-widgets.slint";
+import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { ActionButton, Banner, ButtonKind, Card, CheckMark, Detail, FocusRing, Icon, ModalFrame, ProgressBar, SilentDetail } from "widgets.slint";
-import { Words } from "cleaner-model.slint";
+import { ActionButton, AllCheck, Banner, ButtonKind, Card, CheckMark, Detail, FocusRing, Icon, ModalFrame, ProgressBar, SilentDetail } from "widgets.slint";
+import { CheckState, Words } from "cleaner-model.slint";
 import { DayKind } from "dashboard-model.slint";
 import { DashboardWords } from "dashboard-widgets.slint";
 import { AppSource, OldOutcome, OldRoom, OldVersionLine, OldVersions } from "apps-model.slint";
@@ -114,32 +114,39 @@ component OldRow inherits Rectangle {
     }
 }
 
-// A card: its title, then its lines, a few high, scrolled.
+// A card: its title, then all its lines.
 component OldCard inherits Card {
     in property <string> title;
     in property <[OldVersionLine]> lines;
-    // Its own height: never stretched past its lines.
-    vertical-stretch: 0;
+    in property <CheckState> state;
+    callback all-toggled();
     VerticalLayout {
-        alignment: start;
-        VerticalLayout {
+        HorizontalLayout {
             padding: Theme.spacing-l;
-            spacing: Theme.spacing-xs;
+            spacing: Theme.spacing-m;
             Text {
+                horizontal-stretch: 1;
                 text: root.title;
                 color: Theme.text;
                 font-weight: Theme.weight-semibold;
                 wrap: word-wrap;
+            }
+            // A single line is its own « Tout cocher ».
+            if root.lines.length > 1: AllCheck {
+                checked: root.state == CheckState.checked;
+                partial: root.state == CheckState.partial;
+                enabled: !OldVersions.busy && !OldVersions.frozen;
+                card: root.title;
+                toggled => {
+                    root.all-toggled();
+                }
             }
         }
         Rectangle {
             height: Theme.border-width;
             background: Theme.border;
         }
-        // A few rows high, scrolled past: many versions never push the
-        // window's minimum.
-        ListView {
-            height: min(root.lines.length, Theme.copies-shown) * Theme.app-row-height;
+        VerticalLayout {
             accessible-role: list;
             accessible-label: root.title;
             for line in root.lines: OldRow {
@@ -150,6 +157,7 @@ component OldCard inherits Card {
 }
 
 export component OldVersionsView inherits VerticalLayout {
+    property <bool> listed: OldVersions.snaps.length + OldVersions.flatpaks.length > 0;
     spacing: Theme.spacing-l;
     if OldVersions.snaps-unread: Banner {
         warning: true;
@@ -187,15 +195,35 @@ export component OldVersionsView inherits VerticalLayout {
         indeterminate: true;
         label: @tr("Retrait en cours…");
     }
-    if OldVersions.snaps.length > 0: OldCard {
-        title: @tr("Anciennes versions des snaps");
-        lines: OldVersions.snaps;
+    // The cards scroll together in the height left; the banners and the
+    // button stay in place.
+    if root.listed: view := ScrollView {
+        vertical-stretch: 1;
+        content-width: self.visible-width;
+        content-height: cards.preferred-height;
+        cards := VerticalLayout {
+            width: view.visible-width;
+            alignment: start;
+            spacing: Theme.spacing-l;
+            if OldVersions.snaps.length > 0: OldCard {
+                title: @tr("Anciennes versions des snaps");
+                lines: OldVersions.snaps;
+                state: OldVersions.snaps-state;
+                all-toggled => {
+                    OldVersions.toggle-all(AppSource.snap);
+                }
+            }
+            if OldVersions.flatpaks.length > 0: OldCard {
+                title: @tr("Environnements flatpak inutilisés");
+                lines: OldVersions.flatpaks;
+                state: OldVersions.flatpaks-state;
+                all-toggled => {
+                    OldVersions.toggle-all(AppSource.flatpak);
+                }
+            }
+        }
     }
-    if OldVersions.flatpaks.length > 0: OldCard {
-        title: @tr("Environnements flatpak inutilisés");
-        lines: OldVersions.flatpaks;
-    }
-    if OldVersions.snaps.length + OldVersions.flatpaks.length > 0: HorizontalLayout {
+    if root.listed: HorizontalLayout {
         alignment: end;
         ActionButton {
             text: @tr("Retirer la sélection");
@@ -221,7 +249,7 @@ export component OldVersionsView inherits VerticalLayout {
             }
         }
     }
-    Rectangle {
+    if !root.listed: Rectangle {
         vertical-stretch: 1;
     }
 }

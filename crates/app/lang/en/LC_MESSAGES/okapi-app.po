@@ -4820,6 +4820,18 @@ msgctxt "OldRow"
 msgid "{}, {}, {}"
 msgstr "{}, {}, {}"
 
+msgctxt "AllCheck"
+msgid "Tout cocher : {}"
+msgstr "Check all: {}"
+
+msgctxt "AllCheck"
+msgid "sélection partielle"
+msgstr "partly selected"
+
+msgctxt "AllCheck"
+msgid "Tout cocher"
+msgstr "Check all"
+
 msgctxt "OldVersionsView"
 msgid "Les anciennes versions des snaps n'ont pas pu être lues. Le détail est dans le journal."
 msgstr "The old versions of the snaps could not be read. The details are in the log."

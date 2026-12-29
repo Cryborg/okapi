@@ -24,7 +24,7 @@ use okapi_tools::apps::leftovers::{
 use okapi_tools::apps::snapshots::{Copies, CopyId, CopyReport, Forgot};
 use slint::{ComponentHandle as _, ModelRc, VecModel};
 
-use super::{AppsScreen, source_key};
+use super::{AppsScreen, check_state, source_key, toggle_all};
 use crate::cleaner::Problem;
 use crate::shown::{from_home, shown, size};
 use crate::ui;
@@ -146,6 +146,16 @@ impl LeftoversState {
         self.busy() || self.confirming || !self.checked.is_empty() || self.copies.asked.is_some()
     }
 
+    /// The ranks in the report of the leftovers that can be checked.
+    fn checkable(&self) -> BTreeSet<usize> {
+        self.report
+            .iter()
+            .flat_map(|report| report.leftovers().iter().enumerate())
+            .filter(|(_, leftover)| leftover.checkable())
+            .map(|(rank, _)| rank)
+            .collect()
+    }
+
     pub(super) const fn busy(&self) -> bool {
         self.analysing.is_some() || self.moving.is_some() || self.copies.forgetting.is_some()
     }
@@ -173,6 +183,7 @@ impl AppsScreen {
                 }
             }
         };
+        leftovers.on_toggle_all(on(Self::toggle_all));
         leftovers.on_trash(on(Self::ask_trash));
         leftovers.on_cancel(on(Self::cancel_trash));
         leftovers.on_confirm(on(Self::confirm_trash));
@@ -362,6 +373,23 @@ impl AppsScreen {
         self.show_leftovers();
     }
 
+    /// Checks every leftover that can be, or unchecks them once all are.
+    fn toggle_all(&self) {
+        {
+            let mut state = self.0.borrow_mut();
+            let retiring = state.old_versions.retiring();
+            let leftovers = &mut state.leftovers;
+            if leftovers.acting() || retiring {
+                tracing::info!(
+                    "all the leftovers ticked while they are read, moved or confirmed, or old versions removed: refused"
+                );
+                return;
+            }
+            toggle_all(leftovers.checkable(), &mut leftovers.checked);
+        }
+        self.show_leftovers();
+    }
+
     fn ask_trash(&self) {
         {
             let mut state = self.0.borrow_mut();
@@ -526,6 +554,9 @@ impl AppsScreen {
         leftovers.set_total(size(total));
         leftovers.set_has_total(total > 0);
         leftovers.set_checked_count(shown(tab.checked.len()));
+        let checkable = tab.checkable();
+        leftovers.set_all_state(check_state(&checkable, &tab.checked));
+        leftovers.set_several_checkable(checkable.len() > 1);
         leftovers.set_checked_size(size(bytes_of(&mut tab.checked.iter().copied())));
         leftovers.set_residual(tab.residual.map_or(0, shown));
         let unread = |kind| {

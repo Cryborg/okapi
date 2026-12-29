@@ -19,7 +19,9 @@ use super::*;
 use crate::apps::leftovers::LeftoverSeams;
 use crate::apps::leftovers::tests::{gated, one_leftover};
 use crate::apps::{AppsSeams, READ_EVERY};
-use crate::cleaner::tests::{button, press, seams_never_scanning, shows, shows_a_text_starting};
+use crate::cleaner::tests::{
+    button, checkbox, press, seams_never_scanning, shows, shows_a_text_starting,
+};
 
 const WAIT: Duration = Duration::from_secs(20);
 
@@ -429,6 +431,99 @@ fn nothing_goes_unchecked_and_what_is_checked_goes_once_confirmed_each_in_the_hi
         "no line checked after"
     );
     assert!(fake.searches() > searches, "the tab looked at again");
+}
+
+#[test]
+fn all_is_checked_then_unchecked_at_once_and_never_behind_the_confirmation() {
+    // Catches a box that inverts each line, one that empties a part already
+    // checked, and what goes changed behind the question.
+    if confined() {
+        return;
+    }
+    let files = snap_files();
+    let fake = Fake::new(files.path(), Retired::Removed);
+    let (window, _) = on_page(fake.seams(), writable());
+    let all = || checkbox(&window, "Tout cocher : Anciennes versions des snaps");
+    let count = || tab(&window).get_checked_count();
+    tab(&window).invoke_toggle(1);
+    assert_eq!(tab(&window).get_snaps_state(), ui::CheckState::Partial);
+    assert_eq!(all().accessible_checked(), Some(false));
+    all().invoke_accessible_default_action();
+    assert_eq!(count(), 3, "a part checked: the rest is too");
+    assert_eq!(all().accessible_checked(), Some(true));
+    tab(&window).invoke_retire();
+    tab(&window).invoke_toggle_all(ui::AppSource::Snap);
+    assert_eq!(count(), 3, "nothing changes behind the question");
+    tab(&window).invoke_cancel();
+    all().invoke_accessible_default_action();
+    assert_eq!(count(), 0);
+    assert_eq!(tab(&window).get_snaps_state(), ui::CheckState::Unchecked);
+}
+
+#[test]
+fn the_cards_take_the_height_of_the_window_and_scroll_to_the_keyboard() {
+    // Catches a list a few rows high in a tall window, the button pushed out
+    // of a low one, and a line reached by Tab out of sight.
+    use i_slint_backend_testing::ElementHandle;
+
+    const LINES: usize = 20;
+    /// More than Tab has stops in the window.
+    const STOPS: usize = 100;
+    let (window, _) = on_page(inert(), writable());
+    tab(&window).set_snaps(ModelRc::from(std::array::from_fn::<_, LINES, _>(|rank| {
+        ui::OldVersionLine {
+            source: ui::AppSource::Snap,
+            revision: format!("r{rank}.").into(),
+            ..ui::OldVersionLine::default()
+        }
+    })));
+    let shown_at = |height: u16| {
+        window
+            .window()
+            .set_size(slint::PhysicalSize::new(1280, u32::from(height)));
+        slint::platform::update_timers_and_animations();
+        let view = ElementHandle::find_by_element_id(&window, "OldVersionsView::view")
+            .next()
+            .unwrap();
+        let retire = button(&window, "Retirer la sélection");
+        let retire_end = retire.absolute_position().y + retire.size().height;
+        assert!(retire_end <= f32::from(height), "the button in the window");
+        (
+            view.absolute_position().y,
+            view.absolute_position().y + view.size().height,
+        )
+    };
+    let (top, low_end) = shown_at(640);
+    let (_, high_end) = shown_at(1000);
+    assert!(
+        (high_end - low_end - 360.0).abs() < 1.0,
+        "all the height gained goes to the cards: {low_end}, {high_end}"
+    );
+    let (_, end) = shown_at(640);
+    // Only what shows is found.
+    let last = || {
+        let revision = format!("r{}.", LINES - 1);
+        ElementHandle::find_by_element_type_name(&window, "OldRow").find(|line| {
+            line.accessible_label()
+                .is_some_and(|label| label.contains(&revision))
+        })
+    };
+    let shows_whole = |line: &ElementHandle| {
+        let line_top = line.absolute_position().y;
+        line_top >= top && line_top + line.size().height <= end + 1.0
+    };
+    assert!(last().is_none(), "below what shows");
+    for _ in 0..STOPS {
+        press(&window, slint::platform::Key::Tab);
+        slint::platform::update_timers_and_animations();
+        if last().is_some_and(|line| shows_whole(&line)) {
+            break;
+        }
+    }
+    assert!(
+        last().is_some_and(|line| shows_whole(&line)),
+        "reached by Tab, it shows whole"
+    );
 }
 
 #[test]

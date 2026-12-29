@@ -944,3 +944,63 @@ export component CommandToCopy inherits HorizontalLayout {
         }
     }
 }
+
+// Checks all the lines of a card, or unchecks them once all are.
+export component AllCheck inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> partial;
+    in property <bool> enabled: true;
+    in property <string> card;
+    callback toggled();
+    // As wide as its words.
+    horizontal-stretch: 0;
+    accessible-role: checkbox;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-enabled: root.enabled;
+    accessible-label: @tr("Tout cocher : {}", root.card);
+    accessible-description: root.partial ? @tr("sélection partielle") : "";
+    accessible-action-default => {
+        if root.enabled {
+            root.toggled();
+        }
+    }
+    forward-focus: keys;
+    keys := FocusScope {
+        key-pressed(event) => {
+            if root.enabled && !event.repeat && (event.text == Key.Space || event.text == Key.Return) {
+                root.toggled();
+                return accept;
+            }
+            reject
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        clicked => {
+            root.toggled();
+        }
+    }
+    FocusRing {
+        shown: keys.has-focus;
+        x: -Theme.spacing-xs;
+        y: -Theme.spacing-xs;
+        width: parent.width + 2 * Theme.spacing-xs;
+        height: parent.height + 2 * Theme.spacing-xs;
+        border-radius: Theme.radius-medium;
+    }
+    HorizontalLayout {
+        spacing: Theme.spacing-s;
+        CheckMark {
+            checked: root.checked;
+            partial: root.partial;
+            enabled: root.enabled;
+            cross-axis-self-alignment: center;
+        }
+        SilentDetail {
+            text: @tr("Tout cocher");
+            wrap: no-wrap;
+            vertical-alignment: center;
+        }
+    }
+}

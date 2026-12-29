@@ -10,7 +10,7 @@ pub mod old_versions;
 mod rows;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -89,6 +89,26 @@ pub struct AppsSeams {
     pub home: Option<PathBuf>,
     /// Where a copy's date is said.
     pub zone: jiff::tz::TimeZone,
+}
+
+/// Whether all, some or none of `ranks` are checked.
+fn check_state(ranks: &BTreeSet<usize>, checked: &BTreeSet<usize>) -> ui::CheckState {
+    if ranks.is_disjoint(checked) {
+        ui::CheckState::Unchecked
+    } else if ranks.is_subset(checked) {
+        ui::CheckState::Checked
+    } else {
+        ui::CheckState::Partial
+    }
+}
+
+/// Checks every one of `ranks`, or unchecks them once all are.
+fn toggle_all(ranks: BTreeSet<usize>, checked: &mut BTreeSet<usize>) {
+    if ranks.is_subset(checked) {
+        checked.retain(|rank| !ranks.contains(rank));
+    } else {
+        checked.extend(ranks);
+    }
 }
 
 /// How the applications seen name `source`: written and read by this key.

@@ -23,7 +23,7 @@ use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
 use super::leftovers::shown_name;
 use super::rows::Entry;
-use super::{AppsScreen, Record, State};
+use super::{AppsScreen, Record, State, check_state, toggle_all};
 use crate::shown::{shown, size};
 use crate::ui;
 
@@ -120,6 +120,16 @@ impl OldVersionsState {
         self.busy() || self.confirming || !self.checked.is_empty()
     }
 
+    /// The ranks in the report of the old versions of `source`.
+    fn ranks_of(&self, source: ui::AppSource) -> BTreeSet<usize> {
+        self.report
+            .iter()
+            .flat_map(|report| report.versions().iter().enumerate())
+            .filter(|(_, version)| source_of(version) == source)
+            .map(|(rank, _)| rank)
+            .collect()
+    }
+
     pub(super) const fn busy(&self) -> bool {
         self.finding.is_some() || self.retiring.is_some()
     }
@@ -170,6 +180,14 @@ fn entry_of(version: &OldVersion, shown: &str, time: i64) -> UninstallEntry {
             part: UninstallPart::UnusedRuntime,
             later_bytes: None,
         },
+    }
+}
+
+/// Which card of the tab lists `version`.
+const fn source_of(version: &OldVersion) -> ui::AppSource {
+    match version.kind() {
+        OldKind::Revision(_) => ui::AppSource::Snap,
+        OldKind::Runtime(_) => ui::AppSource::Flatpak,
     }
 }
 
@@ -319,6 +337,12 @@ impl AppsScreen {
         old.on_cancel(on(Self::cancel_retire));
         old.on_confirm(on(Self::confirm_retire));
         old.on_close_outcome(on(Self::close_retired));
+        let weak = Rc::downgrade(&self.0);
+        old.on_toggle_all(move |source| {
+            if let Some(state) = weak.upgrade() {
+                Self(state).toggle_all_old(source);
+            }
+        });
         let weak = Rc::downgrade(&self.0);
         old.on_toggle(move |index| {
             let Some(state) = weak.upgrade() else { return };
@@ -473,6 +497,24 @@ impl AppsScreen {
         self.show_old_versions();
     }
 
+    /// Checks every old version of `source`, or unchecks them once all are.
+    fn toggle_all_old(&self, source: ui::AppSource) {
+        {
+            let mut state = self.0.borrow_mut();
+            let held_back = state.old_versions_held_back();
+            let old = &mut state.old_versions;
+            if old.busy() || old.confirming || held_back {
+                tracing::info!(
+                    ?source,
+                    "all the old versions ticked while they are read or removed, or another action runs: refused"
+                );
+            } else {
+                toggle_all(old.ranks_of(source), &mut old.checked);
+            }
+        }
+        self.show_old_versions();
+    }
+
     fn ask_retire(&self) {
         {
             let mut state = self.0.borrow_mut();
@@ -613,12 +655,12 @@ impl AppsScreen {
                 })
                 .collect()
         };
-        let is_revision = |version: &OldVersion| matches!(version.kind(), OldKind::Revision(_));
-        crate::shown::show(&old.snaps_model, lines(&|_, version| is_revision(version)));
-        crate::shown::show(
-            &old.flatpaks_model,
-            lines(&|_, version| !is_revision(version)),
-        );
+        let lines_of = |source| lines(&|_, version| source_of(version) == source);
+        crate::shown::show(&old.snaps_model, lines_of(ui::AppSource::Snap));
+        crate::shown::show(&old.flatpaks_model, lines_of(ui::AppSource::Flatpak));
+        let state_of = |source| check_state(&old.ranks_of(source), &old.checked);
+        old_global.set_snaps_state(state_of(ui::AppSource::Snap));
+        old_global.set_flatpaks_state(state_of(ui::AppSource::Flatpak));
         crate::shown::show(
             &old.going_model,
             lines(&|index, _| old.checked.contains(&index)),

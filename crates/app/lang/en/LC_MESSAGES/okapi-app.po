@@ -4851,6 +4851,14 @@ msgid "Voir les mises à jour"
 msgstr "See the updates"
 
 msgctxt "OldWords"
+msgid "Révision {} · version actuelle depuis aujourd'hui"
+msgstr "Revision {} · version in use since today"
+
+msgctxt "OldWords"
+msgid "Révision {} · version actuelle depuis hier"
+msgstr "Revision {} · version in use since yesterday"
+
+msgctxt "OldWords"
 msgid "Révision {} · version actuelle depuis le {}"
 msgstr "Revision {} · version in use since {}"
 

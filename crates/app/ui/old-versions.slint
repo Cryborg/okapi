@@ -6,6 +6,7 @@ import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { ActionButton, Banner, ButtonKind, Card, CheckMark, Detail, FocusRing, Icon, ModalFrame, ProgressBar, SilentDetail } from "widgets.slint";
 import { Words } from "cleaner-model.slint";
+import { DayKind } from "dashboard-model.slint";
 import { DashboardWords } from "dashboard-widgets.slint";
 import { AppSource, OldOutcome, OldRoom, OldVersionLine, OldVersions } from "apps-model.slint";
 
@@ -13,8 +14,10 @@ export global OldWords {
     // What a line says under its name: a snap's version in use, since when.
     pure public function detail(line: OldVersionLine) -> string {
         line.source == AppSource.snap
-            ? (line.has-since ? @tr("Révision {} · version actuelle depuis le {}", line.revision, DashboardWords.date(line.since))
-                : @tr("Révision {}", line.revision))
+            ? (!line.has-since ? @tr("Révision {}", line.revision)
+                : line.since.day == DayKind.today ? @tr("Révision {} · version actuelle depuis aujourd'hui", line.revision)
+                : line.since.day == DayKind.yesterday ? @tr("Révision {} · version actuelle depuis hier", line.revision)
+                : @tr("Révision {} · version actuelle depuis le {}", line.revision, DashboardWords.date(line.since)))
             : @tr("Branche {}", line.version)
     }
 

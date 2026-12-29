@@ -406,11 +406,11 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 
 | Id | Vérifie | Montage en VM | Scénario | VM |
 |---|---|---|---|---|
-| OLD-001 | Révisions gardées des snaps : « Révision {} », jamais celle en usage, ni une plus récente (revert), ni un snap désactivé, ni noyau ou gadget | snap local installé trois fois (`--dangerous`, x1 x2 x3), `snap revert` → x3 non proposé ; `snap disable` → rien | `apps_old_versions` | oui |
+| OLD-001 | Révisions gardées des snaps : « Révision {} », jamais celle en usage, ni une plus récente (revert), ni un snap désactivé, ni noyau ou gadget | snaps du store pris sur un canal plus ancien puis rafraîchis → la révision d'avant proposée ; `snap revert` → la plus récente non proposée ; `snap disable` → rien ; un snap installé d'un fichier (`x1`, `x2`) → jamais proposé | `apps_old_versions` | partiel : demande le réseau ; ni noyau ni gadget dans la VM (tests d'`okapi-tools`) |
 | OLD-002 | Rien coché d'avance, ni après un retrait ; une nouvelle recherche n'arrive jamais sous des cases cochées | après retrait → tout décoché | `apps_old_versions` | oui |
 | OLD-003 | « Retirer un élément ? », « Vous ne pourrez plus revenir à ces versions… », « Retirer » | confirmer → `snap list --all` sans la révision ; ligne d'historique « Ancienne version retirée » | `apps_old_versions` | oui |
 | OLD-004 | Élément changé avant le retrait : gardé, rien demandé | rechercher, `snap remove --revision` par ssh → gardé, journal sans requête | `apps_old_versions` | oui |
-| OLD-005 | Environnements flatpak inutilisés : « Branche {} », « partagée », seulement si tout est lu ; ceux de l'utilisateur non proposés | runtime orphelin installé système et un `--user` | `apps_old_versions` | partiel : runtimes à fournir |
+| OLD-005 | Environnements flatpak inutilisés : « Branche {} », « partagée », seulement si tout est lu ; ceux de l'utilisateur non proposés | runtimes faits dans la VM (`install_runtime`) : un orphelin système, un épinglé (`flatpak pin`), un `--user` ; un dossier de runtime illisible → aucun proposé | `apps_old_versions` | oui |
 | OLD-006 | Place rendue : « Libéré tout de suite », « Rendu par snapd dans les 30 jours… » | textes | `apps_old_versions` | oui |
 | OLD-007 | Droits refusés : « Rien n'a été retiré : les droits n'ont pas été donnés. » | polkit NO | `apps_old_versions` | oui |
 

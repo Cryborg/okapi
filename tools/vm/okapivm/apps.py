@@ -1,6 +1,7 @@
 """Driving the Applications page: its list read, filtered, searched and
-sorted, a row's detail, an uninstallation asked, confirmed and its end. The
-names are the interface's French texts."""
+sorted, a row's detail, an uninstallation asked, confirmed and its end; its
+tabs of leftovers and of old versions. The names are the interface's French
+texts."""
 
 from __future__ import annotations
 
@@ -16,6 +17,12 @@ LABEL = "label"
 ROW = "list-item"
 FILTER = "toggle-button"
 LIST = "Applications installées"
+TAB = "page-tab"
+# Each tab's name ends with what it would free.
+LEFTOVERS_TAB = "^Restes d'applis désinstallées"
+OLD_VERSIONS_TAB = "^Anciennes versions"
+LEFTOVERS = "Données laissées dans votre dossier personnel"
+TO_THE_TRASH = "Mettre à la corbeille"
 REFRESH = "Actualiser"
 READ = re.compile(r"^Applis : (\d+), lues (à l'instant|il y a (\d+) min)$")
 READ_PATTERN = r"^Applis : \d+, lues "
@@ -46,6 +53,12 @@ FAILED = "{} n'a pas été désinstallée"
 DONE = "{} désinstallée"
 # What crates/app/src/apps.rs traces once a reading ends.
 READ_TO_END = "applications read to their end"
+# What crates/app/src/apps/{leftovers,old_versions}.rs trace once a tab shows what was found.
+LEFTOVERS_SHOWN = ("leftovers shown", "no leftover shown")
+OLD_VERSIONS_SHOWN = ("old versions shown",)
+LEFTOVER_MOVED = "leftover moved to the trash"
+LEFTOVER_KEPT = "leftover kept"
+TRASHED = "trashed"
 UNINSTALL_KIND = "uninstall"
 READ_TIMEOUT_SECONDS = 180
 UNINSTALL_TIMEOUT_SECONDS = 180
@@ -167,3 +180,67 @@ def last_uninstall(bench: Bench) -> dict | None:
     assert isinstance(history, list)
     lines = [line for line in history if line.get("kind") == UNINSTALL_KIND]
     return lines[-1] if lines else None
+
+
+def shown(bench: Bench, messages: tuple[str, ...]) -> int:
+    """How many times a tab showed what was found, `messages` tracing it."""
+    return sum(1 for event in common.journal(bench) if event.get("fields", {}).get("message") in messages)
+
+
+def wait_shown(bench: Bench, messages: tuple[str, ...], count: int) -> None:
+    deadline = time.monotonic() + READ_TIMEOUT_SECONDS
+    while shown(bench, messages) < count:
+        if time.monotonic() > deadline:
+            raise ScenarioFailure(f"{messages[0]!r} not traced {count} times in {READ_TIMEOUT_SECONDS} s")
+        time.sleep(POLL_SECONDS)
+
+
+def look_again(bench: Bench, messages: tuple[str, ...]) -> None:
+    """« Actualiser », until the tab that `messages` trace shows what the new search found."""
+    done = shown(bench, messages)
+    refresh(bench)
+    wait_shown(bench, messages, done + 1)
+
+
+def open_tab(bench: Bench, tab: str, messages: tuple[str, ...]) -> None:
+    """The page opened on `tab`, its first search ended."""
+    open_page(bench)
+    wait_shown(bench, messages, 1)
+    bench.ui.click(pattern=tab, role=TAB)
+
+
+def leftover_row(path: str) -> str:
+    """The pattern of the leftover at `path` (`~/snap/<name>`)."""
+    return f"^Données de .*, {re.escape(path)}, "
+
+
+def leftover(bench: Bench, path: str) -> dict:
+    """Its row, the list scrolled to it: only those in view are drawn."""
+    return bench.ui.reveal(pattern=leftover_row(path), role=ROW, within=LEFTOVERS)
+
+
+def check_leftovers(bench: Bench, *paths: str) -> None:
+    for path in paths:
+        leftover(bench, path)
+        bench.ui.click(pattern=leftover_row(path), role=ROW)
+        if "checked" not in leftover(bench, path)["states"]:
+            raise ScenarioFailure(f"{path} is not checked by a click")
+
+
+def trash_leftovers(bench: Bench) -> dict[str, str]:
+    """Moves what is checked to the trash, confirmed, until its end is told and
+    the list read again: what became of each path, `TRASHED` or why it stayed."""
+    mark = len(common.journal(bench))
+    done = shown(bench, LEFTOVERS_SHOWN)
+    bench.ui.click(TO_THE_TRASH, role=BUTTON)
+    bench.ui.wait(pattern=r"^Mettre .*à la corbeille \?$")
+    confirm(bench, TO_THE_TRASH)
+    wait_shown(bench, LEFTOVERS_SHOWN, done + 1)
+    outcomes = {}
+    for event in common.journal(bench)[mark:]:
+        fields = event["fields"]
+        if fields.get("message") == LEFTOVER_MOVED:
+            outcomes[fields["path"]] = TRASHED
+        elif fields.get("message", "").startswith(LEFTOVER_KEPT):
+            outcomes[fields["path"]] = fields["reason"]
+    return outcomes

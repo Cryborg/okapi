@@ -262,6 +262,42 @@ fn the_old_versions_are_found_with_the_list_none_checked_and_their_room_told() {
 }
 
 #[test]
+fn a_revision_says_since_when_the_one_in_use_is() {
+    // Catches « depuis le 0 décembre »: the moment of today or yesterday
+    // has no day of the month.
+    let (window, _) = on_page(inert(), writable());
+    let line = |day, day_of_month| ui::OldVersionLine {
+        source: ui::AppSource::Snap,
+        revision: "29".into(),
+        has_since: true,
+        since: ui::Moment {
+            day,
+            day_of_month,
+            month: 12,
+            ..ui::Moment::default()
+        },
+        ..ui::OldVersionLine::default()
+    };
+    tab(&window).set_snaps(ModelRc::from([
+        line(ui::DayKind::Today, 0),
+        line(ui::DayKind::Yesterday, 0),
+        line(ui::DayKind::Other, 5),
+    ]));
+    let said: Vec<String> =
+        i_slint_backend_testing::ElementHandle::find_by_element_type_name(&window, "OldRow")
+            .filter_map(|line| line.accessible_label())
+            .map(String::from)
+            .collect();
+    assert_eq!(said.len(), 3);
+    for (label, since) in said.iter().zip(["aujourd'hui", "hier", "le 5 décembre"]) {
+        assert!(
+            label.contains(&format!("version actuelle depuis {since},")),
+            "{label}"
+        );
+    }
+}
+
+#[test]
 fn nothing_goes_unchecked_and_what_is_checked_goes_once_confirmed_each_in_the_history() {
     // Catches a removal without its yes, identifiers not those checked, the
     // two rooms swapped in the question, a version gone without its history

@@ -941,7 +941,6 @@ fn read_entry(
         } else {
             let expected = status.identity;
             let source = if part {
-                count(&shared.counts.entered_mounts, 1);
                 Source::Part { expected }
             } else {
                 Source::Child {
@@ -1028,10 +1027,14 @@ fn read_directory(shared: &Shared, task: Task) -> Vec<Task> {
     {
         cancel(shared);
     }
+    let part = matches!(task.source, Source::Part { .. });
     let (directory, status) = match open(task.source, &task.path) {
         Ok(opened) => opened,
         Err(failure) => return fail(failure),
     };
+    if part {
+        count(&shared.counts.entered_mounts, 1);
+    }
     let own = Size {
         files: 0,
         ..file_size(&status)

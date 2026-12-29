@@ -633,7 +633,7 @@ fn mount(minor: u32, point: PathBuf) -> Mount {
         root: PathBuf::from("/"),
         mount_point: point,
         filesystem: "ext4".to_owned(),
-        source: "/dev/sda".to_owned(),
+        source: format!("/dev/sda{minor}"),
         class: MountClass::Block,
     }
 }

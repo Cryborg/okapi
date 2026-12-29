@@ -1388,12 +1388,11 @@ impl DiskUsageScreen {
             .mounts
             .as_ref()
             .map_or(&[][..], |mounts| &mounts.mounts[..]);
-        let mount = mounts.iter().find(|mount| mount.mount_point == path);
-        let root_device = state
+        if state
             .target
             .as_ref()
-            .and_then(|target| rows::disk_of(&target.root, mounts));
-        if mount.is_some_and(|mount| Some(mount.device) == root_device) {
+            .is_some_and(|target| rows::is_mounted_apart(path, &target.root, mounts))
+        {
             return (ui::DiskLineState::MountedApart, String::new());
         }
         // Named as the volumes offered name it, when it is one of them.

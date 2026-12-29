@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::path::Path;
 
-use okapi_platform::{Device, Mount, MountClass, MountList};
+use okapi_platform::{Mount, MountClass, MountList, mount_of};
 use okapi_tools::disk_usage::{Entry, FileEntry, FileKind, NodeId, NodeState, shares_data};
 
 /// How many readings of the screen (every half second) between two sorts
@@ -399,18 +399,18 @@ pub(crate) fn unexplained_told(root: &Path, mounts: &MountList) -> bool {
         && mounts
             .mounts
             .iter()
-            .filter(|other| other.device == mount.device)
+            .filter(|other| other.shares_disk_with(mount))
             .count()
             == 1
 }
 
-/// The disk `path` is on: the device of the deepest mount that holds it.
-pub(crate) fn disk_of(path: &Path, mounts: &[Mount]) -> Option<Device> {
+/// Whether what is mounted at `path` is of the disk `root` is on.
+pub(crate) fn is_mounted_apart(path: &Path, root: &Path, mounts: &[Mount]) -> bool {
     mounts
         .iter()
-        .filter(|mount| path.starts_with(&mount.mount_point))
-        .max_by_key(|mount| mount.mount_point.components().count())
-        .map(|mount| mount.device)
+        .rfind(|mount| mount.mount_point == path)
+        .zip(mount_of(root, mounts))
+        .is_some_and(|(mount, start)| mount.shares_disk_with(start))
 }
 
 /// The folders from the root down to the one shown.
@@ -483,6 +483,7 @@ impl Navigation {
 mod tests {
     use std::path::PathBuf;
 
+    use okapi_platform::Device;
     use okapi_tools::disk_usage::Size;
 
     use super::*;
@@ -991,7 +992,7 @@ mod tests {
             root: PathBuf::from("/"),
             mount_point: PathBuf::from(point),
             filesystem: "ext4".into(),
-            source: "/dev/sda".into(),
+            source: format!("/dev/sda{device}"),
             class,
         }
     }
@@ -1028,25 +1029,24 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_is_on_the_disk_of_the_deepest_mount_holding_it() {
+    fn a_mount_of_the_disk_analyzed_is_told_from_another_disk() {
+        let subvolume = |device, point| Mount {
+            filesystem: "btrfs".into(),
+            source: "/dev/sda1".into(),
+            ..mount(device, point, MountClass::Block)
+        };
         let mounts = [
-            mount(1, "/", MountClass::Block),
-            mount(2, "/home", MountClass::Block),
+            subvolume(1, "/"),
+            subvolume(1, "/home"),
+            subvolume(2, "/.snapshots"),
             mount(3, "/home/me/usb", MountClass::Block),
         ];
-        let device = |minor| Some(Device { major: 8, minor });
-        assert_eq!(disk_of(Path::new("/home/me"), &mounts), device(2));
-        assert_eq!(
-            disk_of(Path::new("/home/me/usb/photos"), &mounts),
-            device(3)
-        );
-        assert_eq!(disk_of(Path::new("/srv"), &mounts), device(1));
-        assert_eq!(
-            disk_of(Path::new("/homework"), &mounts),
-            device(1),
-            "by components"
-        );
-        assert_eq!(disk_of(Path::new("/srv"), &[]), None);
+        let apart = |path, root| is_mounted_apart(Path::new(path), Path::new(root), &mounts);
+        assert!(apart("/home", "/"));
+        assert!(apart("/.snapshots", "/"), "its own device, as on openSUSE");
+        assert!(!apart("/home/me/usb", "/"));
+        assert!(!apart("/home/me/usb", "/home/me"));
+        assert!(!apart("/mnt", "/"), "mounted since");
     }
 
     #[test]

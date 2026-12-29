@@ -1310,12 +1310,13 @@ fn what_a_removal_frees_is_not_told_where_files_share_their_data_otherwise() {
 
 /// A system on btrfs in `root`: `home` a subvolume mounted apart, another
 /// one below it at `home/ana/deep`, `home/export` a folder of the system
-/// mounted once more, `usb` another disk. Every file takes its own size.
+/// mounted once more, `usb` another disk. Each subvolume has its own device,
+/// as on openSUSE. Every file takes its own size.
 fn subvolumes(root: &Path) -> Vec<Mount> {
     vec![
         mount("btrfs", 1, "/root", root.to_path_buf()),
-        mount("btrfs", 1, "/home", root.join("home")),
-        mount("btrfs", 1, "/deep", root.join("home/ana/deep")),
+        mount("btrfs", 3, "/home", root.join("home")),
+        mount("btrfs", 4, "/deep", root.join("home/ana/deep")),
         mount("btrfs", 1, "/root/srv", root.join("home/export")),
         mount("ext4", 2, "/", root.join("usb")),
     ]
@@ -1451,7 +1452,7 @@ fn a_folder_read_again_enters_the_parts_entered_before_and_no_other() {
 
     // Another disk, then another subvolume, mounted there since.
     let whole = find(&scan, &[]).total;
-    for (minor, shown) in [(2, "/deep"), (1, "/other")] {
+    for (minor, shown) in [(2, "/deep"), (4, "/other")] {
         let mut table = subvolumes(root);
         table.push(mount("btrfs", minor, shown, root.join("home/ana/deep")));
         read_again_among(&scan, &["home"], table);

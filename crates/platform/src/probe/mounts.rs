@@ -13,9 +13,12 @@ const MOUNTINFO: &str = "/proc/self/mountinfo";
 const MOUNTINFO_LIMIT: usize = 16 * 1024 * 1024;
 /// Where the boot partitions are mounted.
 const BOOT: &str = "/boot";
+/// Where the sources that are devices are named.
+const DEVICES: &str = "/dev/";
 
 /// A device number: for a mount, its filesystem's (its superblock's), the
-/// same for every mount of that filesystem.
+/// same for every mount of that filesystem. But openSUSE's kernel gives each
+/// btrfs subvolume its own: [`Mount::shares_disk_with`] tells one disk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Device {
     pub major: u32,
@@ -66,6 +69,16 @@ impl Mount {
     #[must_use]
     pub fn media_folder(&self) -> Option<&str> {
         media_folder(&self.mount_point)
+    }
+
+    /// Whether both show the same filesystem: its device, or its source where
+    /// each btrfs subvolume has a device of its own.
+    #[must_use]
+    pub fn shares_disk_with(&self, other: &Self) -> bool {
+        self.device == other.device
+            || self.source.starts_with(DEVICES)
+                && self.source == other.source
+                && self.filesystem == other.filesystem
     }
 }
 
@@ -177,7 +190,7 @@ fn classify(source: &str, mount_point: &std::path::Path, filesystem: &str) -> Mo
         MountClass::Loop
     } else if source.starts_with("/dev/zram") {
         MountClass::Memory
-    } else if source.starts_with("/dev/") {
+    } else if source.starts_with(DEVICES) {
         MountClass::Block
     } else {
         MountClass::Virtual
@@ -240,6 +253,36 @@ mod tests {
 37 24 0:70
 38 24 0:23 / /tmp rw shared:45 - tmpfs tmpfs rw
 ";
+
+    #[test]
+    fn a_disk_is_told_by_its_device_or_by_its_source_and_filesystem() {
+        let mount = |minor, filesystem: &str, source: &str| Mount {
+            id: 1,
+            device: Device { major: 0, minor },
+            root: "/".into(),
+            mount_point: "/".into(),
+            filesystem: filesystem.to_owned(),
+            source: source.to_owned(),
+            class: classify(source, Path::new("/"), filesystem),
+        };
+        let system = mount(42, "btrfs", "/dev/sda2");
+        assert!(system.shares_disk_with(&mount(42, "btrfs", "/dev/sda2")));
+        assert!(
+            system.shares_disk_with(&mount(51, "btrfs", "/dev/sda2")),
+            "two subvolumes of openSUSE"
+        );
+        assert!(!system.shares_disk_with(&mount(51, "btrfs", "/dev/sdb1")));
+        assert!(
+            !system.shares_disk_with(&mount(51, "ext4", "/dev/sda2")),
+            "another disk, plugged in under the same name"
+        );
+        for (filesystem, source) in [("tmpfs", "tmpfs"), ("nfs4", "nas:/photos")] {
+            assert!(
+                !mount(1, filesystem, source).shares_disk_with(&mount(2, filesystem, source)),
+                "{source} is no device"
+            );
+        }
+    }
 
     #[test]
     fn every_kind_of_mount_is_told_and_a_cut_line_counted() {

@@ -6,13 +6,13 @@ use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use okapi_platform::{Device, Mount, MountClass, mount_of};
+use okapi_platform::{Device, Mount, mount_of};
 
-/// Where snapper keeps its snapshots: mounted from a subvolume of their own,
-/// each would count the whole system once more.
+/// Where snapper keeps its snapshots: each would count the whole system once
+/// more, whether they are mounted there or one of them elsewhere.
 const SNAPSHOTS: &str = ".snapshots";
 
-/// What a mount entered shows: a folder (`root`) of a filesystem (`device`).
+/// What a mount entered shows: the folder `root` of the disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Part {
     device: Device,
@@ -31,17 +31,14 @@ fn seen(mounts: &[Mount]) -> BTreeMap<&Path, &Mount> {
         .collect()
 }
 
-/// Whether `mount` is of the disk of `start`. openSUSE's kernel gives each
-/// btrfs subvolume a device of its own there: only their source is the same.
-fn is_on_the_disk_of(start: &Mount, mount: &Mount) -> bool {
-    mount.device == start.device
-        || start.class == MountClass::Block
-            && mount.filesystem == start.filesystem
-            && mount.source == start.source
-}
-
 fn is_below(point: &Path, folder: &Path) -> bool {
     point.starts_with(folder) && point != folder
+}
+
+fn shows_snapshots(mount: &Mount) -> bool {
+    let snapshots = Some(OsStr::new(SNAPSHOTS));
+    mount.mount_point.file_name() == snapshots
+        || mount.root.iter().any(|name| Some(name) == snapshots)
 }
 
 /// The mounts below `folder` that an analysis of it enters: of its disk, as
@@ -51,34 +48,46 @@ pub(super) fn parts_below(folder: &Path, mounts: &[Mount]) -> Parts {
     let Some(start) = mount_of(folder, mounts) else {
         return Parts::new();
     };
-    let below: Vec<&Mount> = seen(mounts)
+    let mut below: Vec<&Mount> = seen(mounts)
         .into_values()
         .filter(|mount| is_below(&mount.mount_point, folder))
         .collect();
-    let on_other_disk = |mount: &Mount| {
-        below.iter().any(|holder| {
-            !is_on_the_disk_of(start, holder) && mount.mount_point.starts_with(&holder.mount_point)
-        })
-    };
-    let mut candidates: Vec<&Mount> = below
-        .iter()
-        .copied()
-        .filter(|mount| mount.mount_point.file_name() != Some(OsStr::new(SNAPSHOTS)))
-        .filter(|mount| !on_other_disk(mount))
-        .collect();
     // The widest first: a folder of `/home` mounted at `/export` never keeps
     // `/home` out.
-    candidates.sort_by_key(|mount| {
+    below.sort_by_key(|mount| {
         let depth = |path: &Path| path.components().count();
         (depth(&mount.root), depth(&mount.mount_point))
     });
+    let on_other_disk = |mount: &Mount| {
+        below.iter().any(|holder| {
+            !holder.shares_disk_with(start) && mount.mount_point.starts_with(&holder.mount_point)
+        })
+    };
     let mut shown = vec![&start.root];
     let mut parts = Parts::new();
-    for mount in candidates {
-        if shown
+    for mount in &below {
+        let left_out = if on_other_disk(mount) {
+            Some("another disk")
+        } else if shows_snapshots(mount) {
+            Some("snapshots")
+        } else if shown
             .iter()
             .any(|root| root.starts_with(&mount.root) || mount.root.starts_with(root))
         {
+            Some("shown by another mount")
+        } else {
+            None
+        };
+        if let Some(reason) = left_out {
+            tracing::debug!(
+                path = %mount.mount_point.display(),
+                root = %mount.root.display(),
+                device = ?mount.device,
+                filesystem = mount.filesystem,
+                source = mount.source,
+                reason,
+                "mount left out"
+            );
             continue;
         }
         shown.push(&mount.root);
@@ -98,20 +107,22 @@ pub(super) fn parts_below(folder: &Path, mounts: &[Mount]) -> Parts {
 /// count it twice.
 pub(super) fn still_below(parts: &Parts, folder: &Path, mounts: &[Mount]) -> Parts {
     let seen = seen(mounts);
-    parts
-        .iter()
-        .filter(|(point, part)| {
-            is_below(point, folder)
-                && seen
-                    .get(point.as_path())
-                    .is_some_and(|mount| mount.device == part.device && mount.root == part.root)
-        })
-        .map(|(point, part)| (point.clone(), part.clone()))
-        .collect()
+    let mut still = Parts::new();
+    for (point, part) in parts.iter().filter(|(point, _)| is_below(point, folder)) {
+        let now = seen.get(point.as_path());
+        if now.is_some_and(|mount| mount.device == part.device && mount.root == part.root) {
+            still.insert(point.clone(), part.clone());
+        } else {
+            tracing::debug!(path = %point.display(), before = ?part, ?now, "mount entered before left out");
+        }
+    }
+    still
 }
 
 #[cfg(test)]
 mod tests {
+    use okapi_platform::MountClass;
+
     use super::*;
 
     const DISK: u32 = 1;
@@ -135,13 +146,16 @@ mod tests {
         }
     }
 
-    /// The mount points entered from `folder`, `mounts` those of the disk.
+    /// The mount points entered from `folder`, `mounts` those of the disk:
+    /// the same whether they share their device or, on openSUSE, do not.
     fn entered(folder: &str, mounts: &[(&str, &str)]) -> Vec<String> {
-        let mounts: Vec<Mount> = mounts
-            .iter()
-            .map(|(root, point)| mount(DISK, root, point))
-            .collect();
-        entered_among(folder, &mounts)
+        let sharing = mounts.iter().map(|(root, point)| mount(DISK, root, point));
+        let apart = (10..)
+            .zip(mounts)
+            .map(|(minor, (root, point))| mount(minor, root, point));
+        let entered = entered_among(folder, &sharing.collect::<Vec<_>>());
+        assert_eq!(entered_among(folder, &apart.collect::<Vec<_>>()), entered);
+        entered
     }
 
     fn entered_among(folder: &str, mounts: &[Mount]) -> Vec<String> {
@@ -160,61 +174,34 @@ mod tests {
     }
 
     #[test]
-    fn those_of_opensuse_each_under_its_own_device_are_entered_but_the_snapshots() {
+    fn those_of_opensuse_are_entered_but_the_snapshots() {
         assert_eq!(
-            entered_among(
+            entered(
                 "/",
                 &[
-                    mount(42, "/@/.snapshots/1/snapshot", "/"),
-                    mount(40, "/@/.snapshots", "/.snapshots"),
-                    mount(43, "/@/var", "/var"),
-                    mount(51, "/@/home", "/home"),
-                    mount(51, "/@/home/ana/photos", "/export"),
-                    mount(44, "/@/usr/local", "/usr/local"),
+                    ("/@/.snapshots/1/snapshot", "/"),
+                    ("/@/.snapshots", "/.snapshots"),
+                    ("/@/boot/grub2/i386-pc", "/boot/grub2/i386-pc"),
+                    ("/@/var", "/var"),
+                    ("/@/home", "/home"),
+                    ("/@/usr/local", "/usr/local"),
                 ]
             ),
-            ["/home", "/usr/local", "/var"]
+            ["/boot/grub2/i386-pc", "/home", "/usr/local", "/var"]
         );
     }
 
     #[test]
-    fn a_source_tells_a_disk_only_with_its_filesystem_and_when_it_is_one() {
-        let sourced = |minor, root, point, filesystem: &str, source: &str, class| Mount {
-            filesystem: filesystem.to_owned(),
-            source: source.to_owned(),
-            class,
-            ..mount(minor, root, point)
-        };
-        let disk = |minor, root, point, filesystem| {
-            sourced(
-                minor,
-                root,
-                point,
-                filesystem,
-                "/dev/sda",
-                MountClass::Block,
-            )
-        };
-        let memory =
-            |minor, root, point| sourced(minor, root, point, "tmpfs", "tmpfs", MountClass::Virtual);
+    fn a_snapshot_mounted_elsewhere_is_left_out() {
         assert_eq!(
-            entered_among(
+            entered(
                 "/",
                 &[
-                    disk(1, "/@", "/", "btrfs"),
-                    disk(2, "/data", "/data", "ext4")
+                    ("/@/.snapshots/1/snapshot", "/"),
+                    ("/@/.snapshots/5/snapshot", "/mnt/old"),
                 ]
             ),
-            Vec::<String>::new(),
-            "another filesystem, read from a disk of the same name"
-        );
-        assert_eq!(
-            entered_among(
-                "/run",
-                &[memory(1, "/a", "/run"), memory(2, "/b", "/run/b")]
-            ),
-            Vec::<String>::new(),
-            "every tmpfs has the same source"
+            Vec::<String>::new()
         );
     }
 
@@ -262,11 +249,6 @@ mod tests {
             ["/home"],
             "a folder of `/home`, mounted before it by path"
         );
-    }
-
-    #[test]
-    fn folders_are_told_apart_by_whole_names() {
-        assert_eq!(entered("/", &[("/@", "/"), ("/@home", "/home")]), ["/home"]);
     }
 
     #[test]

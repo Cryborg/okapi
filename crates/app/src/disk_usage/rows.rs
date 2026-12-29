@@ -71,6 +71,8 @@ pub(crate) struct Line {
     /// As its length says.
     pub(crate) apparent: u64,
     pub(crate) files: u64,
+    /// What removing it would free on the disk; `None` when not known.
+    pub(crate) freed: Option<u64>,
 }
 
 impl Line {
@@ -106,6 +108,7 @@ fn folder_line(entry: &Entry) -> Option<Line> {
         allocated: entry.total.allocated,
         apparent: entry.total.apparent,
         files: entry.total.files,
+        freed: entry.freed(),
     })
 }
 
@@ -124,6 +127,7 @@ fn file_line(file: &FileEntry) -> Line {
         allocated: file.allocated,
         apparent: file.apparent,
         files: 1,
+        freed: file.freed,
     }
 }
 
@@ -507,6 +511,7 @@ mod tests {
             allocated,
             apparent: allocated,
             files: 1,
+            freed: None,
         }
     }
 
@@ -943,6 +948,7 @@ mod tests {
             (read.state, read.allocated, read.apparent, read.files),
             (LineState::Read, 8, 4, 2)
         );
+        assert_eq!(read.freed, Some(5));
         for (node, state) in [
             (NodeState::Read, LineState::Partial),
             (NodeState::Pending, LineState::Pending),

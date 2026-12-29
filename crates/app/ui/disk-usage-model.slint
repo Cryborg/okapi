@@ -84,6 +84,9 @@ export struct DiskDetail {
     allocated: Size,
     apparent: Size,
     sparse: bool,
+    // What removing it would free, told when it is not its size.
+    freed-told: bool,
+    freed: Size,
     // Written with its thousands apart.
     files: string,
     folders: int,

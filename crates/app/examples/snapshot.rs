@@ -1183,6 +1183,8 @@ fn disk(window: &ui::AppWindow, step: ui::DiskStep, language: Language) {
             allocated: size(46, 0, ui::SizeUnit::Gigabyte),
             apparent: size(46, 0, ui::SizeUnit::Gigabyte),
             sparse: false,
+            freed_told: false,
+            freed: size(0, 0, ui::SizeUnit::Byte),
             files: said("41\u{202F}203", "41,203").into(),
             folders: 12,
             cache: false,
@@ -1191,6 +1193,17 @@ fn disk(window: &ui::AppWindow, step: ui::DiskStep, language: Language) {
         });
     }
     window.set_page(ui::Page::DiskUsage);
+}
+
+/// The panel's folder, in `state`, frees less than its size.
+fn disk_freed(window: &ui::AppWindow, state: ui::DiskLineState) {
+    let disk = window.global::<ui::DiskUsage>();
+    disk.set_detail(ui::DiskDetail {
+        state,
+        freed_told: true,
+        freed: size(260, 0, ui::SizeUnit::Megabyte),
+        ..disk.get_detail()
+    });
 }
 
 fn volume(
@@ -2449,8 +2462,14 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
         // The result of an analysis stopped: its sizes « au moins ».
         "disk-stopped" => {
             disk(app, ui::DiskStep::Result, language);
+            disk_freed(app, ui::DiskLineState::Partial);
             app.global::<ui::DiskUsage>()
                 .set_phase(ui::DiskPhase::Stopped);
+        }
+        // A folder whose files have names elsewhere.
+        "disk-result-freed" => {
+            disk(app, ui::DiskStep::Result, language);
+            disk_freed(app, ui::DiskLineState::Read);
         }
         "disk-start-reading" => {
             disk(app, ui::DiskStep::Start, language);
@@ -2489,7 +2508,7 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
             app.global::<ui::OldVersions>().set_finding(true);
         }
         other => panic!(
-            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick (each also -small)"
+            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick (each also -small)"
         ),
     }
 }

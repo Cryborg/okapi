@@ -1729,6 +1729,14 @@ msgid "Taille sur le disque : {}"
 msgstr "Size on disk: {}"
 
 msgctxt "Panel"
+msgid "Place libérée si vous le supprimez : au moins {}"
+msgstr "Space freed if you delete it: at least {}"
+
+msgctxt "Panel"
+msgid "Place libérée si vous le supprimez : {}"
+msgstr "Space freed if you delete it: {}"
+
+msgctxt "Panel"
 msgid "Fichier creux : il annonce {} mais n'occupe que {}. Les parties vides ne sont pas écrites sur le disque."
 msgstr "Sparse file: it announces {} but takes only {}. Its empty parts are not written to the disk."
 

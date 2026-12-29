@@ -103,6 +103,24 @@ impl Directory {
     /// # Errors
     ///
     /// None.
+    pub fn rename_over(&self, _name: &OsStr, _new_name: &OsStr) -> io::Result<()> {
+        match *self {}
+    }
+
+    /// Never called: no directory exists.
+    ///
+    /// # Errors
+    ///
+    /// None.
+    pub fn sync(&self) -> io::Result<()> {
+        match *self {}
+    }
+
+    /// Never called: no directory exists.
+    ///
+    /// # Errors
+    ///
+    /// None.
     pub fn remove_file(&self, _name: &OsStr) -> io::Result<()> {
         match *self {}
     }

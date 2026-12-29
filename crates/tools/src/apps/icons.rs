@@ -7,6 +7,8 @@
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
+use crate::snap_folders::SNAPS;
+
 /// Far beyond any icon.
 const MOST_BYTES: usize = 1024 * 1024;
 /// The widest and tallest PNG decoded.
@@ -22,9 +24,8 @@ const SIZES: [&str; 10] = [
 ];
 /// Where the system's shared files are.
 const SHARE: &str = "/usr/share";
-/// Where snapd keeps its state, and mounts the snaps.
+/// Where snapd keeps its state.
 const SNAPD: &str = "/var/lib/snapd";
-const SNAPS: &str = "/snap";
 /// The start of a gzip stream: an SVGZ, never read.
 const GZIP: [u8; 2] = [0x1f, 0x8b];
 

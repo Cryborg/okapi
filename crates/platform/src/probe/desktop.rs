@@ -1,10 +1,11 @@
 use std::borrow::Cow;
+use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 
 use okapi_rules::Language;
 
-use super::capped::{read_capped, read_capped_bytes};
+use super::capped::{read_capped, read_capped_bytes, read_up_to};
 
 /// Far beyond any `.desktop` file.
 const DESKTOP_LIMIT: usize = 1024 * 1024;
@@ -86,7 +87,7 @@ pub(crate) fn parse_desktop_name(text: &str, languages: &[&str]) -> Option<Strin
 }
 
 /// What a `.desktop` file says of its application, read as data: its
-/// command (`Exec`) is never read.
+/// command (`Exec`) is a text to show and to look its program up, never run.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DesktopEntry {
     /// In the language asked when the file has it, else its plain `Name`.
@@ -106,21 +107,120 @@ pub struct DesktopEntry {
     pub hidden: bool,
     pub only_show_in: Vec<String>,
     pub not_show_in: Vec<String>,
+    /// `Comment`, in the language asked when the file has it, else the plain
+    /// one.
+    pub comment: Option<String>,
+    /// `Exec`, as written.
+    pub exec: Option<String>,
+    /// `TryExec`: the program without which the entry is ignored.
+    pub try_exec: Option<String>,
+    pub autostart: AutostartKeys,
+}
+
+/// The keys of desktops and session managers read only in a file of an
+/// `autostart` folder.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AutostartKeys {
+    /// `X-GNOME-Autostart-enabled`, there and not true: GNOME and Cinnamon do
+    /// not start it.
+    pub gnome_off: bool,
+    /// `X-systemd-skip` or `X-GNOME-HiddenUnderSystemd`: the session starts it
+    /// by its own means.
+    pub session_managed: bool,
+    /// `X-GNOME-Autostart-Phase`.
+    pub phase: Option<String>,
 }
 
 impl DesktopEntry {
+    /// The key that says a file is to be taken as deleted.
+    pub const HIDDEN_KEY: &str = "Hidden";
+    /// The key of GNOME that says whether it starts with the session.
+    pub const GNOME_ENABLED_KEY: &str = "X-GNOME-Autostart-enabled";
+
     /// Whether the menu of a session on `desktops` (`XDG_CURRENT_DESKTOP`)
     /// shows it: an application, neither hidden nor kept from the menu,
     /// meant for one of them if it names any, for none it refuses.
     #[must_use]
     pub fn shown_in(&self, desktops: &[String]) -> bool {
-        let names = |list: &[String]| list.iter().any(|desktop| desktops.contains(desktop));
         self.application
             && !self.no_display
             && !self.hidden
-            && (self.only_show_in.is_empty() || names(&self.only_show_in))
-            && !names(&self.not_show_in)
+            && self.wanted_in(desktops)
+            && !self.refused_in(desktops)
     }
+
+    /// Whether `OnlyShowIn` leaves it to a session on `desktops`.
+    #[must_use]
+    pub fn wanted_in(&self, desktops: &[String]) -> bool {
+        self.only_show_in.is_empty() || names_one_of(&self.only_show_in, desktops)
+    }
+
+    /// Whether `NotShowIn` keeps it from a session on `desktops`.
+    #[must_use]
+    pub fn refused_in(&self, desktops: &[String]) -> bool {
+        names_one_of(&self.not_show_in, desktops)
+    }
+}
+
+fn names_one_of(list: &[String], desktops: &[String]) -> bool {
+    list.iter().any(|desktop| desktops.contains(desktop))
+}
+
+/// What a line of a `.desktop` file is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesktopLine<'a> {
+    /// The header of the group that describes the application.
+    EntryHeader,
+    /// A key of that group.
+    EntryKey { key: &'a str, value: &'a str },
+    /// Anything else: another group and its keys, a comment, an empty line.
+    Other,
+}
+
+/// The lines of `text`, a `.desktop` file, each whole (its end of line
+/// included: joined, they are `text`) with what it is.
+pub fn desktop_lines(text: &str) -> impl Iterator<Item = (&str, DesktopLine<'_>)> {
+    let mut in_entry = false;
+    text.split_inclusive('\n').map(move |whole| {
+        let line = whole.trim();
+        if line.starts_with('[') {
+            in_entry = line == ENTRY_GROUP;
+            if in_entry {
+                return (whole, DesktopLine::EntryHeader);
+            }
+        }
+        let content = match line.split_once('=') {
+            Some((key, value)) if in_entry && !line.starts_with('#') => DesktopLine::EntryKey {
+                key: key.trim(),
+                value: value.trim(),
+            },
+            _ => DesktopLine::Other,
+        };
+        (whole, content)
+    })
+}
+
+/// The text of `file`, a `.desktop` file opened without waiting.
+///
+/// # Errors
+///
+/// The system's error, or [`io::ErrorKind::InvalidData`] when it is not a
+/// regular file, not UTF-8 or far too long for one.
+pub fn read_desktop_file(file: File) -> io::Result<String> {
+    let invalid = |error: Box<dyn std::error::Error + Send + Sync>| {
+        io::Error::new(io::ErrorKind::InvalidData, error)
+    };
+    if !file.metadata()?.is_file() {
+        return Err(invalid("not a regular file".into()));
+    }
+    String::from_utf8(read_up_to(file, DESKTOP_LIMIT)?).map_err(|error| invalid(error.into()))
+}
+
+/// What `text`, a `.desktop` file, says of its application, in `language`
+/// when it has it.
+#[must_use]
+pub fn desktop_entry_of(text: &str, language: Language) -> DesktopEntry {
+    parse_desktop_entry(text, names_in(language))
 }
 
 /// What the `.desktop` file at `path` says of its application, its name in
@@ -131,7 +231,7 @@ impl DesktopEntry {
 /// The system's error, or [`io::ErrorKind::InvalidData`] when the file is
 /// not UTF-8 or far too long for one.
 pub fn desktop_entry(path: &Path, language: Language) -> io::Result<DesktopEntry> {
-    read_capped(path, DESKTOP_LIMIT).map(|text| parse_desktop_entry(&text, names_in(language)))
+    read_capped(path, DESKTOP_LIMIT).map(|text| desktop_entry_of(&text, language))
 }
 
 /// [`desktop_entry`], a byte not in UTF-8 read as
@@ -170,9 +270,8 @@ pub fn desktop_entry_lossy(path: &Path, language: Language) -> io::Result<Deskto
 }
 
 pub(crate) fn parse_desktop_entry(text: &str, languages: &[&str]) -> DesktopEntry {
-    let mut in_entry = false;
-    let mut plain = None;
-    let mut localized: Vec<Option<&str>> = vec![None; languages.len()];
+    let mut name = Localized::new(languages);
+    let mut comment = Localized::new(languages);
     let mut entry = DesktopEntry::default();
     let list = |value: &str| {
         value
@@ -181,49 +280,87 @@ pub(crate) fn parse_desktop_entry(text: &str, languages: &[&str]) -> DesktopEntr
             .map(str::to_owned)
             .collect()
     };
-    for line in text.lines().map(str::trim) {
-        if line.starts_with('[') {
-            in_entry = line == ENTRY_GROUP;
-            continue;
-        }
-        if !in_entry {
-            continue;
-        }
-        let Some((key, value)) = line.split_once('=') else {
+    let filled = |value: &str| Some(value.to_owned()).filter(|value| !value.is_empty());
+    for (_, line) in desktop_lines(text) {
+        let DesktopLine::EntryKey { key, value } = line else {
             continue;
         };
-        let (key, value) = (key.trim(), value.trim());
         match key {
-            "Name" => plain = Some(value),
-            "StartupWMClass" => {
-                entry.wm_class = Some(value.to_owned()).filter(|class| !class.is_empty());
-            }
+            "StartupWMClass" => entry.wm_class = filled(value),
             KEY_RENAMED_FROM => entry.renamed_from = list(value),
-            "Icon" => entry.icon = Some(value.to_owned()).filter(|icon| !icon.is_empty()),
+            "Icon" => entry.icon = filled(value),
             "Type" => entry.application = value == "Application",
             "NoDisplay" => entry.no_display = value == "true",
-            "Hidden" => entry.hidden = value == "true",
+            DesktopEntry::HIDDEN_KEY => entry.hidden = value == "true",
             "OnlyShowIn" => entry.only_show_in = list(value),
             "NotShowIn" => entry.not_show_in = list(value),
+            "Exec" => entry.exec = filled(value),
+            "TryExec" => entry.try_exec = filled(value),
+            DesktopEntry::GNOME_ENABLED_KEY => entry.autostart.gnome_off = !gnome_true(value),
+            "X-systemd-skip" | "X-GNOME-HiddenUnderSystemd" => {
+                entry.autostart.session_managed |= value == "true";
+            }
+            "X-GNOME-Autostart-Phase" => entry.autostart.phase = Some(value.to_owned()),
             _ => {
-                if let Some(language) = key
-                    .strip_prefix("Name[")
-                    .and_then(|rest| rest.strip_suffix(']'))
-                    && let Some(rank) = languages.iter().position(|wanted| *wanted == language)
-                {
-                    localized[rank] = Some(value);
-                }
+                name.read("Name", key, value);
+                comment.read("Comment", key, value);
             }
         }
     }
-    entry.name = localized
-        .into_iter()
-        .flatten()
-        .chain(plain)
-        .find(|name| !name.is_empty())
-        .map(str::to_owned);
-    entry.plain_name = plain.filter(|name| !name.is_empty()).map(str::to_owned);
+    entry.name = name.best();
+    entry.plain_name = name.plain.and_then(filled);
+    entry.comment = comment.best();
     entry
+}
+
+/// A text the file gives in several languages.
+struct Localized<'a> {
+    languages: &'a [&'a str],
+    plain: Option<&'a str>,
+    /// In each of `languages`.
+    translated: Vec<Option<&'a str>>,
+}
+
+impl<'a> Localized<'a> {
+    fn new(languages: &'a [&'a str]) -> Self {
+        Self {
+            languages,
+            plain: None,
+            translated: vec![None; languages.len()],
+        }
+    }
+
+    /// Takes `value` if `key` is `wanted`, plain or in one of the languages.
+    fn read(&mut self, wanted: &str, key: &str, value: &'a str) {
+        let Some(rest) = key.strip_prefix(wanted) else {
+            return;
+        };
+        if rest.is_empty() {
+            self.plain = Some(value);
+        } else if let Some(language) = rest
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+            && let Some(rank) = self.languages.iter().position(|asked| *asked == language)
+        {
+            self.translated[rank] = Some(value);
+        }
+    }
+
+    /// The first language asked that has it, else the plain one.
+    fn best(&self) -> Option<String> {
+        self.translated
+            .iter()
+            .copied()
+            .flatten()
+            .chain(self.plain)
+            .find(|text| !text.is_empty())
+            .map(str::to_owned)
+    }
+}
+
+/// Whether GNOME takes `value` for true, as `GKeyFile` does.
+fn gnome_true(value: &str) -> bool {
+    matches!(value, "true" | "1")
 }
 
 /// Where `.desktop` files are looked for, most personal first: the
@@ -347,6 +484,97 @@ Name[fr]=Nouvelle fenêtre de navigation privée
             entry.renamed_from,
             ["org.gnome.gedit.desktop", "gedit.desktop"]
         );
+    }
+
+    #[test]
+    fn an_entry_says_its_command_its_comment_and_the_keys_of_its_autostart() {
+        let entry = parse_desktop_entry(
+            "[Desktop Entry]\nComment=Sync files\nComment[fr]=Synchroniser\nExec=/opt/a b --hidden\n\
+             TryExec=a\nX-GNOME-Autostart-Phase=Initialization\nX-systemd-skip=true\n\n\
+             [Desktop Action new]\nExec=other\nTryExec=other\nX-GNOME-Autostart-enabled=false\n",
+            &["fr"],
+        );
+        assert_eq!(entry.comment.as_deref(), Some("Synchroniser"));
+        assert_eq!(entry.exec.as_deref(), Some("/opt/a b --hidden"));
+        assert_eq!(entry.try_exec.as_deref(), Some("a"));
+        assert_eq!(
+            entry.autostart,
+            AutostartKeys {
+                gnome_off: false,
+                session_managed: true,
+                phase: Some("Initialization".to_owned()),
+            }
+        );
+        // As `GKeyFile` reads a boolean: absent is on, anything else but true is off.
+        for (value, off) in [
+            ("true", false),
+            ("1", false),
+            ("false", true),
+            ("True", true),
+            ("", true),
+        ] {
+            let text = format!("[Desktop Entry]\nX-GNOME-Autostart-enabled={value}\n");
+            assert_eq!(
+                parse_desktop_entry(&text, &[]).autostart.gnome_off,
+                off,
+                "{value}"
+            );
+        }
+        let hidden = "[Desktop Entry]\nX-GNOME-HiddenUnderSystemd=true\nX-systemd-skip=false\n";
+        assert!(parse_desktop_entry(hidden, &[]).autostart.session_managed);
+    }
+
+    #[test]
+    fn the_lines_of_a_file_are_the_whole_file_each_with_what_it_is() {
+        let text = "# a=b\r\n[Desktop Entry]\r\n Name = x=y \r\n#Hidden=true\nbroken\n\n[Other]\nName=z\n[Desktop Entry]\nIcon=i";
+        let lines: Vec<_> = desktop_lines(text).collect();
+        assert_eq!(
+            lines.iter().map(|(whole, _)| *whole).collect::<String>(),
+            text
+        );
+        let known: Vec<_> = lines
+            .iter()
+            .map(|(_, line)| *line)
+            .filter(|line| *line != DesktopLine::Other)
+            .collect();
+        assert_eq!(
+            known,
+            [
+                DesktopLine::EntryHeader,
+                DesktopLine::EntryKey {
+                    key: "Name",
+                    value: "x=y"
+                },
+                DesktopLine::EntryHeader,
+                DesktopLine::EntryKey {
+                    key: "Icon",
+                    value: "i"
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_desktop_file_is_a_regular_one_in_utf8() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("app.desktop");
+        std::fs::write(&path, "[Desktop Entry]\n").unwrap();
+        assert_eq!(
+            read_desktop_file(File::open(&path).unwrap()).unwrap(),
+            "[Desktop Entry]\n"
+        );
+        std::fs::write(&path, b"Name=caf\xe9").unwrap();
+        // Never a part of it: it would be written back cut short.
+        let long = root.path().join("long.desktop");
+        std::fs::write(&long, "#".repeat(DESKTOP_LIMIT + 1)).unwrap();
+        for refused in [path.as_path(), long.as_path(), root.path()] {
+            assert_eq!(
+                read_desktop_file(File::open(refused).unwrap())
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
     }
 
     #[test]

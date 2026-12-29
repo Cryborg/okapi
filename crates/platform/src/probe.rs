@@ -28,7 +28,10 @@ pub use block::{device_labels, removable, rotational};
 pub use capped::read_regular_capped;
 pub(crate) use capped::read_up_to;
 pub use confinement::confinement;
-pub use desktop::{DesktopEntry, application_name, desktop_entry, desktop_entry_lossy};
+pub use desktop::{
+    AutostartKeys, DesktopEntry, DesktopLine, application_name, desktop_entry, desktop_entry_lossy,
+    desktop_entry_of, desktop_lines, read_desktop_file,
+};
 pub use memory::{MemoryStatus, memory};
 pub use mounts::{Device, Mount, MountClass, MountList, mounts};
 pub use processes::{ProcessList, ProcessMemory, lineage_cgroups, processes};

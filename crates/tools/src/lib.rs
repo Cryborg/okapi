@@ -25,6 +25,11 @@ mod mounts;
 pub mod packages;
 #[cfg(any(feature = "duplicates", feature = "large-files"))]
 mod searching;
+#[cfg(any(feature = "apps", all(target_os = "linux", feature = "startup")))]
+mod snap_folders;
+// Its files are those of freedesktop's sessions.
+#[cfg(all(target_os = "linux", feature = "startup"))]
+pub mod startup;
 #[cfg(any(feature = "duplicates", feature = "large-files", feature = "apps"))]
 mod trashing;
 // Its daemons (snapd, Docker) are asked on Linux.

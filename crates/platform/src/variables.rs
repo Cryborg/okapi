@@ -55,10 +55,7 @@ pub fn config_directory() -> Option<PathBuf> {
 /// Where the user's data lives: `$XDG_DATA_HOME`, or `~/.local/share`.
 #[must_use]
 pub fn data_home() -> Option<PathBuf> {
-    DATA.resolve(
-        |name| env::var_os(name),
-        usable_home(env::home_dir()).as_deref(),
-    )
+    DATA.resolve(|name| env::var_os(name), home_directory().as_deref())
 }
 
 /// The `applications` folders `.desktop` files are looked for in, most
@@ -76,14 +73,57 @@ fn data_directories_from(
     home: Option<PathBuf>,
 ) -> Vec<PathBuf> {
     let personal = DATA.resolve(&read, usable_home(home).as_deref());
-    let shared = read("XDG_DATA_DIRS")
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| OsString::from(DATA_DIRECTORIES));
     personal
         .into_iter()
-        .chain(env::split_paths(&shared).filter(|path| path.is_absolute()))
+        .chain(shared_directories(read("XDG_DATA_DIRS"), DATA_DIRECTORIES))
         .map(|directory| directory.join("applications"))
         .collect()
+}
+
+/// The folders of an XDG list of shared ones, `default` when it is not set
+/// or empty; a relative one is ignored, as the specification asks.
+fn shared_directories(list: Option<OsString>, default: &str) -> Vec<PathBuf> {
+    let list = list
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| OsString::from(default));
+    env::split_paths(&list)
+        .filter(|path| path.is_absolute())
+        .collect()
+}
+
+/// The default of `$XDG_CONFIG_DIRS`.
+const CONFIG_DIRECTORIES: &str = "/etc/xdg";
+
+/// Where the files of the programs started with the session are (Desktop
+/// Application Autostart Specification), present or not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AutostartDirectories {
+    /// The user's: a file there wins over the system's of the same name.
+    pub user: PathBuf,
+    /// The system's, the most important first.
+    pub system: Vec<PathBuf>,
+}
+
+/// The `autostart` folders of this session: that of `$XDG_CONFIG_HOME`, and
+/// of each of `$XDG_CONFIG_DIRS`; `None` when the user's is unknown.
+#[must_use]
+pub fn autostart_directories() -> Option<AutostartDirectories> {
+    autostart_directories_from(|name| env::var_os(name), env::home_dir())
+}
+
+/// [`autostart_directories`], reading the environment through `read`.
+fn autostart_directories_from(
+    read: impl Fn(&str) -> Option<OsString>,
+    home: Option<PathBuf>,
+) -> Option<AutostartDirectories> {
+    let autostart = |directory: PathBuf| directory.join("autostart");
+    Some(AutostartDirectories {
+        user: autostart(CONFIG.resolve(&read, usable_home(home).as_deref())?),
+        system: shared_directories(read("XDG_CONFIG_DIRS"), CONFIG_DIRECTORIES)
+            .into_iter()
+            .map(autostart)
+            .collect(),
+    })
 }
 
 /// An XDG base directory: its environment variable, and its default below
@@ -150,6 +190,12 @@ fn xdg_directory_from(
 ) -> Option<PathBuf> {
     let directory = base.resolve(read, usable_home(home).as_deref())?;
     Some(directory.join(APPLICATION))
+}
+
+/// The user's home directory; `None` when it is unknown.
+#[must_use]
+pub fn home_directory() -> Option<PathBuf> {
+    usable_home(env::home_dir())
 }
 
 /// The home directory, when it is an absolute path: an empty or relative one
@@ -410,6 +456,34 @@ mod tests {
     #[test]
     fn the_session_has_its_variables() {
         assert!(template_variables().is_ok());
+    }
+
+    #[test]
+    fn autostart_files_are_the_user_s_then_each_shared_configuration_s() {
+        let home = || Some(PathBuf::from("/home/ana"));
+        assert_eq!(
+            autostart_directories_from(|_| None, home()),
+            Some(AutostartDirectories {
+                user: PathBuf::from("/home/ana/.config/autostart"),
+                system: vec![PathBuf::from("/etc/xdg/autostart")],
+            })
+        );
+        let read = |name: &str| match name {
+            "XDG_CONFIG_HOME" => Some(OsString::from("/data")),
+            "XDG_CONFIG_DIRS" => Some(OsString::from("/etc/xdg/xdg-ubuntu:relative:/etc/xdg")),
+            _ => None,
+        };
+        assert_eq!(
+            autostart_directories_from(read, home()),
+            Some(AutostartDirectories {
+                user: PathBuf::from("/data/autostart"),
+                system: vec![
+                    PathBuf::from("/etc/xdg/xdg-ubuntu/autostart"),
+                    PathBuf::from("/etc/xdg/autostart"),
+                ],
+            })
+        );
+        assert_eq!(autostart_directories_from(|_| None, None), None);
     }
 
     #[test]

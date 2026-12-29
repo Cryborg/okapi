@@ -33,10 +33,11 @@ pub use identity::{
     FileIdentity, IDENTITY_SUPPORTED, file_identity, last_change, link_count, ownership,
 };
 pub use probe::{
-    CpuTimes, DesktopEntry, DesktopSession, Device, MemoryStatus, Mount, MountClass, MountList,
-    ProcessList, ProcessMemory, SCOPE_SUFFIX, Space, application_name, confinement, cpu_times,
-    desktop_entry, desktop_entry_lossy, desktop_id, desktop_session, device_labels, distribution,
-    kernel_release, lineage_cgroups, load_average, memory, mounts, names_a_file, processes,
+    AutostartKeys, CpuTimes, DesktopEntry, DesktopLine, DesktopSession, Device, MemoryStatus,
+    Mount, MountClass, MountList, ProcessList, ProcessMemory, SCOPE_SUFFIX, Space,
+    application_name, confinement, cpu_times, desktop_entry, desktop_entry_lossy, desktop_entry_of,
+    desktop_id, desktop_lines, desktop_session, device_labels, distribution, kernel_release,
+    lineage_cgroups, load_average, memory, mounts, names_a_file, processes, read_desktop_file,
     read_regular_capped, removable, rotational, scope_snap, space, uptime,
 };
 #[cfg(target_os = "linux")]
@@ -55,7 +56,10 @@ pub use user_dirs::guarded_personal_folders;
 #[cfg(target_os = "linux")]
 pub use user_dirs::{PersonalFolder, PersonalKind, personal_folders};
 #[cfg(target_os = "linux")]
-pub use variables::{VariablesError, config_directory, state_directory, template_variables};
+pub use variables::{
+    AutostartDirectories, VariablesError, autostart_directories, config_directory, home_directory,
+    state_directory, template_variables,
+};
 
 /// The personal folders to guard: unknown outside Linux yet, so none can be
 /// told apart (a guard refuses then).

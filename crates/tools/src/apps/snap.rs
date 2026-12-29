@@ -10,6 +10,7 @@ use serde::Deserialize;
 use super::uninstall::Target;
 use super::{App, AppSize, Launcher, Reading, Rest, Source, SourceReading, launcher_id};
 use crate::packages::snapd::is_snap_name;
+pub use crate::snap_folders::SNAP_DATA;
 
 /// What snapd says of one revision.
 #[derive(Debug, Deserialize)]
@@ -53,9 +54,6 @@ struct SnapApp {
     #[serde(rename = "desktop-file", default)]
     desktop_file: Option<String>,
 }
-
-/// Where snaps keep each one's data, under the home folder.
-pub const SNAP_DATA: &str = "snap";
 
 /// The first launcher of the application `active` the menu shows, its files
 /// read under `root`; none for a snap that is no application.

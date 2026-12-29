@@ -62,6 +62,8 @@ packages = [
 docker = ["dep:okapi-platform", "dep:serde", "dep:serde_json", "dep:thiserror", "dep:tracing"]
 # What waits for an update, read from those daemons.
 updates = ["packages", "dep:jiff", "dep:okapi-rules"]
+# The programs started with the session, read from their `autostart` files.
+startup = ["dep:okapi-platform", "dep:okapi-rules", "dep:thiserror", "dep:tracing"]
 # The applications installed and their space (deb, snap, flatpak).
 apps = [
     "disk-usage",
@@ -90,6 +92,10 @@ required-features = ["large-files"]
 [[example]]
 name = "packages"
 required-features = ["packages"]
+
+[[example]]
+name = "startup"
+required-features = ["startup"]
 
 [lints]
 workspace = true

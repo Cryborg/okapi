@@ -7,7 +7,8 @@ use std::path::Path;
 
 use rustix::fs::{
     Access, AtFlags, CWD, Dir, FileType, Mode, OFlags, RenameFlags, Statx, StatxAttributes,
-    StatxFlags, StatxTimestamp, accessat, makedev, mkdirat, openat, renameat_with, statx, unlinkat,
+    StatxFlags, StatxTimestamp, accessat, fsync, makedev, mkdirat, openat, renameat, renameat_with,
+    statx, unlinkat,
 };
 use rustix::io::Errno;
 
@@ -255,6 +256,34 @@ impl Directory {
             single_name(new_name)?,
             RenameFlags::NOREPLACE,
         )?)
+    }
+
+    /// Renames the entry `name` as `new_name` in this directory, over the
+    /// file there: whoever reads `new_name` finds the old one or the new one,
+    /// whole. A link there is replaced, never followed.
+    ///
+    /// # Errors
+    ///
+    /// [`io::ErrorKind::InvalidInput`] when a name is not a single name, or
+    /// the system's error ([`io::ErrorKind::IsADirectory`] when `new_name`
+    /// is a directory).
+    pub fn rename_over(&self, name: &OsStr, new_name: &OsStr) -> io::Result<()> {
+        Ok(renameat(
+            &self.fd,
+            single_name(name)?,
+            &self.fd,
+            single_name(new_name)?,
+        )?)
+    }
+
+    /// Makes the names in this directory durable: after a file is renamed
+    /// there, a power cut may otherwise bring the old one back.
+    ///
+    /// # Errors
+    ///
+    /// The system's error.
+    pub fn sync(&self) -> io::Result<()> {
+        Ok(fsync(&self.fd)?)
     }
 
     /// Removes the entry `name` that is not a directory (a link is removed,
@@ -791,6 +820,29 @@ mod tests {
     }
 
     #[test]
+    fn a_file_renamed_over_another_replaces_it_and_a_link_never_what_it_leads_to() {
+        let (temporary, directory) = directory();
+        let path = |name: &str| temporary.path().join(name);
+        fs::write(path("target"), b"kept").unwrap();
+        fs::write(path("plain"), b"old").unwrap();
+        symlink("target", path("link")).unwrap();
+        for name in ["plain", "link"] {
+            fs::write(path("new"), b"new").unwrap();
+            directory
+                .rename_over(OsStr::new("new"), OsStr::new(name))
+                .unwrap();
+            assert!(fs::symlink_metadata(path(name)).unwrap().is_file());
+            assert_eq!(fs::read(path(name)).unwrap(), b"new");
+            assert!(!path("new").exists());
+        }
+        assert_eq!(fs::read(path("target")).unwrap(), b"kept");
+        directory.sync().unwrap();
+        fs::create_dir(path("folder")).unwrap();
+        let refused = directory.rename_over(OsStr::new("plain"), OsStr::new("folder"));
+        assert_eq!(refused.unwrap_err().kind(), io::ErrorKind::IsADirectory);
+    }
+
+    #[test]
     fn a_name_never_reaches_outside_the_directory() {
         let (temporary, _) = directory();
         fs::create_dir(temporary.path().join("inner")).unwrap();
@@ -812,6 +864,8 @@ mod tests {
             assert!(inner.move_to(name, &inner, OsStr::new("moved")).is_err());
             fs::write(temporary.path().join("inner/file"), b"x").unwrap();
             assert!(inner.move_to(OsStr::new("file"), &inner, name).is_err());
+            assert!(inner.rename_over(name, OsStr::new("moved")).is_err());
+            assert!(inner.rename_over(OsStr::new("file"), name).is_err());
         }
         assert_eq!(fs::read(temporary.path().join("outside")).unwrap(), b"x");
         assert_eq!(fs::read_dir(temporary.path()).unwrap().count(), 2);

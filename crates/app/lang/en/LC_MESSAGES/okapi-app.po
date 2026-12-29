@@ -4023,6 +4023,14 @@ msgid "Le système a demandé un redémarrage pour la terminer."
 msgstr "The system asked for a restart to finish it."
 
 msgctxt "UpdateDetail"
+msgid "Paquets retirés : {}"
+msgstr "Packages removed: {}"
+
+msgctxt "UpdateDetail"
+msgid "Paquets ajoutés : {}"
+msgstr "Packages added: {}"
+
+msgctxt "UpdateDetail"
 msgid "Demandées :"
 msgstr "Asked:"
 

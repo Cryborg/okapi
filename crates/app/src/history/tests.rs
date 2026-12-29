@@ -361,6 +361,8 @@ fn update(
         packages,
         reason: reason.map(str::to_owned),
         restart_required: false,
+        added_packages: Vec::new(),
+        removed_packages: Vec::new(),
     }
 }
 
@@ -372,6 +374,8 @@ fn kept_updates(directory: &Path) {
     let lines = [
         UpdateEntry {
             restart_required: true,
+            added_packages: vec!["linux-image-7.1".to_owned(), "linux-modules-7.1".to_owned()],
+            removed_packages: vec!["libold1".to_owned()],
             ..update(
                 7,
                 PackageSource::Deb,
@@ -465,6 +469,8 @@ fn each_update_shows_how_it_ended_and_each_package_asked() {
             &[
                 "Toutes les mises à jour demandées ont été installées.",
                 "Le système a demandé un redémarrage pour la terminer.",
+                "Paquets retirés : libold1",
+                "Paquets ajoutés : linux-image-7.1, linux-modules-7.1",
                 "openssl 3.5.0 → 3.5.1 : installée",
                 "bash 5.2.37 : installée",
             ][..],
@@ -515,6 +521,7 @@ fn each_update_shows_how_it_ended_and_each_package_asked() {
         }
     }
     assert!(!shows(&window, "deja 1.0"));
+    assert!(!shows_a_text_starting(&window, "Paquets"), "none kept");
 }
 
 #[test]

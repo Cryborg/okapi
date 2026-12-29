@@ -536,6 +536,8 @@ fn update_row(line: &UpdateEntry) -> ui::HistoryRow {
         update_left: shown(line.packages.len() - installed),
         updated: model(updated),
         restart_required: line.restart_required,
+        added_packages: line.added_packages.join(", ").into(),
+        removed_packages: line.removed_packages.join(", ").into(),
         ..ui::HistoryRow::default()
     }
 }

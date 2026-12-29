@@ -441,7 +441,7 @@ fn receipt(window: &ui::AppWindow) {
 /// The History screen, an installation of updates chosen.
 fn history_update(window: &ui::AppWindow, language: Language) {
     history(window, false, language);
-    window.global::<ui::History>().set_chosen(1);
+    window.global::<ui::History>().set_chosen(2);
 }
 
 /// The History screen: a few days of cleanings, updates and uninstallations, the
@@ -591,6 +591,8 @@ fn history_updates(today: impl Fn(i32, i32) -> ui::Moment) -> [ui::HistoryRow; 2
             update_end: ui::UpdateEnd::Done,
             update_installed: 2,
             restart_required: true,
+            added_packages: "linux-image-7.0.0-49-generic, linux-modules-7.0.0-49-generic, linux-modules-extra-7.0.0-49-generic".into(),
+            removed_packages: "libssl3".into(),
             updated: ModelRc::new(VecModel::from(system)),
             ..ui::HistoryRow::default()
         },

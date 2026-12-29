@@ -461,6 +461,8 @@ mod tests {
         let cancelled = UpdateEntry {
             reason: Some("cancelled".to_owned()),
             restart_required: true,
+            added_packages: vec!["linux-image-7.1".to_owned()],
+            removed_packages: vec!["libold1".to_owned()],
             ..snaps_updated(400)
         };
         updated(directory.path(), &cancelled);
@@ -485,6 +487,23 @@ mod tests {
             HistoryRecord::Update(cancelled),
             "the line's reason"
         );
+    }
+
+    #[test]
+    fn an_update_written_before_its_other_packages_were_kept_is_read_back() {
+        let directory = tempfile::tempdir().unwrap();
+        cleaned(directory.path(), 100, 7);
+        append(
+            directory.path(),
+            b"{\"version\":1,\"kind\":\"update\",\"time\":200,\"source\":\"deb\",\"packages\":[{\"name\":\"bash\",\"version\":\"5.2\",\"done\":true}],\"done\":true,\"restartRequired\":false}\n",
+        );
+        let read = read_all(directory.path());
+        assert_eq!(read.skipped, 0);
+        let HistoryRecord::Update(update) = &read.records[1] else {
+            panic!("an update");
+        };
+        assert_eq!(update.packages[0].name, "bash");
+        assert!(update.added_packages.is_empty() && update.removed_packages.is_empty());
     }
 
     #[test]

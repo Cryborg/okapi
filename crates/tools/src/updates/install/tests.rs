@@ -282,6 +282,51 @@ fn what_an_update_removes_is_installed_only_once_accepted_as_it_is() {
 }
 
 #[test]
+fn what_came_and_went_beside_the_updates_is_told_as_far_as_it_is_known() {
+    // Catches a package said gone when dpkg stopped before it, and one never
+    // shown left out.
+    let fake = |updated| Fake {
+        updated,
+        said: vec![
+            said(info::DECOMPRESSING, "linux-image-7.1"),
+            said(info::INSTALLING, "linux-image-7.1"),
+            said(info::FINISHED, "linux-image-7.1"),
+            said(info::REMOVING, "ubuntu-desktop"),
+            // Unpacked, never configured.
+            said(info::DECOMPRESSING, "linux-modules-7.1"),
+            said(info::FINISHED, "linux-modules-7.1"),
+        ],
+        ..Fake::simulating(vec![vec![
+            package(info::UPDATING, "bash"),
+            package(info::INSTALLING, "linux-modules-7.1"),
+            package(info::INSTALLING, "linux-image-7.1"),
+            package(info::REMOVING, "libold1"),
+        ]])
+    };
+    let done = ended(install(
+        &fake(|| {
+            Ok(Updated {
+                system_restart: false,
+            })
+        }),
+        &["libold1"],
+    ));
+    assert_eq!(done.added, ["linux-image-7.1", "linux-modules-7.1"]);
+    assert_eq!(done.removed, ["libold1", "ubuntu-desktop"]);
+    let stopped = ended(install(
+        &fake(|| {
+            Err(PackageKitError::Failed {
+                code: error_code::NO_SPACE_ON_DEVICE,
+                details: String::new(),
+            })
+        }),
+        &["libold1"],
+    ));
+    assert_eq!(stopped.added, ["linux-image-7.1"]);
+    assert_eq!(stopped.removed, ["ubuntu-desktop"]);
+}
+
+#[test]
 fn each_end_of_the_update_is_told() {
     let ending = |updated: fn() -> Result<Updated, PackageKitError>| {
         let fake = Fake {

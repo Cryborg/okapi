@@ -143,6 +143,7 @@ fn publish(
 #[cfg(test)]
 mod tests {
     use std::fs;
+    use std::time::Duration;
 
     use super::*;
 
@@ -175,6 +176,8 @@ mod tests {
         let Held::File(read) = open(&directory, "a.desktop") else {
             panic!("a regular file");
         };
+        // Past the tick of a coarse clock: of the same size, only its change date tells.
+        std::thread::sleep(Duration::from_millis(30));
         fs::write(&path, "newest").unwrap();
         let kept = write(&directory, "a.desktop", "ours", Some(&read), &path);
         assert!(matches!(kept, Err(SetError::Changed)));

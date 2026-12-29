@@ -42,7 +42,7 @@ WITHHELD = "not proposed for safety"
 UNPROPOSED = ("3 dossiers ne sont pas proposés par sécurité : un montage ou des fichiers d'un autre utilisateur, ou une "
               "lecture impossible. Le détail est dans le journal.")
 RESIDUAL = "Réglages système laissés par un paquet Ubuntu désinstallé"
-RESIDUAL_KEPT = "Gardés pour une réinstallation. Okapi n'y touche pas."
+RESIDUAL_KEPT = "Okapi n'y touche pas."
 SETTINGS_UNREAD = ("Les réglages d'Okapi n'ont pas pu être lus : aucun reste n'est proposé. Le détail est dans le "
                    "journal.")
 FOLDERS_UNREAD = ("Les dossiers du système n'ont pas pu être vérifiés : aucun reste n'est proposé. Le détail est dans "

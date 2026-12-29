@@ -41,7 +41,6 @@ TOLD = ("old versions' removal told",)
 HELD = "old versions looked for once the user lets go"
 CHANGED = "the revision no longer offered"
 GONE = "the revision gone already"
-OWN_ONLY = "Un environnement installé pour votre compte seulement n'est pas proposé."
 NO_WAY_BACK = ("Vous ne pourrez plus revenir à ces versions. Les données de ces versions partent aussi, pour tous les "
                "comptes.")
 OTHER_ACCOUNTS = "D'autres comptes de cet ordinateur peuvent en avoir besoin."
@@ -155,7 +154,7 @@ def offered(bench: Bench, old: dict[str, str]) -> None:
     bench.check(" · version actuelle depuis aujourd'hui, " in rows[0],
                 f"OLD-001: the revision in use is said to be today's ({rows[0]!r})")
     bench.log("OLD-001 partial: no snap of a kernel nor of a gadget installs on this system")
-    bench.check(OWN_ONLY in apps.labels(bench), "OLD-005: the account's own runtime is counted, not offered")
+    bench.check(not any(OWN.id in row for row in rows), f"OLD-005: the account's own runtime is not offered ({rows})")
     bench.check(PINNED.reference in bench.root("flatpak pin"), "OLD-005: the pinned runtime is not offered")
     bench.check(not checked(bench), "OLD-002: nothing is checked beforehand")
 

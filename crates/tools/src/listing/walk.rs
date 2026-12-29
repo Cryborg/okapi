@@ -87,8 +87,8 @@ pub(crate) struct Listing<'a> {
 /// What every root's walk honours.
 pub(super) struct Scope<'a> {
     pub(super) listing: &'a Listing<'a>,
-    /// The folders searched: each is walked from its own root only.
-    pub(super) roots: &'a HashSet<FileIdentity>,
+    /// The other roots this walk leaves, each walked on its own.
+    pub(super) left: &'a HashSet<FileIdentity>,
     /// The mount points below the roots, read once for each: never touched,
     /// a mount that stopped answering would hold the search for good.
     pub(super) mounts: &'a BTreeSet<PathBuf>,
@@ -106,7 +106,7 @@ struct Task {
 /// One root's listing.
 struct Walk<'a, 'b> {
     listing: &'b Listing<'a>,
-    roots: &'b HashSet<FileIdentity>,
+    left: &'b HashSet<FileIdentity>,
     mounts: &'b BTreeSet<PathBuf>,
     root: usize,
     device: u64,
@@ -137,7 +137,7 @@ pub(super) fn walk(
     };
     let mut walk = Walk {
         listing: scope.listing,
-        roots: scope.roots,
+        left: scope.left,
         mounts: scope.mounts,
         root,
         device,
@@ -271,7 +271,7 @@ impl Walk<'_, '_> {
         path: &Path,
         status: &EntryStatus,
     ) -> Option<FileIdentity> {
-        let reason = if self.roots.contains(&status.identity) {
+        let reason = if self.left.contains(&status.identity) {
             "searched as its own root"
         } else if name.as_encoded_bytes().first() == Some(&HIDDEN_PREFIX) {
             self.stats.hidden_directories += 1;
@@ -370,7 +370,7 @@ mod tests {
         static NO_MOUNTS: BTreeSet<PathBuf> = BTreeSet::new();
         Scope {
             listing,
-            roots: &NO_ROOTS,
+            left: &NO_ROOTS,
             mounts: &NO_MOUNTS,
         }
     }
@@ -399,7 +399,7 @@ mod tests {
         let mut found = Vec::new();
         let mut walk = Walk {
             listing: scope.listing,
-            roots: scope.roots,
+            left: scope.left,
             mounts: scope.mounts,
             root: 0,
             device: 1,
@@ -496,7 +496,7 @@ mod tests {
         let mut stats = SearchStats::default();
         let mut walk = Walk {
             listing: scope.listing,
-            roots: scope.roots,
+            left: scope.left,
             mounts: scope.mounts,
             root: 0,
             device: 1,

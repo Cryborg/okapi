@@ -141,7 +141,7 @@ fn seams(
                 now: Timestamp::now,
                 zone: TimeZone::UTC,
             },
-            threads: Arc::new(|_| NonZeroUsize::MIN),
+            threads: Arc::new(|_, _| NonZeroUsize::MIN),
         },
         ..seams_never_scanning()
     }
@@ -906,7 +906,7 @@ fn an_exclusion_refused_starts_no_search() {
     let threads_asked = Arc::new(AtomicUsize::new(0));
     let mut seams = seams(&sandbox, &Rc::default(), &exclusions, None);
     let asking = Arc::clone(&threads_asked);
-    seams.duplicates.threads = Arc::new(move |_| {
+    seams.duplicates.threads = Arc::new(move |_, _| {
         asking.fetch_add(1, Ordering::SeqCst);
         NonZeroUsize::MIN
     });
@@ -1090,6 +1090,7 @@ fn a_copy_of_another_report_is_said_in_the_receipt_never_dropped() {
                 min_size: MIN_SIZE,
                 threads: NonZeroUsize::MIN,
                 exclusions: Exclusions::none(),
+                references: Vec::new(),
             },
         )
         .unwrap();

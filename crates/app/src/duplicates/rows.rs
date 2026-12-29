@@ -289,7 +289,10 @@ pub(crate) fn receipt_why(reason: KeepReason) -> ui::ReceiptWhy {
         KeepReason::Refused(_) => ui::ReceiptWhy::Refused,
         KeepReason::Excluded => ui::ReceiptWhy::Excluded,
         KeepReason::UnsupportedSystem => ui::ReceiptWhy::Unsupported,
-        KeepReason::UnknownCopy | KeepReason::LastCopy | KeepReason::OtherNames => {
+        KeepReason::UnknownCopy
+        | KeepReason::LastCopy
+        | KeepReason::Reference
+        | KeepReason::OtherNames => {
             tracing::error!(
                 reason = reason.key(),
                 "a copy the screen never asks for was asked for"
@@ -434,6 +437,7 @@ mod tests {
             (KeepReason::UnsupportedSystem, ui::ReceiptWhy::Unsupported),
             (KeepReason::UnknownCopy, ui::ReceiptWhy::Okapi),
             (KeepReason::LastCopy, ui::ReceiptWhy::Okapi),
+            (KeepReason::Reference, ui::ReceiptWhy::Okapi),
             (KeepReason::OtherNames, ui::ReceiptWhy::Okapi),
         ] {
             assert_eq!(receipt_why(reason), why, "{reason:?}");

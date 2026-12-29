@@ -5,7 +5,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
-use okapi_platform::{Directory, filesystem_may_alias, filesystem_undated};
+use okapi_platform::{Directory, FileIdentity, filesystem_may_alias, filesystem_undated};
 
 use super::walk::{Cancelled, Listing, Scope, walk};
 use super::{Found, Root, SearchError, SearchStats};
@@ -19,10 +19,13 @@ pub(crate) struct Opened {
     pub(crate) directories: Vec<Directory>,
 }
 
-/// Opens each root where it really is, leaving out one given twice.
-pub(crate) fn open_roots(paths: &[PathBuf]) -> Result<Opened, SearchError> {
+/// Opens each root where it really is, leaving out one given twice (its
+/// first stays), each with the rank of its folder of reference, if any.
+pub(crate) fn open_roots<'a>(
+    paths: impl IntoIterator<Item = (&'a Path, Option<usize>)>,
+) -> Result<Opened, SearchError> {
     let mut opened: Vec<(Root, Directory)> = Vec::new();
-    for path in paths {
+    for (path, reference) in paths {
         let root = std::fs::canonicalize(path).and_then(|canonical| {
             let directory = Directory::open(&canonical)?;
             let status = directory.status()?;
@@ -33,6 +36,7 @@ pub(crate) fn open_roots(paths: &[PathBuf]) -> Result<Opened, SearchError> {
                     // Both known once its filesystem is read (`list`).
                     may_alias: true,
                     undated: true,
+                    reference,
                 },
                 directory,
             ))
@@ -40,7 +44,7 @@ pub(crate) fn open_roots(paths: &[PathBuf]) -> Result<Opened, SearchError> {
         let root = root.map_err(|error| {
             tracing::warn!(path = %path.display(), %error, "folder to search not opened");
             SearchError::Root {
-                path: path.clone(),
+                path: path.to_path_buf(),
                 error,
             }
         })?;
@@ -93,11 +97,15 @@ pub(crate) fn list(
         );
     }
     let roots: &[Root] = roots;
-    let scope = Scope {
-        listing,
-        roots: &roots.iter().map(|root| root.identity).collect(),
-        mounts: &below,
-    };
+    let every: HashSet<FileIdentity> = roots.iter().map(|root| root.identity).collect();
+    // A reference is read down to the folders searched too: one may be a
+    // folder of its own shown elsewhere (a bind mount), whose files are the
+    // reference's.
+    let references: HashSet<FileIdentity> = roots
+        .iter()
+        .filter(|root| root.reference.is_some())
+        .map(|root| root.identity)
+        .collect();
     let mut seen = HashSet::new();
     let mut found = Vec::new();
     for (index, (root, directory)) in roots.iter().zip(directories).enumerate() {
@@ -108,6 +116,15 @@ pub(crate) fn list(
             tracing::info!(path = %root.path.display(), "folder searched is excluded: not searched");
             continue;
         }
+        let scope = Scope {
+            listing,
+            left: if root.reference.is_some() {
+                &references
+            } else {
+                &every
+            },
+            mounts: &below,
+        };
         walk(
             &scope, index, directory, &root.path, stats, &mut seen, &mut found,
         )?;

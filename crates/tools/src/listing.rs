@@ -98,6 +98,9 @@ pub(crate) struct Root {
     /// Whether its filesystem keeps no change date of its own (FAT, or
     /// unknown): a copy written there then dated back looks unchanged.
     pub(crate) undated: bool,
+    /// The folder of reference it is or lies in, by its rank among those of
+    /// the search: no file found below it ever goes (the duplicates).
+    pub(crate) reference: Option<usize>,
 }
 
 /// What a search met, beyond what it found.

@@ -35,6 +35,7 @@ fn main() {
             min_size: MIN_SIZE,
             threads,
             exclusions: Exclusions::none(),
+            references: Vec::new(),
         },
     )
     .unwrap();

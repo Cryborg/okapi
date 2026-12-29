@@ -20,8 +20,8 @@ use std::time::{Duration, SystemTime};
 use jiff::Timestamp;
 use okapi_rules::Language;
 use okapi_tools::duplicates::{
-    CopyId, DuplicateReport, DuplicateSearch, MIN_SIZE, Outcome, Progress, SearchError,
-    SearchOptions, TrashReceipt,
+    CopyId, DuplicateReport, DuplicateSearch, MIN_SIZE, Outcome, Progress, Reference, SearchError,
+    SearchOptions, StartError, TrashReceipt,
 };
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
@@ -37,7 +37,7 @@ use choice::Quick;
 use rows::{GroupChoice, Line, View};
 
 /// The threads that read the copies of these roots.
-pub type Threads = Arc<dyn Fn(&[PathBuf]) -> NonZeroUsize + Send + Sync>;
+pub type Threads = Arc<dyn Fn(&[PathBuf], &[Reference]) -> NonZeroUsize + Send + Sync>;
 
 /// What the screen reads and asks of the machine: the system's, or a test's.
 #[derive(Clone)]
@@ -74,18 +74,21 @@ fn open_search(
     threads: &Threads,
 ) -> Result<DuplicateSearch, ui::ToolRefusal> {
     let exclusions = resolve(exclusions)?;
-    let threads = threads(roots);
+    let references = Vec::new();
+    let threads = threads(roots, &references);
     tracing::info!(threads = threads.get(), "duplicate search threads");
     let options = SearchOptions {
         min_size: MIN_SIZE,
         threads,
         exclusions,
+        references,
     };
     DuplicateSearch::start(roots, options).map_err(|error| {
         tracing::warn!(%error, "duplicate search not opened");
         match error {
-            SearchError::Thread(_) => ui::ToolRefusal::Thread,
-            SearchError::NoRoot | SearchError::Root { .. } => ui::ToolRefusal::Folder,
+            StartError::Search(SearchError::Thread(_)) => ui::ToolRefusal::Thread,
+            StartError::Search(SearchError::NoRoot | SearchError::Root { .. })
+            | StartError::OnlyReferences => ui::ToolRefusal::Folder,
         }
     })
 }
@@ -1135,7 +1138,7 @@ impl DuplicatesScreen {
 pub fn inert() -> DuplicateSeams {
     DuplicateSeams {
         search: crate::user_files::inert(),
-        threads: Arc::new(|_| NonZeroUsize::MIN),
+        threads: Arc::new(|_, _| NonZeroUsize::MIN),
     }
 }
 

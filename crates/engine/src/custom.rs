@@ -23,9 +23,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use okapi_platform::{
-    FileIdentity, ROOT_USER, filesystem_may_alias, filesystem_undated, is_volume_trash_name,
-};
+use okapi_platform::{FileIdentity, ROOT_USER, filesystem_is_sure, is_volume_trash_name};
 use okapi_rules::{RuleSet, TemplateVariables, Variable};
 use thiserror::Error;
 
@@ -213,11 +211,7 @@ impl CustomFolder {
         // is enough. One that cannot be told is no fault of the folder's:
         // every one is refused so, which is warned of.
         match (guard.readers.filesystem)(&real) {
-            Ok(Some(filesystem))
-                if !filesystem_undated(&filesystem) && !filesystem_may_alias(&filesystem) =>
-            {
-                Ok((real, identity))
-            }
+            Ok(filesystem) if filesystem_is_sure(filesystem.as_deref()) => Ok((real, identity)),
             Ok(Some(filesystem)) => {
                 tracing::debug!(folder = %self.0.display(), filesystem, "custom folder on a filesystem whose dates cannot be trusted");
                 Err(CustomFolderRefusal::UnsureFilesystem)

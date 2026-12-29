@@ -7,6 +7,7 @@ use std::time::SystemTime;
 use okapi_engine::report_nonce;
 use okapi_platform::FileIdentity;
 
+use super::reference::Reference;
 use crate::listing::{Found, Root, SearchStats, Seen};
 
 /// The identifier of a copy, valid only in the report that gave it.
@@ -23,6 +24,7 @@ pub struct FileCopy {
     path: PathBuf,
     /// The search root it lies below, by its rank in the report's roots.
     root: usize,
+    reference: Option<usize>,
     status: Seen,
 }
 
@@ -67,6 +69,13 @@ impl FileCopy {
         self.status.links == 1
     }
 
+    /// The folder of reference it lies in, by its rank among
+    /// [`DuplicateReport::references`]: it never goes.
+    #[must_use]
+    pub const fn reference(&self) -> Option<usize> {
+        self.reference
+    }
+
     pub(crate) const fn root(&self) -> usize {
         self.root
     }
@@ -97,10 +106,14 @@ impl Group {
     }
 
     /// What moving all its copies but one away frees at most: one is always
-    /// kept, a copy of several names frees nothing.
+    /// kept, those of reference are, a copy of several names frees nothing.
     #[must_use]
     pub fn gain(&self) -> u64 {
-        let freeing = self.copies.iter().filter(|copy| copy.frees()).count();
+        let freeing = self
+            .copies
+            .iter()
+            .filter(|copy| copy.frees() && copy.reference.is_none())
+            .count();
         let removable = if freeing == self.copies.len() {
             freeing - 1
         } else {
@@ -121,6 +134,7 @@ pub struct DuplicateReport {
     /// Where each copy is, by the index of its identifier.
     locations: Vec<(usize, usize)>,
     roots: Vec<Root>,
+    references: Vec<Reference>,
     stats: SearchStats,
 }
 
@@ -128,7 +142,12 @@ impl DuplicateReport {
     /// Numbers the copies of `groups`, each of two copies at least, and
     /// orders them: the groups by what they free, most first, then by size;
     /// the copies by path.
-    pub(crate) fn new(groups: Vec<Vec<Found>>, roots: Vec<Root>, stats: SearchStats) -> Self {
+    pub(crate) fn new(
+        groups: Vec<Vec<Found>>,
+        roots: Vec<Root>,
+        references: Vec<Reference>,
+        stats: SearchStats,
+    ) -> Self {
         let id = report_nonce();
         let mut groups: Vec<Group> = groups
             .into_iter()
@@ -146,6 +165,7 @@ impl DuplicateReport {
                             },
                             path: found.path,
                             root: found.root,
+                            reference: roots.get(found.root).and_then(|root| root.reference),
                             status: found.status,
                         })
                         .collect(),
@@ -178,8 +198,35 @@ impl DuplicateReport {
             groups,
             locations,
             roots,
+            references,
             stats,
         }
+    }
+
+    /// The folders of reference of the search, as they were read when it
+    /// started, the absent ones too.
+    #[must_use]
+    pub fn references(&self) -> &[Reference] {
+        &self.references
+    }
+
+    /// How many copies lie in a folder of reference.
+    #[must_use]
+    pub fn copies_of_reference(&self) -> usize {
+        self.groups
+            .iter()
+            .flat_map(Group::copies)
+            .filter(|copy| copy.reference.is_some())
+            .count()
+    }
+
+    /// How many groups have a copy in a folder of reference.
+    #[must_use]
+    pub fn groups_with_reference(&self) -> usize {
+        self.groups
+            .iter()
+            .filter(|group| group.copies.iter().any(|copy| copy.reference.is_some()))
+            .count()
     }
 
     /// The groups, what they free most first.

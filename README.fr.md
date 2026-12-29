@@ -100,6 +100,26 @@ cd okapi
 cargo run --release -p okapi-app
 ```
 
+### Construire et installer le paquet Debian
+
+Le paquet apporte l'interface, la ligne de commande, le programme d'aide administrateur et le lanceur. Il marche sur Ubuntu 24.04 et 26.04 (amd64). Il se construit dans un conteneur : il lui faut [podman](https://podman.io) au lieu des outils ci-dessus, et environ 12 Go de mémoire.
+
+```bash
+sudo apt install podman
+```
+
+```bash
+packaging/linux/build-deb.sh
+```
+
+Si vous aviez utilisé les deux scripts ci-dessous, défaites-les avant d'installer le paquet. Lancez `packaging/linux/uninstall-helper.sh`, puis supprimez le lanceur et l'icône restés dans votre dossier personnel, qui cacheraient ceux du paquet : `~/.local/share/applications/io.github.cryborg.Okapi.desktop` et `~/.local/share/icons/hicolor/scalable/apps/io.github.cryborg.Okapi.svg`.
+
+```bash
+sudo apt install ./target/deb/okapi_0.1.0_amd64.deb
+```
+
+Les deux scripts ci-dessous ne servent qu'à utiliser Okapi sans le paquet.
+
 ### En option : nettoyer les emplacements du système
 
 Certains groupes (le cache des paquets APT, les rapports de plantage...) appartiennent à l'administrateur. Pour les déverrouiller, installez le programme d'aide et sa politique polkit. Lancez le script sous votre compte : il compile, puis ne demande `sudo` que pour deux copies de fichiers.

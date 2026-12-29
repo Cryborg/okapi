@@ -1080,6 +1080,14 @@ fn the_policy_and_the_scripts_name_the_installed_helper() {
             .count();
         assert_eq!(as_root, steps, "what runs as root");
     }
+    let package = include_str!("../../../packaging/linux/deb/assemble.sh");
+    for line in [
+        format!("readonly HELPER={path}\n"),
+        format!("readonly POLICY=/usr/share/polkit-1/actions/{POLICY_FILE}\n"),
+        "install -D --mode=0755 --strip \"$built/okapi-helper\" \"$root$HELPER\"\n".to_owned(),
+    ] {
+        assert!(package.contains(&line), "the package: {line}");
+    }
     assert!(install.contains("--package okapi-helper --target \"$host\""));
     // The policy first; then root's alone, the binary pkexec runs as root and
     // its directory: nobody else may replace it.

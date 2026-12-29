@@ -101,6 +101,26 @@ cd okapi
 cargo run --release -p okapi-app
 ```
 
+### Build and install the Debian package
+
+The package brings the interface, the command line, the administrator's helper and the launcher. It runs on Ubuntu 24.04 and 26.04 (amd64). It is built in a container, so it needs [podman](https://podman.io) instead of the tools above, and about 12 GB of memory:
+
+```bash
+sudo apt install podman
+```
+
+```bash
+packaging/linux/build-deb.sh
+```
+
+If you used the two scripts below before, undo them before installing the package. Run `packaging/linux/uninstall-helper.sh`, then delete the launcher and the icon they left in your home, which would hide the package's: `~/.local/share/applications/io.github.cryborg.Okapi.desktop` and `~/.local/share/icons/hicolor/scalable/apps/io.github.cryborg.Okapi.svg`.
+
+```bash
+sudo apt install ./target/deb/okapi_0.1.0_amd64.deb
+```
+
+The two scripts below are only for running Okapi without the package.
+
 ### Optional: cleaning system locations
 
 Some groups (the APT package cache, crash reports...) belong to the administrator. To unlock them, install the helper and its polkit policy. Run the script as yourself: it builds the helper, then asks `sudo` for two file copies only.

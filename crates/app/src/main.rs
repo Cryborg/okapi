@@ -1269,9 +1269,9 @@ mod tests {
     }
 
     /// The desktop entry names the application id as its icon and its
-    /// window class, and the script that installs it the same id.
+    /// window class, and the scripts that install it the same id.
     #[test]
-    fn the_desktop_entry_and_its_script_carry_the_application_id() {
+    fn the_desktop_entry_and_its_scripts_carry_the_application_id() {
         let entry = fs::read_to_string(desktop_entry()).unwrap();
         for key in ["Icon", "StartupWMClass"] {
             let values: Vec<&str> = entry
@@ -1280,12 +1280,18 @@ mod tests {
                 .collect();
             assert_eq!(values, [APP_ID], "{key}");
         }
-        let script = fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../../packaging/linux/install-desktop-entry.sh"),
-        )
-        .unwrap();
-        assert!(script.contains(&format!("\nreadonly APP_ID={APP_ID}\n")));
+        for script in ["install-desktop-entry.sh", "deb/assemble.sh"] {
+            let read = fs::read_to_string(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../packaging/linux")
+                    .join(script),
+            )
+            .unwrap();
+            assert!(
+                read.contains(&format!("\nreadonly APP_ID={APP_ID}\n")),
+                "{script}"
+            );
+        }
     }
 
     /// Texts the same in both languages.

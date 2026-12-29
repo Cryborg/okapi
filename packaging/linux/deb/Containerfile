@@ -1,0 +1,11 @@
+# What builds Okapi's package: the oldest Ubuntu it installs on, whose glibc
+# the newer ones run too. Built by packaging/linux/build-deb.sh.
+FROM docker.io/library/ubuntu:24.04
+ARG RUST_VERSION
+ENV DEBIAN_FRONTEND=noninteractive RUSTUP_HOME=/rustup CARGO_HOME=/cargo CARGO_TARGET_DIR=/target
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends \
+        build-essential ca-certificates dpkg-dev libfontconfig-dev pkg-config rustup \
+    && rm -rf /var/lib/apt/lists/*
+# Ubuntu's rustup is apt's to update, not its own.
+RUN rustup toolchain install --no-self-update --profile minimal "$RUST_VERSION" && rustup default "$RUST_VERSION"

@@ -251,7 +251,7 @@ component StartChoice inherits Rectangle {
                 progress: root.used;
                 tone: Theme.size-bar;
             }
-            SilentDetail {
+            if root.description != "": SilentDetail {
                 text: root.description;
                 wrap: word-wrap;
             }
@@ -271,7 +271,7 @@ component Start inherits VerticalLayout {
             loading-text: @tr("Lecture des disques…");
         }
         Detail {
-            text: @tr("Voyez ce qui prend de la place, dossier par dossier. Cet écran ne supprime rien.");
+            text: @tr("Cet écran ne supprime rien.");
         }
     }
     if DiskUsage.start-refused == DiskRefusal.folder: Banner {
@@ -292,7 +292,6 @@ component Start inherits VerticalLayout {
         selected: DiskUsage.choice == -1;
         name: @tr("Dossier personnel");
         badge: @tr("Conseillé");
-        description: @tr("Vos documents, médias, projets et les données de vos applications.");
         icon: @image-url("../assets/icons/home.svg");
         chosen => {
             DiskUsage.choice = -1;
@@ -315,10 +314,6 @@ component Start inherits VerticalLayout {
         chosen => {
             DiskUsage.choice = index;
         }
-    }
-    Detail {
-        text: @tr("Sur un disque entier, ce que seuls les droits administrateur ouvrent compte dans « espace non expliqué ».");
-        wrap: word-wrap;
     }
     Rectangle {
         vertical-stretch: 1;
@@ -628,7 +623,7 @@ component Panel inherits Card {
             }
         }
         if DiskUsage.detail.kind == DiskLineKind.unexplained: Detail {
-            text: @tr("Cette place existe bien sur le disque. Elle vient le plus souvent de : dossiers qu'on ne peut ouvrir qu'avec les droits administrateur ; fichiers supprimés mais encore ouverts par un programme (la place revient quand il se ferme) ; la réserve du système de fichiers, gardée pour que le système continue de tourner.");
+            text: @tr("Okapi n'a pas pu voir ce qui occupe cette place. Ce sont souvent des dossiers réservés à l'administrateur, des fichiers supprimés qu'un programme garde ouverts, ou la réserve du système.");
             wrap: word-wrap;
         }
         if DiskUsage.detail.kind == DiskLineKind.unexplained && DiskUsage.unreadable > 0: Detail {

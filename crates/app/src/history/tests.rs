@@ -467,7 +467,6 @@ fn each_update_shows_how_it_ended_and_each_package_asked() {
         (
             "Mise à jour, Système · 2 installées, aujourd'hui à 5 h",
             &[
-                "Toutes les mises à jour demandées ont été installées.",
                 "Le système a demandé un redémarrage pour la terminer.",
                 "Paquets retirés : libold1",
                 "Paquets ajoutés : linux-image-7.1, linux-modules-7.1",
@@ -579,10 +578,6 @@ fn the_sidebar_leads_to_the_history() {
     button(&window, "Historique").invoke_accessible_default_action();
     assert_eq!(window.get_page(), ui::Page::History);
     slint::platform::update_timers_and_animations();
-    assert!(shows(
-        &window,
-        "Ce qu'Okapi a nettoyé, désinstallé et mis à jour sur cet ordinateur."
-    ));
 }
 
 #[test]
@@ -802,7 +797,7 @@ fn a_finished_administrator_s_part_is_said() {
     let (window, _screen) = shown_history(seams(directory.path()));
     assert_eq!(rows(&window)[0].admin, ui::HistoryAdmin::Done);
     assert!(rows(&window)[0].freed_known);
-    assert!(shows(&window, "La partie administrateur s'est terminée."));
+    assert!(!shows_a_text_starting(&window, "La partie administrateur"));
 }
 
 /// Stopped after root's part removed entries: never « Rien n'a été

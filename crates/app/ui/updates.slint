@@ -531,10 +531,6 @@ component Settled inherits Card {
             accessible-role: text;
             accessible-live-region: polite;
         }
-        if root.no-source: Detail {
-            text: @tr("Okapi lit les mises à jour d'apt (PackageKit) et de snap. Aucun des deux n'a été trouvé ici.");
-            horizontal-alignment: center;
-        }
         if !root.no-source: VerticalLayout {
             spacing: Theme.spacing-xs;
             alignment: center;
@@ -692,7 +688,7 @@ component Installing inherits Card {
             text: @tr("Trop tard pour annuler : le système finit d'installer.");
         }
         Detail {
-            text: @tr("Une fois l'autorisation donnée, fermer Okapi n'arrête pas la mise à jour, mais elle ne sera pas inscrite à l'historique.");
+            text: @tr("Fermer Okapi n'arrête pas la mise à jour.");
             color: Theme.text-3;
         }
     }
@@ -746,7 +742,7 @@ component Outcome inherits Card {
             text: @tr("Une partie de ce que le système a dit n'a pas pu être lue : ce qu'il a retiré n'a pas tout été vérifié. Le détail est dans le journal.");
         }
         if Updates.result-restart: Banner {
-            text: @tr("Redémarrage nécessaire. Le système en a besoin pour finir ; redémarrez quand cela vous arrange.");
+            text: @tr("Redémarrez l'ordinateur quand vous voulez pour finir.");
         }
         if Updates.result-unrecorded: Detail {
             text: @tr("Cette mise à jour n'a pas pu être inscrite à l'historique. Le détail est dans le journal.");

@@ -2258,16 +2258,13 @@ pub mod tests {
         let (seams, sampler) = directories.seams();
         let (window, home) = home_screen(seams);
         home.cleaning_done(Some(5), at("2026-03-10T09:00:00Z"));
-        assert!(shows(
-            &window,
-            "Nettoyage d'aujourd'hui à 10 h. Analysez à nouveau pour une estimation à jour."
-        ));
+        assert!(shows(&window, "Nettoyage d'aujourd'hui à 10 h."));
         home.cleaning_done(Some(7), at("2026-03-10T10:05:00Z"));
         assert!(shows(&window, "12 o libérés"));
         assert!(
             shows(
                 &window,
-                "L'estimation date d'avant un changement sur le système (un nettoyage, une désinstallation, une mise à jour). Analysez à nouveau pour une estimation à jour."
+                "L'estimation date d'avant un changement sur le système."
             ),
             "no one time for two cleanings"
         );
@@ -2282,20 +2279,6 @@ pub mod tests {
         );
         home.cleaning_done(None, at("2026-03-10T10:30:00Z"));
         assert!(shows(&window, "Estimation à refaire"));
-    }
-
-    #[test]
-    fn an_analysis_without_an_estimate_says_nothing_of_one() {
-        let directories = Directories::new();
-        let (cleaner, scan) = scripted(Vec::new());
-        let (seams, _sampler) = directories.seams();
-        let window = on_home_with(cleaner, seams);
-        button(&window, "Analyser").invoke_accessible_default_action();
-        scan.started.recv().unwrap();
-        go_to(&window, "Accueil");
-        assert!(shows(&window, "Analyse en cours"));
-        assert!(!shows_a_text_starting(&window, "Le résultat remplacera"));
-        scan.go.send(()).unwrap();
     }
 
     /// A summary of an earlier launch made at `made` (UTC) is an estimate,
@@ -2384,7 +2367,7 @@ pub mod tests {
         assert!(shows(&window, "Estimation à refaire"));
         assert!(shows(
             &window,
-            "L'estimation date d'avant un changement sur le système (un nettoyage, une désinstallation, une mise à jour). Analysez à nouveau pour une estimation à jour."
+            "L'estimation date d'avant un changement sur le système."
         ));
     }
 
@@ -2551,10 +2534,6 @@ pub mod tests {
         assert!(shows(&window, "Analyse en cours"));
         assert!(shows(
             &window,
-            "Le résultat remplacera l'estimation précédente (2,4 Go)."
-        ));
-        assert!(shows(
-            &window,
             "Dernier nettoyage aujourd'hui à 9 h 05 : 7 o libérés"
         ));
         assert_eq!(
@@ -2587,7 +2566,6 @@ pub mod tests {
         scan.started.recv().unwrap();
         go_to(&window, "Accueil");
         assert!(shows(&window, "Analyse en cours"));
-        assert!(!shows_a_text_starting(&window, "Le résultat remplacera"));
         scan.go.send(()).unwrap();
         // Its end leaves the estimate as it was.
         watch_until(&window, |window| step(window) == ui::CleanerStep::Outcome);
@@ -3296,10 +3274,7 @@ pub mod tests {
             Vec::new(),
             Some(Ok(reading_of(0, None))),
         );
-        assert!(shows(
-            &window,
-            "La liste apparaîtra au prochain relevé, dans quelques secondes."
-        ));
+        assert!(shows(&window, "Lecture en cours"));
         assert!(shows(&window, "Pas de swap"));
         let sink = sampler.sink.as_ref().unwrap();
         sink.send(Sample::Memory(Ok(reading_of(8 * GB, Some(Ok(firefox(3)))))))
@@ -3840,7 +3815,6 @@ pub mod tests {
         let window = removing_disks(&directories);
         button(&window, "Ajouter un widget").invoke_accessible_default_action();
         slint::platform::update_timers_and_animations();
-        assert!(shows(&window, "L'espace libre de chaque volume monté."));
         assert!(shows(&window, "Taille de départ : Large"));
         assert!(
             ElementHandle::find_by_accessible_label(&window, "Ajouter Mémoire")
@@ -3935,10 +3909,10 @@ pub mod tests {
         customizing(&window);
         button(&window, "Rétablir la disposition par défaut").invoke_accessible_default_action();
         slint::platform::update_timers_and_animations();
-        // Its words list the default layout: they follow it.
+        // The layout it brings back.
         assert!(shows(
             &window,
-            "Votre disposition actuelle sera remplacée par celle de départ : Récupérable, Disques, Mémoire, Processeur et Système, chacun à sa taille d'origine."
+            "Vos widgets reprendront leur place et leur taille de départ."
         ));
         assert_eq!(
             catalog::default_widgets()
@@ -4452,7 +4426,7 @@ pub mod tests {
         let grip = button(&window, "Déplacer Disques");
         assert_eq!(
             grip.accessible_description().as_deref(),
-            Some("Place 2 sur 5")
+            Some("Place 2 sur 5. Appuyez sur Entrée pour le saisir.")
         );
         let (column_one, row_two, _, _) = frame(&window, "Disques");
         picking_up(&window, "Disques");
@@ -4734,7 +4708,7 @@ pub mod tests {
         assert_eq!(sitting(&window), before);
         assert_eq!(
             grip.accessible_description().as_deref(),
-            Some("Place 3 sur 5")
+            Some("Place 3 sur 5. Appuyez sur Entrée pour le saisir.")
         );
         assert!(!shows(&window, "Place 4 sur 5"));
         // Put back: the next Enter picks it up again; Tab leaves it, put
@@ -5084,7 +5058,7 @@ pub mod tests {
             button(&window, "Déplacer Système")
                 .accessible_description()
                 .as_deref(),
-            Some("Place 5 sur 5")
+            Some("Place 5 sur 5. Appuyez sur Entrée pour le saisir.")
         );
     }
 }

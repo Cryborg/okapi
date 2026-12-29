@@ -1597,7 +1597,6 @@ fn apps(app: &ui::AppWindow, detail: bool, asking: bool, language: Language) {
             data_size: size(2, 1, ui::SizeUnit::Gigabyte),
             has_old: true,
             old_size: size(1, 6, ui::SizeUnit::Gigabyte),
-            old_versions: 1,
             total: size(5, 3, ui::SizeUnit::Gigabyte),
             has_total: true,
             total_partial: false,
@@ -1769,7 +1768,6 @@ fn apps_old_versions(app: &ui::AppWindow, screen: &str, language: Language) {
     ])));
     old.set_snaps(ModelRc::new(VecModel::from(snaps)));
     old.set_flatpaks(ModelRc::new(VecModel::from(vec![runtime])));
-    old.set_for_account_only(2);
     old.set_other_accounts(true);
     old.set_total(size(3, 4, ui::SizeUnit::Gigabyte));
     old.set_has_total(true);

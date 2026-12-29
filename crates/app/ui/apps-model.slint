@@ -71,7 +71,6 @@ export struct AppDetail {
     data-size: Size,
     has-old: bool,
     old-size: Size,
-    old-versions: int,
     total: Size,
     // Anything of what it takes is known.
     has-total: bool,
@@ -143,8 +142,6 @@ export global OldVersions {
     in property <bool> analysis-failed;
     in property <bool> snaps-unread;
     in property <bool> flatpaks-unread;
-    // The user's own runtimes no application uses, never proposed.
-    in property <int> for-account-only;
     // Other persons log in here: what they installed is not seen.
     in property <bool> other-accounts;
     in property <int> checked-count;

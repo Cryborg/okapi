@@ -64,9 +64,6 @@ global HistoryWords {
 
     // How an installation of updates ended, in a sentence.
     pure public function update-end(operation: HistoryRow) -> string {
-        if operation.update-end == UpdateEnd.done {
-            return @tr("Toutes les mises à jour demandées ont été installées.");
-        }
         if operation.update-end == UpdateEnd.partly {
             return @tr("Une partie des mises à jour demandées n'a pas été installée.");
         }
@@ -412,10 +409,9 @@ component CleaningDetail inherits VerticalLayout {
             text: HistoryWords.stop(stop);
             color: Theme.warning;
         }
-        if operation.admin != HistoryAdmin.none: Line {
-            text: operation.admin == HistoryAdmin.done ? @tr("La partie administrateur s'est terminée.")
-                : @tr("La partie administrateur ne s'est pas terminée. {}", Words.rights(operation.admin-problem));
-            color: operation.admin == HistoryAdmin.done ? Theme.text : Theme.warning;
+        if operation.admin != HistoryAdmin.none && operation.admin != HistoryAdmin.done: Line {
+            text: @tr("La partie administrateur ne s'est pas terminée. {}", Words.rights(operation.admin-problem));
+            color: Theme.warning;
         }
         for shown in operation.operations: Line {
             text: Words.operation(shown);
@@ -512,9 +508,10 @@ component UpdateDetail inherits VerticalLayout {
         Line {
             text: HistoryWords.updated-name(operation);
         }
-        Detail {
+        // Done, each package's check says it.
+        if operation.update-end != UpdateEnd.done: Detail {
             text: HistoryWords.update-end(operation);
-            color: operation.update-end == UpdateEnd.done ? Theme.text-2 : Theme.warning;
+            color: Theme.warning;
         }
         if operation.update-why != InstallWhy.none: Detail {
             text: HistoryWords.update-why(operation.update-why);
@@ -622,9 +619,6 @@ export component HistoryPage inherits VerticalLayout {
             // Read again under a list shown, it would only flash.
             loading: History.reading == HistoryReading.reading && History.rows.length == 0;
             loading-text: @tr("Lecture de l'historique…");
-        }
-        Detail {
-            text: @tr("Ce qu'Okapi a nettoyé, désinstallé et mis à jour sur cet ordinateur.");
         }
     }
     if History.reading == HistoryReading.unreadable: Banner {

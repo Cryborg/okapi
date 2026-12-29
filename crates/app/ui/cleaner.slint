@@ -119,7 +119,9 @@ component Spared inherits Rectangle {
         Detail {
             horizontal-stretch: 1;
             vertical-alignment: center;
-            text: @tr("Toujours épargnés : fichiers modifiés depuis moins de {} min. Exclusions : {}.", Cleaner.min-age-minutes, Cleaner.exclusion-count);
+            text: Cleaner.exclusion-count == 0
+                ? @tr("Toujours épargnés : fichiers modifiés depuis moins de {} min.", Cleaner.min-age-minutes)
+                : @tr("Toujours épargnés : fichiers modifiés depuis moins de {} min. Exclusions : {}.", Cleaner.min-age-minutes, Cleaner.exclusion-count);
         }
     }
 }
@@ -136,7 +138,7 @@ component Choosing inherits VerticalLayout {
                 text: @tr("Nettoyeur");
             }
             Detail {
-                text: @tr("L'analyse ne supprime rien : vous choisissez ensuite.");
+                text: @tr("L'analyse ne supprime rien.");
             }
         }
         if Cleaner.problem != SetupProblem.none: ProblemBanner { }
@@ -418,15 +420,9 @@ component Ended inherits VerticalLayout {
                 font-weight: Theme.weight-semibold;
                 horizontal-alignment: center;
             }
-            Detail {
+            if Cleaner.outcome != OutcomeKind.nothing-to-clean && Cleaner.outcome != OutcomeKind.nothing-looked: Detail {
                 horizontal-alignment: center;
-                text: Cleaner.outcome == OutcomeKind.nothing-to-clean && Cleaner.issues > 0
-                    ? @tr("Okapi n'a rien trouvé de récupérable dans ce qu'il a pu lire. Les fichiers récents et vos exclusions ont été laissés de côté, comme toujours.")
-                    : Cleaner.outcome == OutcomeKind.nothing-to-clean
-                    ? @tr("Okapi a regardé les catégories choisies et n'a rien trouvé de récupérable. Les fichiers récents et vos exclusions ont été laissés de côté, comme toujours.")
-                    : Cleaner.outcome == OutcomeKind.nothing-looked
-                    ? @tr("L'analyse s'est arrêtée avant de commencer : aucun fichier n'a été lu ni modifié.")
-                    : @tr("L'analyse s'est interrompue sans résultat. Rien n'a été supprimé. Le détail est dans le journal.");
+                text: @tr("Rien n'a été supprimé. Le détail est dans le journal.");
             }
             if Cleaner.outcome == OutcomeKind.nothing-to-clean && Cleaner.issues > 0: Detail {
                 horizontal-alignment: center;

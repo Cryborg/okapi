@@ -22,9 +22,8 @@ export component UpdatesWidget inherits WidgetCard {
         : root.nothing-read ? @tr("Recherche en échec")
         : @tr("Aucune mise à jour trouvée");
     // Why it is not said up to date, when nothing waits.
-    property <string> unsure: root.waits || UpdatesWords.up-to-date() ? ""
-        : root.nothing-read ? @tr("Les mises à jour n'ont pas pu être recherchées. Le détail est dans Mises à jour.")
-        : @tr("La recherche n'a pas tout vérifié. Le détail est dans Mises à jour.");
+    property <string> unsure: root.waits || UpdatesWords.up-to-date() || root.nothing-read ? ""
+        : @tr("La recherche n'a pas tout vérifié.");
 
     kind: WidgetKind.updates;
     // Until a first list is read; then the last one, while another is

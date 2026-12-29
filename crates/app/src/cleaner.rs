@@ -1402,12 +1402,6 @@ impl CleanerScreen {
         // It starts: a refusal said before is over.
         self.with_window(|window, _| window.global::<ui::Cleaner>().set_problem(problem(None)));
         tracing::info!(categories = ?chosen, "analysis asked for");
-        let replaces_estimate = planned.target.is_some();
-        self.with_window(|window, _| {
-            window
-                .global::<ui::Cleaner>()
-                .set_replaces_estimate(replaces_estimate);
-        });
         let (work, rights_refused) = {
             let seams = &self.0.borrow().seams;
             (Arc::clone(&seams.work), Arc::clone(&seams.rights_refused))
@@ -3100,7 +3094,7 @@ pub mod tests {
         assert!(!shows(&window, "Shaders Mesa et NVIDIA."));
         assert!(shows(
             &window,
-            "Toujours épargnés : fichiers modifiés depuis moins de 60 min. Exclusions : 0."
+            "Toujours épargnés : fichiers modifiés depuis moins de 60 min."
         ));
         gpu.invoke_accessible_default_action();
         assert_eq!(gpu.accessible_checked(), Some(true), "the user's to check");
@@ -3529,15 +3523,7 @@ pub mod tests {
             &window,
             "Remarques de l'analyse : 2. Le détail est dans le journal."
         ));
-        assert!(shows_a_text_starting(
-            &window,
-            "Okapi n'a rien trouvé de récupérable dans ce qu'il a pu lire."
-        ));
         screen.end(Some(Outcome::NothingToClean { issues: 0 }));
-        assert!(shows_a_text_starting(
-            &window,
-            "Okapi a regardé les catégories choisies"
-        ));
         assert!(!shows_a_text_starting(&window, "Remarques de l'analyse"));
     }
 

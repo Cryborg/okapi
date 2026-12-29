@@ -112,9 +112,6 @@ component AddDialog inherits Dialog {
                 font-weight: Theme.weight-semibold;
                 accessible-role: none;
             }
-            Detail {
-                text: DashboardWords.description(widget.kind);
-            }
             Text {
                 text: @tr("Taille de départ : {}", DashboardWords.size-name(widget.size));
                 color: Theme.text-3;
@@ -153,7 +150,7 @@ component ResetDialog inherits Dialog {
         self.close();
     }
     Detail {
-        text: @tr("Votre disposition actuelle sera remplacée par celle de départ : Récupérable, Disques, Mémoire, Processeur et Système, chacun à sa taille d'origine.");
+        text: @tr("Vos widgets reprendront leur place et leur taille de départ.");
     }
     HorizontalLayout {
         alignment: end;
@@ -392,9 +389,6 @@ export component DashboardPage inherits Rectangle {
                     }
                 }
 
-                if Dashboard.editing && Dashboard.cells.length > 0: Banner {
-                    text: @tr("Mode Personnaliser. Glissez un widget par sa poignée, ou placez le focus sur sa poignée et appuyez sur Entrée pour le saisir.");
-                }
 
                 if Dashboard.unreadable-layout != "": Banner {
                     warning: true;
@@ -415,10 +409,6 @@ export component DashboardPage inherits Rectangle {
                         color: Theme.text;
                         font-size: Theme.font-title;
                         font-weight: Theme.weight-semibold;
-                        horizontal-alignment: center;
-                    }
-                    Detail {
-                        text: @tr("Ajoutez les widgets que vous voulez suivre : espace récupérable, disques, mémoire, processeur ou système.");
                         horizontal-alignment: center;
                     }
                     HorizontalLayout {

@@ -694,7 +694,7 @@ fn the_keyboard_stays_on_its_application_and_the_system_s_is_never_offered() {
     for (name, words) in [
         (
             "Fichiers",
-            "Le bureau a besoin de Fichiers pour fonctionner. Okapi ne propose donc pas de la désinstaller.",
+            "Le bureau a besoin de Fichiers pour fonctionner.",
         ),
         (
             "Builder",
@@ -733,7 +733,7 @@ fn a_deb_goes_as_shown_and_is_recorded_once_gone() {
     assert!(shows(&window, "Votre mot de passe vous sera demandé."));
     assert!(shows(
         &window,
-        "Ses réglages dans votre dossier personnel restent en place : vous les retrouvez si vous la réinstallez."
+        "Vous retrouverez vos réglages si vous la réinstallez."
     ));
     // Never a flatpak's words.
     assert!(!shows(
@@ -1515,7 +1515,7 @@ fn a_flatpak_of_the_system_goes_with_its_extensions_without_a_cancel_and_is_reco
     }
     for words in [
         "Builder et un paquet qui en dépend partiront. Place libérée : 3,0 Mo.",
-        "Ses réglages dans votre dossier personnel restent en place : vous les retrouvez si vous la réinstallez.",
+        "Vous retrouverez vos réglages si vous la réinstallez.",
         "Une copie de ses données (de tous les comptes et du système) est gardée 31 jours par le système.",
         "Votre mot de passe vous sera demandé.",
     ] {

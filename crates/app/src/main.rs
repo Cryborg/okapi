@@ -1070,10 +1070,7 @@ mod tests {
         // pages are measured with their state, next to it.
         for (page, title) in [
             ("Nettoyeur", "Nettoyeur"),
-            (
-                "Réglages",
-                "Chaque changement est enregistré tout de suite.",
-            ),
+            ("Réglages", "Réglages"),
             ("Mises à jour", "Mises à jour"),
             ("Historique", "Historique"),
             ("Doublons", "Doublons"),

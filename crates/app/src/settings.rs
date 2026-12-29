@@ -396,7 +396,6 @@ impl SettingsScreen {
             .map(|&minutes| preferences.invoke_age(count(minutes)))
             .collect();
         preferences.set_min_age_options(ModelRc::from(Rc::new(VecModel::from(options))));
-        preferences.set_default_min_age(count(DEFAULT_MIN_AGE_MINUTES));
         let home = seams.home.as_deref();
         let path_shown = |path: Option<PathBuf>| {
             path.as_deref()

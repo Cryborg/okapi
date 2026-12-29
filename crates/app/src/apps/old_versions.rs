@@ -97,7 +97,6 @@ pub(super) struct OldVersionsState {
     report: Option<Arc<OldVersionReport>>,
     snaps_unread: bool,
     flatpaks_unread: bool,
-    for_account_only: usize,
     other_accounts: bool,
     /// The last search ended without a word, or could not start.
     failed: bool,
@@ -444,7 +443,6 @@ impl AppsScreen {
             old.checked.clear();
             old.snaps_unread = matches!(found.snaps, OldReading::Unread(_));
             old.flatpaks_unread = matches!(found.flatpaks, OldReading::Unread(_));
-            old.for_account_only = found.for_account_only;
             old.other_accounts = found.other_accounts;
             tracing::info!(found = found.report.versions().len(), "old versions shown");
             old.report = Some(Arc::new(found.report));
@@ -638,7 +636,6 @@ impl AppsScreen {
         old_global.set_analysis_failed(old.failed);
         old_global.set_snaps_unread(old.snaps_unread);
         old_global.set_flatpaks_unread(old.flatpaks_unread);
-        old_global.set_for_account_only(shown(old.for_account_only));
         old_global.set_other_accounts(old.other_accounts);
         old_global.set_finding(old.finding.is_some());
         old_global.set_retiring(old.retiring.is_some());

@@ -472,13 +472,13 @@ component PathListCard inherits Card {
                     : root.entry-error == EntryError.absent ? @tr("Ce dossier n'existe pas.")
                     : root.entry-error == EntryError.link ? @tr("C'est un lien : choisissez le dossier vers lequel il mène.")
                     : root.entry-error == EntryError.not-folder ? @tr("Ce n'est pas un dossier.")
-                    : root.entry-error == EntryError.protected ? @tr("Okapi ne vide jamais ce dossier : il est ou contient un dossier dont votre session ou vos applis dépendent (dossier utilisateur, réglages, caches...).")
-                    : root.entry-error == EntryError.personal ? @tr("Okapi ne vide jamais Documents, Images, Téléchargements ni vos autres dossiers de ce genre, ni ce qui en contient un : choisissez un dossier à l'intérieur.")
-                    : root.entry-error == EntryError.trash ? @tr("Okapi ne vide jamais comme dossier choisi la corbeille, ce qu'elle contient ni ce qui la contient : la ligne « Corbeille » du Nettoyeur vide la corbeille, choisissez un dossier à côté d'elle.")
+                    : root.entry-error == EntryError.protected ? @tr("Votre session ou vos applis ont besoin de ce dossier : choisissez-en un autre.")
+                    : root.entry-error == EntryError.personal ? @tr("Okapi ne vide pas Documents, Images, Téléchargements et les autres. Choisissez un dossier à l'intérieur.")
+                    : root.entry-error == EntryError.trash ? @tr("Ce dossier touche à la corbeille. Pour la vider, cochez « Corbeille » dans le Nettoyeur.")
                     : root.entry-error == EntryError.trash-unknown ? @tr("Okapi ne sait pas lire votre corbeille : il ne peut vérifier aucun dossier à nettoyer.")
                     : root.entry-error == EntryError.browser ? @tr("Un navigateur range ses données dans ce dossier : choisissez-en un autre.")
                     : root.entry-error == EntryError.not-owned ? @tr("Ce dossier appartient à un autre compte ou au système : Okapi ne le vide pas.")
-                    : root.entry-error == EntryError.unsure ? @tr("Sur une clé FAT ou exFAT, un partage réseau ou d'une machine virtuelle, un système FUSE ou superposé, ou un système qu'Okapi ne sait pas dire, l'âge des fichiers n'est pas sûr : Okapi ne les vide pas.")
+                    : root.entry-error == EntryError.unsure ? @tr("Sur ce disque (clé FAT ou exFAT, partage réseau…), la date des fichiers n'est pas fiable, alors Okapi ne le vide pas.")
                     : root.entry-error == EntryError.unverifiable ? @tr("Okapi ne sait pas lire la liste de vos dossiers Documents, Images… (user-dirs.dirs) : il ne peut vérifier aucun dossier à nettoyer.")
                     : @tr("Le sélecteur de dossiers n'a pas pu s'ouvrir : écrivez le chemin.");
                 accessible-live-region: polite;
@@ -493,7 +493,7 @@ component PathListCard inherits Card {
 // What Okapi never touches.
 component Exclusions inherits PathListCard {
     heading: @tr("Exclusions");
-    detail: @tr("Okapi ne touche jamais à ce qui est listé ici. Une extension s'écrit *.ext.");
+    detail: @tr("Okapi ne touche jamais à ce qui est ici.");
     empty: @tr("Aucune exclusion.");
     add-label: @tr("Ajouter une exclusion");
     placeholder: @tr("Chemin ou *.ext");
@@ -553,7 +553,7 @@ component General inherits Card {
             name: @tr("Âge minimal des fichiers retirés");
             description: Preferences.min-age-chosen < 0
                 ? @tr("Un fichier modifié plus récemment n'est jamais retiré. Réglé à {} min dans le fichier.", Preferences.min-age-written)
-                : @tr("Un fichier modifié plus récemment n'est jamais retiré. Par défaut : {}.", Preferences.age(Preferences.default-min-age));
+                : @tr("Un fichier modifié plus récemment n'est jamais retiré.");
             Segmented {
                 label: @tr("Âge minimal des fichiers retirés");
                 options: Preferences.min-age-options;
@@ -569,7 +569,7 @@ component General inherits Card {
             name: @tr("Journal des suppressions");
             description: Preferences.state-directory == ""
                 ? @tr("Aucun historique n'est tenu : ni XDG_STATE_HOME ni HOME ne sont utilisables.")
-                : @tr("Garde dans l'historique la liste des chemins retirés à chaque nettoyage. Les plus anciennes opérations partent quand l'historique dépasse la taille gardée.");
+                : @tr("Garde la liste des chemins retirés à chaque nettoyage.");
             HorizontalLayout {
                 spacing: Theme.spacing-m;
                 SilentDetail {
@@ -591,7 +591,7 @@ component General inherits Card {
         Separator { }
         SettingRow {
             name: @tr("Opérations administrateur");
-            description: @tr("Le Nettoyeur propose aussi ce que seuls les droits administrateur permettent de nettoyer. S'applique à la prochaine analyse.");
+            description: @tr("Le Nettoyeur propose aussi ce qui demande les droits administrateur.");
             HorizontalLayout {
                 spacing: Theme.spacing-m;
                 SilentDetail {
@@ -668,9 +668,6 @@ export component SettingsPage inherits VerticalLayout {
                 spacing: Theme.spacing-xs;
                 Title {
                     text: @tr("Réglages");
-                }
-                Detail {
-                    text: @tr("Chaque changement est enregistré tout de suite.");
                 }
             }
 

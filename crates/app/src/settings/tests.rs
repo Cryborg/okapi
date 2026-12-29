@@ -177,10 +177,7 @@ impl Sandbox {
         slint::platform::update_timers_and_animations();
         // The page is made, and reads, as the window is looked at, as the
         // app draws it at once.
-        assert!(shows(
-            &window,
-            "Chaque changement est enregistré tout de suite."
-        ));
+        assert!(shows(&window, "Okapi ne touche jamais à ce qui est ici."));
         (window, screens)
     }
 
@@ -493,7 +490,7 @@ fn the_minimum_age_is_one_of_four_the_default_among_them() {
     );
     assert!(shows(
         &window,
-        "Un fichier modifié plus récemment n'est jamais retiré. Par défaut : 1 h."
+        "Un fichier modifié plus récemment n'est jamais retiré."
     ));
     segment(&window, "2 h").invoke_accessible_default_action();
     written(&screens);
@@ -520,7 +517,7 @@ fn the_deletion_log_is_switched_and_the_journal_says_where_it_is() {
     let (window, screens) = sandbox.window();
     assert!(shows(
         &window,
-        "Garde dans l'historique la liste des chemins retirés à chaque nettoyage. Les plus anciennes opérations partent quand l'historique dépasse la taille gardée."
+        "Garde la liste des chemins retirés à chaque nettoyage."
     ));
     // The journal is not it, and says what it holds.
     assert!(shows(
@@ -1163,10 +1160,7 @@ fn settings_changed_by_hand_are_read_when_the_screen_shows() {
     sandbox.write(r#"{"version": 1, "deletionLog": true}"#);
     button(&window, "Réglages").invoke_accessible_default_action();
     // The page is made when the window is next looked at, and reads then.
-    assert!(shows(
-        &window,
-        "Chaque changement est enregistré tout de suite."
-    ));
+    assert!(shows(&window, "Okapi ne touche jamais à ce qui est ici."));
     assert!(preferences(&window).get_deletion_log());
 }
 
@@ -1331,10 +1325,7 @@ fn the_settings_entry_leads_to_the_screen() {
             .as_deref(),
         Some("page affichée")
     );
-    assert!(shows(
-        &window,
-        "Chaque changement est enregistré tout de suite."
-    ));
+    assert!(shows(&window, "Okapi ne touche jamais à ce qui est ici."));
 }
 
 #[test]

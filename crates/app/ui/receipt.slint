@@ -284,16 +284,6 @@ export component ReceiptLine inherits VerticalLayout {
             }
         }
     }
-    // Said open or folded: Okapi never forces them, nor asks for the rights
-    // again for them (D-19).
-    if line.kind == ReceiptKind.denied: VerticalLayout {
-        padding-left: Theme.results-indent;
-        padding-top: Theme.spacing-xxs;
-        padding-bottom: Theme.spacing-s;
-        Detail {
-            text: @tr("Elles appartiennent à un autre compte ou au système : Okapi ne les force pas.");
-        }
-    }
     if root.open: VerticalLayout {
         padding-left: Theme.results-indent;
         padding-top: Theme.spacing-s;
@@ -357,12 +347,11 @@ export component ReceiptPage inherits VerticalLayout {
                     ? @tr("Aucun élément n'a été retiré ; ce que Docker a fait est dit ci-dessous.")
                     : @tr("Rien n'a été retiré : le détail par résultat est ci-dessous.");
             }
-            Detail {
-                text: Cleaner.history == HistoryState.recorded ? @tr("Le reçu est enregistré dans l'historique.")
-                    : Cleaner.history == HistoryState.failed ? @tr("Le reçu n'a pas pu être enregistré dans l'historique. Le détail est dans le journal.")
+            if Cleaner.history != HistoryState.recorded: Detail {
+                text: Cleaner.history == HistoryState.failed ? @tr("Le reçu n'a pas pu être enregistré dans l'historique. Le détail est dans le journal.")
                     : Cleaner.history == HistoryState.unavailable ? @tr("L'historique est indisponible : ce reçu n'y est pas ajouté. Le détail est dans le journal.")
                     : @tr("L'historique n'a pas été écrit.");
-                color: Cleaner.history == HistoryState.recorded ? Theme.text-2 : Theme.warning;
+                color: Theme.warning;
             }
             if Cleaner.receipt-rights != RightsProblem.none: Line {
                 text: @tr("La partie administrateur ne s'est pas terminée. {}", Words.rights(Cleaner.receipt-rights));

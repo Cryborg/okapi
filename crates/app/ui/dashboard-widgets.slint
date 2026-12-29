@@ -1,7 +1,7 @@
 // The widgets of the Home page, drawn from the mockup's
 // (docs/design/tableau-de-bord/project/Widget.dc.html).
 import { Theme } from "theme.slint";
-import { Card, Detail, Icon, ReadIconNote, SilentDetail, SilentText, Badge, ProgressBar, ActionButton, ButtonKind, ScrolledList, FocusRing } from "widgets.slint";
+import { Card, Detail, Icon, ReadIconNote, SilentDetail, SilentText, Badge, ProgressBar, ActionButton, ButtonKind, ScrolledList, FocusRing, LoadingWheel } from "widgets.slint";
 import { Cleaner, CleanerStep, Words } from "cleaner-model.slint";
 import {
     Dashboard, DayKind, DisksShown, FocusPart, MemoryShown, Moment, MoveCancel, ProcessorShown, ReadingState, Reclaimable,
@@ -137,25 +137,6 @@ export global DashboardWords {
         return @tr("Pleine largeur");
     }
 
-    // What a widget shows, in the dialog that adds it.
-    pure public function description(kind: WidgetKind) -> string {
-        if kind == WidgetKind.reclaimable {
-            return @tr("L'espace que la dernière analyse a trouvé à libérer.");
-        }
-        if kind == WidgetKind.disks {
-            return @tr("L'espace libre de chaque volume monté.");
-        }
-        if kind == WidgetKind.memory {
-            return @tr("La mémoire occupée et les applications qui en prennent le plus.");
-        }
-        if kind == WidgetKind.processor {
-            return @tr("L'utilisation du processeur et sa charge moyenne.");
-        }
-        if kind == WidgetKind.updates {
-            return @tr("Ce qui attend une mise à jour, la sécurité d'abord.");
-        }
-        return @tr("Distribution, noyau, bureau et durée depuis le démarrage.");
-    }
 
     // How a volume is called.
     pure public function volume-name(volume: VolumeShown) -> string {
@@ -317,7 +298,7 @@ component Grip inherits Rectangle {
     accessible-role: button;
     accessible-label: @tr("Déplacer {}", title);
     accessible-description: grabbed ? @tr("Saisi, place {} sur {}", place, Dashboard.cells.length)
-        : @tr("Place {} sur {}", place, Dashboard.cells.length);
+        : @tr("Place {} sur {}. Appuyez sur Entrée pour le saisir.", place, Dashboard.cells.length);
     accessible-action-default => {
         if grabbed {
             Dashboard.put-down();
@@ -676,12 +657,11 @@ export component ReclaimableWidget inherits WidgetCard {
         : shown.state == ReclaimableState.none ? @tr("Aucune analyse")
         : shown.state != ReclaimableState.cleaned ? Words.size(shown.size)
         : shown.freed-known ? @tr("{} libérés", Words.size(shown.freed)) : @tr("Estimation à refaire");
-    property <string> detail: scanning ? (has-size && Cleaner.replaces-estimate ? @tr("Le résultat remplacera l'estimation précédente ({}).", Words.size(shown.size)) : "")
-        : shown.state == ReclaimableState.none ? @tr("Lancez une analyse pour savoir combien d'espace vous pouvez récupérer.")
+    property <string> detail: scanning || shown.state == ReclaimableState.none ? ""
         : shown.state == ReclaimableState.estimate || (shown.state == ReclaimableState.current && full) ? @tr("{}. Éléments trouvés : {}.", DashboardWords.estimate(shown.at), shown.entries)
         : shown.state == ReclaimableState.current ? @tr("Éléments trouvés : {}.", shown.entries)
-        : shown.cleaned-at-known ? @tr("{} Analysez à nouveau pour une estimation à jour.", DashboardWords.cleaning(shown.cleaned-at))
-        : @tr("L'estimation date d'avant un changement sur le système (un nettoyage, une désinstallation, une mise à jour). Analysez à nouveau pour une estimation à jour.");
+        : shown.cleaned-at-known ? DashboardWords.cleaning(shown.cleaned-at)
+        : @tr("L'estimation date d'avant un changement sur le système.");
 
     kind: WidgetKind.reclaimable;
     state: shown.state == ReclaimableState.unavailable && !scanning ? ReadingState.unavailable : ReadingState.read;
@@ -968,9 +948,6 @@ export component DisksWidget inherits WidgetCard {
             font-size: Theme.font-label;
             font-weight: Theme.weight-medium;
         }
-        Detail {
-            text: @tr("Les volumes apparaissent ici dès qu'ils sont montés.");
-        }
     }
 
     if root.state == ReadingState.read && shown.volumes.length > 0 && root.small: VerticalLayout {
@@ -1033,8 +1010,13 @@ component Applications inherits VerticalLayout {
         // The list below carries the name for screen readers.
         accessible-role: none;
     }
-    if root.shown.applications-state == ReadingState.reading: Detail {
-        text: @tr("La liste apparaîtra au prochain relevé, dans quelques secondes.");
+    if root.shown.applications-state == ReadingState.reading: Rectangle {
+        height: Theme.icon-large;
+        accessible-role: text;
+        accessible-label: @tr("Lecture en cours");
+        LoadingWheel {
+            turning: true;
+        }
     }
     if root.shown.applications-state == ReadingState.unavailable: Detail {
         text: @tr("Les applications n'ont pas pu être lues.");

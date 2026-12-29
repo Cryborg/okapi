@@ -42,7 +42,7 @@ component RightsBanner inherits Rectangle {
                 : Cleaner.rights-step == RightsStep.withdrawing
                 ? @tr("Annulation de la demande des droits…")
                 : Cleaner.rights-step == RightsStep.cancelling
-                ? @tr("Annulation de la demande des droits : elle prend effet une fois la fenêtre du système fermée.")
+                ? @tr("Fermez la fenêtre du système pour terminer l'annulation.")
                 : Cleaner.rights-problem != RightsProblem.none
                 ? @tr("{} Groupes qui les demandent toujours : {}.", Words.rights(Cleaner.rights-problem), Cleaner.rights-waiting)
                 : @tr("Groupes qui demandent les droits administrateur : {}.", Cleaner.rights-waiting);
@@ -533,7 +533,7 @@ component Confirmation inherits ModalFrame {
         font-weight: Theme.weight-semibold;
     }
     Detail {
-        text: @tr("Taille : {}. Éléments : {}. Rien ne passe par la corbeille : cette action est irréversible.", Words.size(Cleaner.confirm-size), Cleaner.confirm-entries);
+        text: @tr("Taille : {}. Éléments : {}. Rien ne passe par la corbeille.", Words.size(Cleaner.confirm-size), Cleaner.confirm-entries);
     }
     if Cleaner.confirm-trash: Detail {
         text: @tr("Ce qui part de la corbeille ne pourra plus être restauré.");
@@ -545,7 +545,7 @@ component Confirmation inherits ModalFrame {
         text: @tr("Docker élaguera son cache de construction : ce qui part n'est connu qu'après.");
     }
     if Cleaner.confirm-admin: Detail {
-        text: @tr("Une fenêtre du système peut vous demander votre mot de passe pour les éléments administrateur. Ils sont mesurés de nouveau juste avant d'être retirés : leur nombre a pu changer depuis l'obtention des droits.");
+        text: @tr("Le système peut vous demander votre mot de passe.");
     }
     understood-box := Rectangle {
         accessible-role: checkbox;
@@ -649,10 +649,6 @@ component BrowserQuestion inherits ModalFrame {
         color: Theme.text;
         font-size: Theme.font-title;
         font-weight: Theme.weight-semibold;
-    }
-    Detail {
-        text: @tr("{} se sert encore de son cache. Fermez-le pour nettoyer son cache, ou laissez-le de côté cette fois.", Cleaner.browser-name);
-        wrap: word-wrap;
     }
     if Cleaner.browser-step != BrowserStep.ask: Line {
         text: Cleaner.browser-step == BrowserStep.closing ? @tr("Fermeture de {}…", Cleaner.browser-name)

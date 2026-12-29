@@ -1982,7 +1982,6 @@ fn detail(entry: &Entry, icon: Option<&slint::Image>, uninstalling: bool) -> ui:
         data_size: size(entry.data_bytes()),
         has_old: app.old_bytes > 0,
         old_size: size(app.old_bytes),
-        old_versions: shown(app.old_versions),
         total: size(entry.total()),
         has_total: entry.total_known().is_some(),
         total_partial: entry.total_partial(),

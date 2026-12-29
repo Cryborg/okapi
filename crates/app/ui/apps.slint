@@ -359,7 +359,7 @@ component Rest inherits Rectangle {
             }
         }
         if Apps.rest-open: Detail {
-            text: @tr("Ce qui fait tourner le système et les applis sans apparaître dans le menu : les bibliothèques, partagées par plusieurs programmes ; les environnements communs aux applis (bureau GNOME, pilotes graphiques, socles des snaps) ; les outils sans icône dans le menu, utilisés en ligne de commande ou par le système. Okapi ne les détaille pas un par un et ne propose pas de les désinstaller.");
+            text: @tr("Ce sont des bibliothèques, des environnements communs aux applis et des outils sans icône dans le menu. Okapi ne propose pas de les désinstaller.");
             wrap: word-wrap;
         }
         if Apps.rest-open: Rectangle {
@@ -457,12 +457,6 @@ component Panel inherits Card {
                 color: Theme.text;
                 font-weight: Theme.weight-semibold;
             }
-            if Apps.detail.has-old: Detail {
-                text: Apps.detail.old-versions == 1
-                    ? @tr("Version précédente gardée par le système.")
-                    : @tr("{} versions précédentes gardées par le système.", Apps.detail.old-versions);
-                wrap: word-wrap;
-            }
         }
         if Apps.detail.uninstallable: ActionButton {
             text: @tr("Désinstaller");
@@ -482,7 +476,7 @@ component Panel inherits Card {
             }
         }
         if Apps.detail.system: Detail {
-            text: @tr("Le bureau a besoin de {} pour fonctionner. Okapi ne propose donc pas de la désinstaller.", Apps.detail.name);
+            text: @tr("Le bureau a besoin de {} pour fonctionner.", Apps.detail.name);
             wrap: word-wrap;
         }
         if Apps.detail.for-account-only: Detail {
@@ -551,7 +545,7 @@ component Uninstall inherits ModalFrame {
         wrap: word-wrap;
     }
     if Apps.step == UninstallStep.confirm && Apps.target-source == AppSource.deb: Detail {
-        text: @tr("Ses réglages dans votre dossier personnel restent en place : vous les retrouvez si vous la réinstallez.");
+        text: @tr("Vous retrouverez vos réglages si vous la réinstallez.");
     }
     if Apps.step == UninstallStep.confirm && Apps.target-source == AppSource.flatpak: Detail {
         text: @tr("Ses données dans votre dossier personnel restent en place, ainsi que les environnements qu'elle utilisait.");
@@ -1115,7 +1109,7 @@ component LeftoversView inherits VerticalLayout {
                     wrap: word-wrap;
                 }
                 Detail {
-                    text: @tr("snapd garde 31 jours (sauf réglage) une copie des données d'un snap désinstallé, pour tous les comptes.");
+                    text: @tr("Le système les efface au bout de 31 jours.");
                     wrap: word-wrap;
                 }
             }
@@ -1146,7 +1140,7 @@ component LeftoversView inherits VerticalLayout {
                 wrap: word-wrap;
             }
             Detail {
-                text: @tr("Gardés pour une réinstallation. Okapi n'y touche pas.");
+                text: @tr("Okapi n'y touche pas.");
                 wrap: word-wrap;
             }
         }
@@ -1622,10 +1616,6 @@ export component AppsPage inherits Rectangle {
                                         font-weight: Theme.weight-semibold;
                                         horizontal-alignment: center;
                                         wrap: word-wrap;
-                                    }
-                                    Detail {
-                                        text: @tr("La recherche porte sur le nom de l'appli et sur le nom de son paquet, dans toutes les sources.");
-                                        horizontal-alignment: center;
                                     }
                                     HorizontalLayout {
                                         alignment: center;

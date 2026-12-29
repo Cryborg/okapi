@@ -144,6 +144,10 @@ msgctxt "Spared"
 msgid "Toujours épargnés : fichiers modifiés depuis moins de {} min. Exclusions : {}."
 msgstr "Always spared: files changed less than {} min ago. Exclusions: {}."
 
+msgctxt "Spared"
+msgid "Toujours épargnés : fichiers modifiés depuis moins de {} min."
+msgstr "Always spared: files modified less than {} min ago."
+
 msgctxt "ProblemBanner"
 msgid "Les dossiers de la session sont introuvables : rien ne peut démarrer. Le détail est dans le journal."
 msgstr "The session's folders cannot be found: nothing can start. The details are in the log."
@@ -169,16 +173,16 @@ msgid "Nettoyeur"
 msgstr "Cleaner"
 
 msgctxt "Choosing"
-msgid "L'analyse ne supprime rien : vous choisissez ensuite."
-msgstr "The analysis deletes nothing: you choose afterwards."
-
-msgctxt "Choosing"
 msgid "Aucune catégorie sélectionnée"
 msgstr "No category selected"
 
 msgctxt "Choosing"
 msgid "Analyser"
 msgstr "Analyze"
+
+msgctxt "Choosing"
+msgid "L'analyse ne supprime rien."
+msgstr "The analysis removes nothing."
 
 msgctxt "ScanRowView"
 msgid "Terminé"
@@ -249,18 +253,6 @@ msgid "L'analyse a échoué"
 msgstr "The analysis failed"
 
 msgctxt "Ended"
-msgid "Okapi a regardé les catégories choisies et n'a rien trouvé de récupérable. Les fichiers récents et vos exclusions ont été laissés de côté, comme toujours."
-msgstr "Okapi looked at the chosen categories and found nothing to reclaim. Recent files and your exclusions were left aside, as always."
-
-msgctxt "Ended"
-msgid "L'analyse s'est arrêtée avant de commencer : aucun fichier n'a été lu ni modifié."
-msgstr "The analysis stopped before it began: no file was read or changed."
-
-msgctxt "Ended"
-msgid "L'analyse s'est interrompue sans résultat. Rien n'a été supprimé. Le détail est dans le journal."
-msgstr "The analysis stopped without a result. Nothing was removed. The details are in the log."
-
-msgctxt "Ended"
 msgid "Raisons"
 msgstr "Reasons"
 
@@ -293,8 +285,8 @@ msgid "Remarques de l'analyse : {}. Le détail est dans le journal."
 msgstr "Analysis notes: {}. The details are in the log."
 
 msgctxt "Ended"
-msgid "Okapi n'a rien trouvé de récupérable dans ce qu'il a pu lire. Les fichiers récents et vos exclusions ont été laissés de côté, comme toujours."
-msgstr "Okapi found nothing to reclaim in what it could read. Recent files and your exclusions were left aside, as always."
+msgid "Rien n'a été supprimé. Le détail est dans le journal."
+msgstr "Nothing was removed. Details are in the log."
 
 msgctxt "ProblemBanner"
 msgid "Le travail n'a pas pu démarrer : rien n'est supprimé. Le détail est dans le journal."
@@ -425,10 +417,6 @@ msgid "Gardées : permission refusée par le système"
 msgstr "Kept: permission refused by the system"
 
 msgctxt "ReceiptLine"
-msgid "Elles appartiennent à un autre compte ou au système : Okapi ne les force pas."
-msgstr "They belong to another account or to the system: Okapi does not force them."
-
-msgctxt "ReceiptLine"
 msgid "Gardées : nettoyage annulé avant leur tour"
 msgstr "Kept: cleaning cancelled before their turn"
 
@@ -467,10 +455,6 @@ msgstr "Nothing was touched."
 msgctxt "ReceiptPage"
 msgid "Ce qui n'était pas encore retiré est resté."
 msgstr "What was not yet removed stayed."
-
-msgctxt "ReceiptPage"
-msgid "Le reçu est enregistré dans l'historique."
-msgstr "The receipt is recorded in the history."
 
 msgctxt "ReceiptPage"
 msgid "Le reçu n'a pas pu être enregistré dans l'historique. Le détail est dans le journal."
@@ -589,10 +573,6 @@ msgid "Analyse avec les droits administrateur…"
 msgstr "Scanning with administrator rights…"
 
 msgctxt "RightsBanner"
-msgid "Annulation de la demande des droits : elle prend effet une fois la fenêtre du système fermée."
-msgstr "Cancelling the request for rights: it takes effect once the system's window is closed."
-
-msgctxt "RightsBanner"
 msgid "{} Groupes qui les demandent toujours : {}."
 msgstr "{} Groups that still need them: {}."
 
@@ -608,6 +588,10 @@ msgctxt "RightsBanner"
 msgid "Annuler"
 msgstr "Cancel"
 
+msgctxt "RightsBanner"
+msgid "Fermez la fenêtre du système pour terminer l'annulation."
+msgstr "Close the system's window to finish cancelling."
+
 msgctxt "Confirmation"
 msgid "Ce qui part de la corbeille ne pourra plus être restauré."
 msgstr "What leaves the trash can no longer be restored."
@@ -619,10 +603,6 @@ msgstr "The caches removed will be built again: what uses them will start a litt
 msgctxt "Confirmation"
 msgid "Docker élaguera son cache de construction : ce qui part n'est connu qu'après."
 msgstr "Docker will prune its build cache: what goes is known only after."
-
-msgctxt "Confirmation"
-msgid "Une fenêtre du système peut vous demander votre mot de passe pour les éléments administrateur. Ils sont mesurés de nouveau juste avant d'être retirés : leur nombre a pu changer depuis l'obtention des droits."
-msgstr "A window of the system may ask for your password for the administrator's items. They are measured again just before they are removed: their number may have changed since the rights were obtained."
 
 msgctxt "CleaningPage"
 msgid "Saisissez le mot de passe dans la fenêtre du système. Annuler n'agit qu'une fois cette fenêtre fermée."
@@ -767,10 +747,6 @@ msgid "Supprimer définitivement ?"
 msgstr "Delete for good?"
 
 msgctxt "Confirmation"
-msgid "Taille : {}. Éléments : {}. Rien ne passe par la corbeille : cette action est irréversible."
-msgstr "Size: {}. Entries: {}. Nothing goes to the trash: this cannot be undone."
-
-msgctxt "Confirmation"
 msgid "J'ai compris que c'est définitif"
 msgstr "I understand this is final"
 
@@ -781,6 +757,14 @@ msgstr "Cancel"
 msgctxt "Confirmation"
 msgid "Supprimer définitivement"
 msgstr "Delete for good"
+
+msgctxt "Confirmation"
+msgid "Taille : {}. Éléments : {}. Rien ne passe par la corbeille."
+msgstr "Size: {}. Items: {}. Nothing goes to the trash."
+
+msgctxt "Confirmation"
+msgid "Le système peut vous demander votre mot de passe."
+msgstr "The system may ask for your password."
 
 msgctxt "ResultsPage"
 msgid "Résultats"
@@ -897,10 +881,6 @@ msgstr "Kept: their browser is open"
 msgctxt "BrowserQuestion"
 msgid "{} est ouvert"
 msgstr "{} is open"
-
-msgctxt "BrowserQuestion"
-msgid "{} se sert encore de son cache. Fermez-le pour nettoyer son cache, ou laissez-le de côté cette fois."
-msgstr "{} still uses its cache. Close it to clean its cache, or leave it out this time."
 
 msgctxt "BrowserQuestion"
 msgid "Fermeture de {}…"
@@ -1091,22 +1071,6 @@ msgid "Estimation à refaire"
 msgstr "Estimate to redo"
 
 msgctxt "ReclaimableWidget"
-msgid "Le résultat remplacera l'estimation précédente ({})."
-msgstr "The result will replace the previous estimate ({})."
-
-msgctxt "ReclaimableWidget"
-msgid "Lancez une analyse pour savoir combien d'espace vous pouvez récupérer."
-msgstr "Run an analysis to find out how much space you can reclaim."
-
-msgctxt "ReclaimableWidget"
-msgid "{} Analysez à nouveau pour une estimation à jour."
-msgstr "{} Analyze again for an up-to-date estimate."
-
-msgctxt "ReclaimableWidget"
-msgid "L'estimation date d'avant un changement sur le système (un nettoyage, une désinstallation, une mise à jour). Analysez à nouveau pour une estimation à jour."
-msgstr "The estimate predates a change on the system (a cleaning, an uninstallation, an update). Analyze again for an up-to-date estimate."
-
-msgctxt "ReclaimableWidget"
 msgid "Dernier nettoyage {} : {} libérés"
 msgstr "Last cleaning {}, {} freed"
 
@@ -1162,10 +1126,6 @@ msgctxt "DashboardPage"
 msgid "Votre tableau de bord est vide"
 msgstr "Your dashboard is empty"
 
-msgctxt "DashboardPage"
-msgid "Ajoutez les widgets que vous voulez suivre : espace récupérable, disques, mémoire, processeur ou système."
-msgstr "Add the widgets you want to follow: reclaimable space, disks, memory, processor or system."
-
 msgctxt "DashboardWords"
 msgid "Estimation d'aujourd'hui à {}"
 msgstr "Estimate from today at {}"
@@ -1185,6 +1145,10 @@ msgstr "{}. Items found: {}."
 msgctxt "ReclaimableWidget"
 msgid "Éléments trouvés : {}."
 msgstr "Items found: {}."
+
+msgctxt "ReclaimableWidget"
+msgid "L'estimation date d'avant un changement sur le système."
+msgstr "The estimate is older than a change to the system."
 
 msgctxt "KeyValue"
 msgid "{} : {}"
@@ -1267,10 +1231,6 @@ msgid "Aucun volume à afficher"
 msgstr "No volume to show"
 
 msgctxt "DisksWidget"
-msgid "Les volumes apparaissent ici dès qu'ils sont montés."
-msgstr "Volumes show here as soon as they are mounted."
-
-msgctxt "DisksWidget"
 msgid "Autres volumes : {} (sans réponse : {})"
 msgstr "Other volumes: {} (not answering: {})"
 
@@ -1283,10 +1243,6 @@ msgid "Applications qui en occupent le plus"
 msgstr "Applications holding the most"
 
 msgctxt "Applications"
-msgid "La liste apparaîtra au prochain relevé, dans quelques secondes."
-msgstr "The list will show at the next reading, in a few seconds."
-
-msgctxt "Applications"
 msgid "Les applications n'ont pas pu être lues."
 msgstr "The applications could not be read."
 
@@ -1297,6 +1253,10 @@ msgstr "{}: about {}"
 msgctxt "Applications"
 msgid "environ {}"
 msgstr "about {}"
+
+msgctxt "Applications"
+msgid "Lecture en cours"
+msgstr "Reading"
 
 msgctxt "MemoryWidget"
 msgid "{} occupés sur {}"
@@ -1427,8 +1387,8 @@ msgid "Saisi, place {} sur {}"
 msgstr "Picked up, position {} of {}"
 
 msgctxt "Grip"
-msgid "Place {} sur {}"
-msgstr "Position {} of {}"
+msgid "Place {} sur {}. Appuyez sur Entrée pour le saisir."
+msgstr "Position {} of {}. Press Enter to pick it up."
 
 msgctxt "DropSlot"
 msgid "Déposer ici"
@@ -1443,36 +1403,12 @@ msgid "Personnaliser"
 msgstr "Customize"
 
 msgctxt "DashboardPage"
-msgid "Mode Personnaliser. Glissez un widget par sa poignée, ou placez le focus sur sa poignée et appuyez sur Entrée pour le saisir."
-msgstr "Customize mode. Drag a widget by its handle, or put the focus on its handle and press Enter to pick it up."
-
-msgctxt "DashboardPage"
 msgid "Place {} sur {}"
 msgstr "Position {} of {}"
 
 msgctxt "DashboardPage"
 msgid "Votre disposition n'a pas pu être enregistrée."
 msgstr "Your layout could not be saved."
-
-msgctxt "DashboardWords"
-msgid "L'espace que la dernière analyse a trouvé à libérer."
-msgstr "The space the last analysis found to free."
-
-msgctxt "DashboardWords"
-msgid "L'espace libre de chaque volume monté."
-msgstr "The free space of each mounted volume."
-
-msgctxt "DashboardWords"
-msgid "La mémoire occupée et les applications qui en prennent le plus."
-msgstr "The memory used and the applications taking the most."
-
-msgctxt "DashboardWords"
-msgid "L'utilisation du processeur et sa charge moyenne."
-msgstr "The processor's use and its load average."
-
-msgctxt "DashboardWords"
-msgid "Distribution, noyau, bureau et durée depuis le démarrage."
-msgstr "Distribution, kernel, desktop and time since startup."
 
 msgctxt "AddTile"
 msgid "Ajouter un widget"
@@ -1507,16 +1443,16 @@ msgid "Rétablir la disposition par défaut ?"
 msgstr "Restore the default layout?"
 
 msgctxt "ResetDialog"
-msgid "Votre disposition actuelle sera remplacée par celle de départ : Récupérable, Disques, Mémoire, Processeur et Système, chacun à sa taille d'origine."
-msgstr "Your current layout will be replaced by the starting one: Reclaimable, Disks, Memory, Processor and System, each at its original size."
-
-msgctxt "ResetDialog"
 msgid "Annuler"
 msgstr "Cancel"
 
 msgctxt "ResetDialog"
 msgid "Rétablir"
 msgstr "Restore"
+
+msgctxt "ResetDialog"
+msgid "Vos widgets reprendront leur place et leur taille de départ."
+msgstr "Your widgets will go back to their starting places and sizes."
 
 msgctxt "Toast"
 msgid "{} retiré du tableau de bord"
@@ -1649,10 +1585,6 @@ msgid "Espace disque"
 msgstr "Disk space"
 
 msgctxt "Start"
-msgid "Voyez ce qui prend de la place, dossier par dossier. Cet écran ne supprime rien."
-msgstr "See what takes up space, folder by folder. This screen deletes nothing."
-
-msgctxt "Start"
 msgid "Ce dossier n'a pas pu être ouvert : rien n'a été analysé."
 msgstr "This folder could not be opened: nothing was analyzed."
 
@@ -1673,10 +1605,6 @@ msgid "Conseillé"
 msgstr "Recommended"
 
 msgctxt "Start"
-msgid "Vos documents, médias, projets et les données de vos applications."
-msgstr "Your documents, media, projects and your applications' data."
-
-msgctxt "Start"
 msgid "Ou un disque entier"
 msgstr "Or a whole disk"
 
@@ -1693,12 +1621,12 @@ msgid "{} libres sur {}"
 msgstr "{} free of {}"
 
 msgctxt "Start"
-msgid "Sur un disque entier, ce que seuls les droits administrateur ouvrent compte dans « espace non expliqué »."
-msgstr "On a whole disk, what only administrator rights open counts in “unexplained space”."
-
-msgctxt "Start"
 msgid "Analyser"
 msgstr "Analyze"
+
+msgctxt "Start"
+msgid "Cet écran ne supprime rien."
+msgstr "This screen removes nothing."
 
 msgctxt "Lines"
 msgid "Contenu du dossier"
@@ -1711,10 +1639,6 @@ msgstr "Unexplained space"
 msgctxt "Panel"
 msgid "Fermer"
 msgstr "Close"
-
-msgctxt "Panel"
-msgid "Cette place existe bien sur le disque. Elle vient le plus souvent de : dossiers qu'on ne peut ouvrir qu'avec les droits administrateur ; fichiers supprimés mais encore ouverts par un programme (la place revient quand il se ferme) ; la réserve du système de fichiers, gardée pour que le système continue de tourner."
-msgstr "This space does exist on the disk. It most often comes from: folders that only open with administrator rights; files deleted but still open in a program (the space comes back when it closes); the filesystem's reserve, kept so that the system keeps running."
 
 msgctxt "Panel"
 msgid "Dossiers illisibles pendant l'analyse : {}."
@@ -1909,10 +1833,6 @@ msgid "Un fichier modifié plus récemment n'est jamais retiré. Réglé à {} m
 msgstr "A file modified more recently is never removed. Set to {} min in the file."
 
 msgctxt "General"
-msgid "Un fichier modifié plus récemment n'est jamais retiré. Par défaut : {}."
-msgstr "A file modified more recently is never removed. Default: {}."
-
-msgctxt "General"
 msgid "Journal des suppressions"
 msgstr "Deletion log"
 
@@ -1921,16 +1841,8 @@ msgid "Aucun historique n'est tenu : ni XDG_STATE_HOME ni HOME ne sont utilisabl
 msgstr "No history is kept: neither XDG_STATE_HOME nor HOME can be used."
 
 msgctxt "General"
-msgid "Garde dans l'historique la liste des chemins retirés à chaque nettoyage. Les plus anciennes opérations partent quand l'historique dépasse la taille gardée."
-msgstr "Keeps in the history the list of paths removed at each cleaning. The oldest operations go when the history outgrows the size kept."
-
-msgctxt "General"
 msgid "Opérations administrateur"
 msgstr "Administrator operations"
-
-msgctxt "General"
-msgid "Le Nettoyeur propose aussi ce que seuls les droits administrateur permettent de nettoyer. S'applique à la prochaine analyse."
-msgstr "The Cleaner also offers what only administrator rights can clean. Applies from the next analysis."
 
 msgctxt "General"
 msgid "Journal technique"
@@ -1984,13 +1896,21 @@ msgctxt "General"
 msgid "Sombre"
 msgstr "Dark"
 
+msgctxt "General"
+msgid "Un fichier modifié plus récemment n'est jamais retiré."
+msgstr "A file modified more recently is never removed."
+
+msgctxt "General"
+msgid "Garde la liste des chemins retirés à chaque nettoyage."
+msgstr "Keeps the list of paths removed at each cleanup."
+
+msgctxt "General"
+msgid "Le Nettoyeur propose aussi ce qui demande les droits administrateur."
+msgstr "The Cleaner also offers what needs administrator rights."
+
 msgctxt "SettingsPage"
 msgid "Réglages"
 msgstr "Settings"
-
-msgctxt "SettingsPage"
-msgid "Chaque changement est enregistré tout de suite."
-msgstr "Each change is saved at once."
 
 msgctxt "SettingsPage"
 msgid "Vos réglages sont un lien : modifiez-les à la main."
@@ -2175,10 +2095,6 @@ msgstr "Everything is up to date"
 msgctxt "Settled"
 msgid "Les applis sont à jour"
 msgstr "The apps are up to date"
-
-msgctxt "Settled"
-msgid "Okapi lit les mises à jour d'apt (PackageKit) et de snap. Aucun des deux n'a été trouvé ici."
-msgstr "Okapi reads the updates of apt (PackageKit) and snap. Neither was found here."
 
 msgctxt "Settled"
 msgid "{} : aucune mise à jour"
@@ -2476,10 +2392,6 @@ msgctxt "Rest"
 msgid "C'est quoi ?"
 msgstr "What is it?"
 
-msgctxt "Rest"
-msgid "Ce qui fait tourner le système et les applis sans apparaître dans le menu : les bibliothèques, partagées par plusieurs programmes ; les environnements communs aux applis (bureau GNOME, pilotes graphiques, socles des snaps) ; les outils sans icône dans le menu, utilisés en ligne de commande ou par le système. Okapi ne les détaille pas un par un et ne propose pas de les désinstaller."
-msgstr "What runs the system and the apps without showing in the menu: libraries, shared by several programs; environments the apps share (the GNOME desktop, graphics drivers, the bases of snaps); tools without an icon in the menu, used from the command line or by the system. Okapi does not list them one by one and does not offer to uninstall them."
-
 msgctxt "Panel"
 msgid "{}, version {}"
 msgstr "{}, version {}"
@@ -2529,10 +2441,6 @@ msgid "Au total : au moins {}"
 msgstr "In all: at least {}"
 
 msgctxt "Panel"
-msgid "{} versions précédentes gardées par le système."
-msgstr "{} previous versions kept by the system."
-
-msgctxt "Panel"
 msgid "Désinstaller"
 msgstr "Uninstall"
 
@@ -2541,12 +2449,16 @@ msgid "Voir la désinstallation en cours"
 msgstr "See the uninstallation under way"
 
 msgctxt "Panel"
-msgid "Le bureau a besoin de {} pour fonctionner. Okapi ne propose donc pas de la désinstaller."
-msgstr "The desktop needs {} to work. So Okapi does not offer to uninstall it."
-
-msgctxt "Panel"
 msgid "Installée pour votre compte seulement : Okapi ne sait pas la désinstaller."
 msgstr "Installed for your account only: Okapi cannot uninstall it."
+
+msgctxt "Panel"
+msgid "Le bureau a besoin de {} pour fonctionner."
+msgstr "The desktop needs {} to work."
+
+msgctxt "Panel"
+msgid "Okapi n'a pas pu voir ce qui occupe cette place. Ce sont souvent des dossiers réservés à l'administrateur, des fichiers supprimés qu'un programme garde ouverts, ou la réserve du système."
+msgstr "Okapi could not see what takes this space. It is often folders reserved for the administrator, deleted files a program keeps open, or the system's reserve."
 
 msgctxt "Uninstall"
 msgid "Vérification…"
@@ -2587,10 +2499,6 @@ msgstr "Space freed: {}."
 msgctxt "Uninstall"
 msgid "Ce qui partirait : {}"
 msgstr "What would go: {}"
-
-msgctxt "Uninstall"
-msgid "Ses réglages dans votre dossier personnel restent en place : vous les retrouvez si vous la réinstallez."
-msgstr "Its settings in your home folder stay: you find them again if you reinstall it."
 
 msgctxt "Uninstall"
 msgid "Place libérée : {}, anciennes versions comprises."
@@ -2781,16 +2689,8 @@ msgid "Aucune appli ne correspond à « {} »"
 msgstr "No app matches “{}”"
 
 msgctxt "AppsPage"
-msgid "La recherche porte sur le nom de l'appli et sur le nom de son paquet, dans toutes les sources."
-msgstr "The search looks at the app's name and its package's name, in every source."
-
-msgctxt "AppsPage"
 msgid "Effacer la recherche"
 msgstr "Clear the search"
-
-msgctxt "Panel"
-msgid "Version précédente gardée par le système."
-msgstr "Previous version kept by the system."
 
 msgctxt "AppWords"
 msgid "{}, {}"
@@ -2819,6 +2719,10 @@ msgstr "snap components unreadable"
 msgctxt "Rest"
 msgid "{} ; {}"
 msgstr "{}; {}"
+
+msgctxt "Rest"
+msgid "Ce sont des bibliothèques, des environnements communs aux applis et des outils sans icône dans le menu. Okapi ne propose pas de les désinstaller."
+msgstr "These are libraries, runtimes shared by apps and tools with no icon in the menu. Okapi does not offer to uninstall them."
 
 msgctxt "Uninstall"
 msgid "Une autre installation est en cours : Okapi attend son tour."
@@ -2855,6 +2759,10 @@ msgstr "{} and a package that depends on it will go. Space freed: unknown."
 msgctxt "Uninstall"
 msgid "Place libérée : inconnue."
 msgstr "Space freed: unknown."
+
+msgctxt "Uninstall"
+msgid "Vous retrouverez vos réglages si vous la réinstallez."
+msgstr "You will find your settings again if you reinstall it."
 
 msgctxt "Sidebar"
 msgid "Doublons"
@@ -2977,16 +2885,16 @@ msgid "Doublons"
 msgstr "Duplicates"
 
 msgctxt "DuplicateStart"
-msgid "Trouvez les fichiers identiques, contenu compris. Tout passe par la corbeille."
-msgstr "Find identical files, content included. Everything goes through the trash."
-
-msgctxt "DuplicateStart"
 msgid "Lecture de vos dossiers…"
 msgstr "Reading your folders…"
 
 msgctxt "DuplicateStart"
 msgid "Rechercher"
 msgstr "Search"
+
+msgctxt "DuplicateStart"
+msgid "Les dossiers cachés et les dossiers de projet ne sont pas parcourus. Les fichiers de moins de {} sont ignorés."
+msgstr "Hidden folders and project folders are not searched. Files under {} are ignored."
 
 msgctxt "DuplicateSearching"
 msgid "Doublons"
@@ -3025,16 +2933,16 @@ msgid "Comparaison du contenu"
 msgstr "Comparing the content"
 
 msgctxt "DuplicateSearching"
-msgid "Recherche arrêtée. Rien n'a été gardé : une nouvelle recherche repart du début."
-msgstr "Search stopped. Nothing was kept: a new search starts from the beginning."
-
-msgctxt "DuplicateSearching"
 msgid "Rechercher à nouveau"
 msgstr "Search again"
 
 msgctxt "DuplicateSearching"
 msgid "La recherche a échoué : rien n'a été gardé. Le détail est dans le journal."
 msgstr "The search failed: nothing was kept. The details are in the log."
+
+msgctxt "DuplicateSearching"
+msgid "Recherche arrêtée."
+msgstr "Search stopped."
 
 msgctxt "Tree"
 msgid "Groupes de doublons, triés par place à gagner"
@@ -3129,14 +3037,6 @@ msgid "Doublons"
 msgstr "Duplicates"
 
 msgctxt "DuplicateResult"
-msgid "Groupes : {}, {} en double. {}, à l'instant."
-msgstr "Groups: {}, {} duplicated. {}, just now."
-
-msgctxt "DuplicateResult"
-msgid "Groupes : {}, {} en double. {}, il y a {} min."
-msgstr "Groups: {}, {} duplicated. {}, {} min ago."
-
-msgctxt "DuplicateResult"
 msgid "Changer les dossiers"
 msgstr "Change the folders"
 
@@ -3197,20 +3097,12 @@ msgid "Fichiers : {}. {}."
 msgstr "Files: {}. {}."
 
 msgctxt "DuplicateReceipt"
-msgid "La place sera libérée quand vous viderez la corbeille. D'ici là, vous pouvez y reprendre n'importe quel fichier."
-msgstr "The space will be freed when you empty the trash. Until then, you can take back any file from it."
-
-msgctxt "DuplicateReceipt"
 msgid "Rechercher à nouveau"
 msgstr "Search again"
 
 msgctxt "RefusalBanner"
 msgid "Votre dossier personnel n'a pas pu être lu : rien n'a été recherché. Le détail est dans le journal."
 msgstr "Your home folder could not be read: nothing was searched. The details are in the log."
-
-msgctxt "DuplicateStart"
-msgid "Les dossiers cachés (réglages, caches des applications), les dossiers de projet, ~/snap et vos exclusions ne sont jamais parcourus. Seuls les fichiers d'au moins {} sont comparés."
-msgstr "Hidden folders (settings, application caches), project folders, ~/snap and your exclusions are never searched. Only files of at least {} are compared."
 
 msgctxt "DuplicateConfirmation"
 msgid "Fichiers : {} ({}). La place ne sera libérée qu'en vidant la corbeille."
@@ -3220,9 +3112,21 @@ msgctxt "DuplicateResult"
 msgid "Fichiers d'au moins {} examinés : {}."
 msgstr "Files of at least {} examined: {}."
 
+msgctxt "DuplicateResult"
+msgid "{}, à l'instant."
+msgstr "{}, just now."
+
+msgctxt "DuplicateResult"
+msgid "{}, il y a {} min."
+msgstr "{}, {} min ago."
+
 msgctxt "DuplicateReceipt"
 msgid "Mis à la corbeille sans vérification : voyez ci-dessous"
 msgstr "Moved to the trash unverified: see below"
+
+msgctxt "DuplicateReceipt"
+msgid "La place sera libérée quand vous viderez la corbeille."
+msgstr "The space will be freed when you empty the trash."
 
 msgctxt "UpdatesWords"
 msgid "en attente d'une autre installation, qui doit finir d'abord"
@@ -3417,8 +3321,8 @@ msgid "Trop tard pour annuler : le système finit d'installer."
 msgstr "Too late to cancel: the system is finishing the installation."
 
 msgctxt "Installing"
-msgid "Une fois l'autorisation donnée, fermer Okapi n'arrête pas la mise à jour, mais elle ne sera pas inscrite à l'historique."
-msgstr "Once the permission is given, closing Okapi does not stop the update, but it will not be written in the history."
+msgid "Fermer Okapi n'arrête pas la mise à jour."
+msgstr "Closing Okapi does not stop the update."
 
 msgctxt "Outcome"
 msgid "Rien n'a été installé."
@@ -3439,10 +3343,6 @@ msgstr "Failed: {}"
 msgctxt "Outcome"
 msgid "Le système a aussi retiré : {}"
 msgstr "The system also removed: {}"
-
-msgctxt "Outcome"
-msgid "Redémarrage nécessaire. Le système en a besoin pour finir ; redémarrez quand cela vous arrange."
-msgstr "Restart needed. The system needs it to finish; restart when it suits you."
 
 msgctxt "Outcome"
 msgid "Cette mise à jour n'a pas pu être inscrite à l'historique. Le détail est dans le journal."
@@ -3487,6 +3387,10 @@ msgstr "1 installed, {} failed"
 msgctxt "Outcome"
 msgid "Une partie de ce que le système a dit n'a pas pu être lue : ce qu'il a retiré n'a pas tout été vérifié. Le détail est dans le journal."
 msgstr "Part of what the system said could not be read: not all of what it removed was checked. The details are in the log."
+
+msgctxt "Outcome"
+msgid "Redémarrez l'ordinateur quand vous voulez pour finir."
+msgstr "Restart the computer whenever you like to finish."
 
 msgctxt "Removals"
 msgid "Et {} autres."
@@ -3633,10 +3537,6 @@ msgid "Réglages système laissés par {} paquets Ubuntu désinstallés"
 msgstr "System settings left by {} uninstalled Ubuntu packages"
 
 msgctxt "LeftoversView"
-msgid "Gardés pour une réinstallation. Okapi n'y touche pas."
-msgstr "Kept for a reinstallation. Okapi leaves them alone."
-
-msgctxt "LeftoversView"
 msgid "Aucun reste trouvé"
 msgstr "No leftover found"
 
@@ -3693,8 +3593,12 @@ msgid "Copies automatiques gardées par le système"
 msgstr "Automatic copies kept by the system"
 
 msgctxt "LeftoversView"
-msgid "snapd garde 31 jours (sauf réglage) une copie des données d'un snap désinstallé, pour tous les comptes."
-msgstr "snapd keeps for 31 days (unless set otherwise) a copy of an uninstalled snap's data, for every account."
+msgid "Le système les efface au bout de 31 jours."
+msgstr "The system deletes them after 31 days."
+
+msgctxt "LeftoversView"
+msgid "Okapi n'y touche pas."
+msgstr "Okapi leaves them alone."
 
 msgctxt "ForgetConfirm"
 msgid "Oublier la copie de {} ?"
@@ -3857,10 +3761,6 @@ msgid "Gardées"
 msgstr "Kept"
 
 msgctxt "CleaningDetail"
-msgid "La partie administrateur s'est terminée."
-msgstr "The administrator part finished."
-
-msgctxt "CleaningDetail"
 msgid "La partie administrateur ne s'est pas terminée. {}"
 msgstr "The administrator part did not finish. {}"
 
@@ -3909,10 +3809,6 @@ msgstr "Removed:"
 msgctxt "HistoryPage"
 msgid "Historique"
 msgstr "History"
-
-msgctxt "HistoryPage"
-msgid "Ce qu'Okapi a nettoyé, désinstallé et mis à jour sur cet ordinateur."
-msgstr "What Okapi cleaned, uninstalled and updated on this computer."
 
 msgctxt "HistoryPage"
 msgid "L'historique ne peut pas être lu. Le détail est dans le journal."
@@ -3965,10 +3861,6 @@ msgstr "outcome unknown"
 msgctxt "HistoryWords"
 msgid "aucune installée"
 msgstr "none installed"
-
-msgctxt "HistoryWords"
-msgid "Toutes les mises à jour demandées ont été installées."
-msgstr "Every update asked was installed."
 
 msgctxt "HistoryWords"
 msgid "Une partie des mises à jour demandées n'a pas été installée."
@@ -4163,18 +4055,6 @@ msgid "Ce n'est pas un dossier."
 msgstr "This is not a folder."
 
 msgctxt "PathListCard"
-msgid "Okapi ne vide jamais ce dossier : il est ou contient un dossier dont votre session ou vos applis dépendent (dossier utilisateur, réglages, caches...)."
-msgstr "Okapi never empties this folder: it is or holds a folder your session or your apps rely on (user folder, settings, caches...)."
-
-msgctxt "PathListCard"
-msgid "Okapi ne vide jamais Documents, Images, Téléchargements ni vos autres dossiers de ce genre, ni ce qui en contient un : choisissez un dossier à l'intérieur."
-msgstr "Okapi never empties Documents, Pictures, Downloads nor your other folders of that kind, nor what holds one: choose a folder inside."
-
-msgctxt "PathListCard"
-msgid "Okapi ne vide jamais comme dossier choisi la corbeille, ce qu'elle contient ni ce qui la contient : la ligne « Corbeille » du Nettoyeur vide la corbeille, choisissez un dossier à côté d'elle."
-msgstr "Okapi never empties as a chosen folder the trash, what it holds nor what holds it: the Cleaner's “Trash” line empties the trash, choose a folder beside it."
-
-msgctxt "PathListCard"
 msgid "Un navigateur range ses données dans ce dossier : choisissez-en un autre."
 msgstr "A browser keeps its data in this folder: choose another one."
 
@@ -4187,20 +4067,12 @@ msgid "Ce dossier appartient à un autre compte ou au système : Okapi ne le vid
 msgstr "This folder belongs to another account or to the system: Okapi does not empty it."
 
 msgctxt "PathListCard"
-msgid "Sur une clé FAT ou exFAT, un partage réseau ou d'une machine virtuelle, un système FUSE ou superposé, ou un système qu'Okapi ne sait pas dire, l'âge des fichiers n'est pas sûr : Okapi ne les vide pas."
-msgstr "On a FAT or exFAT drive, a network or virtual machine share, a FUSE or stacked filesystem, or one Okapi cannot tell, the age of files is not sure: Okapi does not empty them."
-
-msgctxt "PathListCard"
 msgid "Le sélecteur de dossiers n'a pas pu s'ouvrir : écrivez le chemin."
 msgstr "The folder chooser could not open: type the path."
 
 msgctxt "Exclusions"
 msgid "Exclusions"
 msgstr "Exclusions"
-
-msgctxt "Exclusions"
-msgid "Okapi ne touche jamais à ce qui est listé ici. Une extension s'écrit *.ext."
-msgstr "Okapi never touches what is listed here. An extension is written *.ext."
 
 msgctxt "Exclusions"
 msgid "Aucune exclusion."
@@ -4225,6 +4097,10 @@ msgstr "Add the exclusion"
 msgctxt "Exclusions"
 msgid "Retirer {} des exclusions"
 msgstr "Remove {} from the exclusions"
+
+msgctxt "Exclusions"
+msgid "Okapi ne touche jamais à ce qui est ici."
+msgstr "Okapi never touches what is here."
 
 msgctxt "Folders"
 msgid "Dossiers à nettoyer"
@@ -4290,9 +4166,33 @@ msgctxt "PathListCard"
 msgid "Okapi ne sait pas lire la liste de vos dossiers Documents, Images… (user-dirs.dirs) : il ne peut vérifier aucun dossier à nettoyer."
 msgstr "Okapi cannot read the list of your Documents, Pictures… folders (user-dirs.dirs): it cannot check any folder to clean."
 
+msgctxt "PathListCard"
+msgid "Votre session ou vos applis ont besoin de ce dossier : choisissez-en un autre."
+msgstr "Your session or your apps need this folder: choose another one."
+
+msgctxt "PathListCard"
+msgid "Okapi ne vide pas Documents, Images, Téléchargements et les autres. Choisissez un dossier à l'intérieur."
+msgstr "Okapi does not empty Documents, Pictures, Downloads and the like. Choose a folder inside."
+
+msgctxt "PathListCard"
+msgid "Ce dossier touche à la corbeille. Pour la vider, cochez « Corbeille » dans le Nettoyeur."
+msgstr "This folder touches the trash. To empty it, tick “Trash” in the Cleaner."
+
+msgctxt "PathListCard"
+msgid "Sur ce disque (clé FAT ou exFAT, partage réseau…), la date des fichiers n'est pas fiable, alors Okapi ne le vide pas."
+msgstr "On this disk (FAT or exFAT drive, network share…), file dates cannot be trusted, so Okapi does not empty it."
+
 msgctxt "DuplicateWords"
 msgid "La mise à la corbeille s'est interrompue : certains fichiers y sont peut-être déjà. Recherchez à nouveau pour voir où en sont les doublons."
 msgstr "Moving to the trash was cut short: some files may be there already. Search again to see where the duplicates stand."
+
+msgctxt "DuplicateWords"
+msgid "{} en double dans tout le dossier personnel"
+msgstr "{} duplicated in the whole home folder"
+
+msgctxt "DuplicateWords"
+msgid "{} en double dans {}"
+msgstr "{} duplicated in {}"
 
 msgctxt "ReceiptWords"
 msgid "A changé depuis la recherche"
@@ -4497,20 +4397,6 @@ msgid "Dans {}"
 msgstr "In {}"
 
 msgctxt "BigWords"
-msgid "{n} fichier de plus de {}, {}"
-msgid_plural "{n} fichiers de plus de {}, {}"
-msgstr[0] "{n} file over {}, {}"
-msgstr[1] "{n} files over {}, {}"
-
-msgctxt "BigWords"
-msgid "{}. {}, à l'instant."
-msgstr "{}. {}, just now."
-
-msgctxt "BigWords"
-msgid "{}. {}, il y a {} min."
-msgstr "{}. {}, {} min ago."
-
-msgctxt "BigWords"
 msgid "Liste des fichiers… {}, {}"
 msgstr "Listing the files… {}, {}"
 
@@ -4530,21 +4416,9 @@ msgctxt "BigWords"
 msgid "La mise à la corbeille s'est interrompue : certains fichiers y sont peut-être déjà. Recherchez à nouveau pour voir où en sont les gros fichiers."
 msgstr "Moving to the trash was cut short: some files may be there already. Search again to see where the large files stand."
 
-msgctxt "BigWords"
-msgid "Okapi ne demande jamais à mettre ce fichier à la corbeille : il reste à sa place, par sûreté."
-msgstr "Okapi never asks to move this file to the trash: it stays where it is, to be safe."
-
 msgctxt "BigStart"
 msgid "Gros fichiers"
 msgstr "Large files"
-
-msgctxt "BigStart"
-msgid "Trouvez les plus gros fichiers de vos dossiers. Tout passe par la corbeille."
-msgstr "Find the largest files of your folders. Everything goes through the trash."
-
-msgctxt "BigStart"
-msgid "Seuls les fichiers de plus de {} sont listés. Les dossiers cachés (réglages et données des applications), les dossiers de projet, ~/snap et vos exclusions ne sont jamais parcourus : pour voir la place qu'ils prennent, passez par Espace disque."
-msgstr "Only files over {} are listed. Hidden folders (application settings and data), project folders, ~/snap and your exclusions are never searched: to see the space they take, go through Disk space."
 
 msgctxt "BigStart"
 msgid "Rechercher"
@@ -4553,6 +4427,10 @@ msgstr "Search"
 msgctxt "BigStart"
 msgid "Lecture de vos dossiers…"
 msgstr "Reading your folders…"
+
+msgctxt "BigStart"
+msgid "Les dossiers cachés et les dossiers de projet ne sont pas parcourus : Espace disque les montre."
+msgstr "Hidden folders and project folders are not searched: Disk space shows them."
 
 msgctxt "BigSearching"
 msgid "Gros fichiers"
@@ -4575,16 +4453,16 @@ msgid "Liste des fichiers"
 msgstr "Listing the files"
 
 msgctxt "BigSearching"
-msgid "Recherche arrêtée. Rien n'a été gardé : une liste à moitié faite ne dirait pas quels sont les plus gros."
-msgstr "Search stopped. Nothing was kept: a list half made would not tell which are the largest."
-
-msgctxt "BigSearching"
 msgid "Rechercher à nouveau"
 msgstr "Search again"
 
 msgctxt "BigSearching"
 msgid "La recherche a échoué : rien n'a été gardé. Le détail est dans le journal."
 msgstr "The search failed: nothing was kept. The details are in the log."
+
+msgctxt "BigSearching"
+msgid "Recherche arrêtée."
+msgstr "Search stopped."
 
 msgctxt "BigChoice"
 msgid "{}, {}"
@@ -4785,12 +4663,12 @@ msgstr[0] "{n} file moved to the trash, {}"
 msgstr[1] "{n} files moved to the trash, {}"
 
 msgctxt "BigReceipt"
-msgid "La place sera libérée quand vous viderez la corbeille. D'ici là, vous pouvez y reprendre n'importe quel fichier."
-msgstr "The space will be freed when you empty the trash. Until then, you can take any file back from it."
-
-msgctxt "BigReceipt"
 msgid "Rechercher à nouveau"
 msgstr "Search again"
+
+msgctxt "BigReceipt"
+msgid "La place sera libérée quand vous viderez la corbeille."
+msgstr "The space will be freed when you empty the trash."
 
 msgctxt "BigSizeMenu"
 msgid "Taille minimale"
@@ -4814,15 +4692,25 @@ msgid_plural "Modifiés il y a plus de {n} mois"
 msgstr[0] "Modified over {n} month ago"
 msgstr[1] "Modified over {n} months ago"
 
-msgctxt "BigResult"
-msgid "Le gros fichier trouvé est toujours là : changez la taille, le type ou la date pour le revoir."
-msgid_plural "Les {n} gros fichiers trouvés sont toujours là : changez la taille, le type ou la date pour les revoir."
-msgstr[0] "The large file found is still there: change the size, the type or the date to see it again."
-msgstr[1] "The {n} large files found are still there: change the size, the type or the date to see them again."
+msgctxt "BigWords"
+msgid "{} dans tout le dossier personnel"
+msgstr "{} in the whole home folder"
 
-msgctxt "BigResult"
-msgid "Aucun fichier n'a été parcouru dans ces dossiers (dossiers cachés, de projet, autres disques et exclusions mis à part)."
-msgstr "No file was looked through in these folders (hidden, project folders, other disks and exclusions aside)."
+msgctxt "BigWords"
+msgid "{} dans {}"
+msgstr "{} in {}"
+
+msgctxt "BigWords"
+msgid "{}, à l'instant."
+msgstr "{}, just now."
+
+msgctxt "BigWords"
+msgid "{}, il y a {} min."
+msgstr "{}, {} min ago."
+
+msgctxt "BigWords"
+msgid "Okapi garde ce fichier par sûreté."
+msgstr "Okapi keeps this file to be safe."
 
 msgctxt "BigResult"
 msgid "Le seul fichier parcouru est petit."
@@ -4846,6 +4734,16 @@ msgid_plural "Fichiers parcourus : {}, petits, exclus ou à d'autres comptes."
 msgstr[0] "The only file looked through is small, excluded or another account's."
 msgstr[1] "Files looked through: {}, small, excluded or other accounts'."
 
+msgctxt "BigResult"
+msgid "Les filtres cachent le gros fichier trouvé."
+msgid_plural "Les filtres cachent les {n} gros fichiers trouvés."
+msgstr[0] "The filters hide the large file found."
+msgstr[1] "The filters hide the {n} large files found."
+
+msgctxt "BigResult"
+msgid "Il n'y a aucun fichier à regarder dans ces dossiers."
+msgstr "There is no file to look at in these folders."
+
 msgctxt "DashboardWords"
 msgid "Mises à jour"
 msgstr "Updates"
@@ -4853,10 +4751,6 @@ msgstr "Updates"
 msgctxt "DashboardWords"
 msgid "Okapi ne trouve pas de gestionnaire de mises à jour sur ce système."
 msgstr "Okapi finds no update manager on this system."
-
-msgctxt "DashboardWords"
-msgid "Ce qui attend une mise à jour, la sécurité d'abord."
-msgstr "What waits for an update, security first."
 
 msgctxt "UpdatesWidget"
 msgid "Tout est à jour"
@@ -4875,14 +4769,6 @@ msgid "Aucune mise à jour trouvée"
 msgstr "No update found"
 
 msgctxt "UpdatesWidget"
-msgid "Les mises à jour n'ont pas pu être recherchées. Le détail est dans Mises à jour."
-msgstr "The updates could not be searched. The detail is in Updates."
-
-msgctxt "UpdatesWidget"
-msgid "La recherche n'a pas tout vérifié. Le détail est dans Mises à jour."
-msgstr "The search did not check everything. The detail is in Updates."
-
-msgctxt "UpdatesWidget"
 msgid "Installation…"
 msgstr "Installing…"
 
@@ -4897,6 +4783,10 @@ msgstr "Searched {}"
 msgctxt "UpdatesWidget"
 msgid "Voir les mises à jour"
 msgstr "See the updates"
+
+msgctxt "UpdatesWidget"
+msgid "La recherche n'a pas tout vérifié."
+msgstr "The search did not check everything."
 
 msgctxt "OldWords"
 msgid "Révision {} · version actuelle depuis aujourd'hui"
@@ -4995,20 +4885,8 @@ msgid "Anciennes versions des snaps"
 msgstr "Old versions of snaps"
 
 msgctxt "OldVersionsView"
-msgid "snapd garde la version d'avant à chaque mise à jour, pour pouvoir y revenir."
-msgstr "snapd keeps the version before at each update, to be able to go back to it."
-
-msgctxt "OldVersionsView"
 msgid "Environnements flatpak inutilisés"
 msgstr "Unused flatpak runtimes"
-
-msgctxt "OldVersionsView"
-msgid "Un environnement installé pour votre compte seulement n'est pas proposé."
-msgstr "One runtime installed for your account only is not proposed."
-
-msgctxt "OldVersionsView"
-msgid "{} environnements installés pour votre compte seulement ne sont pas proposés."
-msgstr "{} runtimes installed for your account only are not proposed."
 
 msgctxt "OldVersionsView"
 msgid "Retirer la sélection"

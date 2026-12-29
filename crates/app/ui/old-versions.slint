@@ -114,11 +114,9 @@ component OldRow inherits Rectangle {
     }
 }
 
-// A card: its title, what it says if anything, then its lines, a few high,
-// scrolled.
+// A card: its title, then its lines, a few high, scrolled.
 component OldCard inherits Card {
     in property <string> title;
-    in property <string> explained;
     in property <[OldVersionLine]> lines;
     // Its own height: never stretched past its lines.
     vertical-stretch: 0;
@@ -131,10 +129,6 @@ component OldCard inherits Card {
                 text: root.title;
                 color: Theme.text;
                 font-weight: Theme.weight-semibold;
-                wrap: word-wrap;
-            }
-            if root.explained != "": Detail {
-                text: root.explained;
                 wrap: word-wrap;
             }
         }
@@ -195,17 +189,11 @@ export component OldVersionsView inherits VerticalLayout {
     }
     if OldVersions.snaps.length > 0: OldCard {
         title: @tr("Anciennes versions des snaps");
-        explained: @tr("snapd garde la version d'avant à chaque mise à jour, pour pouvoir y revenir.");
         lines: OldVersions.snaps;
     }
     if OldVersions.flatpaks.length > 0: OldCard {
         title: @tr("Environnements flatpak inutilisés");
         lines: OldVersions.flatpaks;
-    }
-    if OldVersions.for-account-only > 0: Detail {
-        text: OldVersions.for-account-only == 1 ? @tr("Un environnement installé pour votre compte seulement n'est pas proposé.")
-            : @tr("{} environnements installés pour votre compte seulement ne sont pas proposés.", OldVersions.for-account-only);
-        wrap: word-wrap;
     }
     if OldVersions.snaps.length + OldVersions.flatpaks.length > 0: HorizontalLayout {
         alignment: end;

@@ -2482,10 +2482,6 @@ fn the_widget_says_a_search_that_checked_nothing() {
     let (window, _directory) = on_home(&fake, true);
     read(&window);
     assert_eq!(widget_said(&window), "Recherche en échec");
-    assert!(shows(
-        &window,
-        "Les mises à jour n'ont pas pu être recherchées. Le détail est dans Mises à jour."
-    ));
 }
 
 #[test]
@@ -2497,10 +2493,7 @@ fn the_widget_says_a_search_that_did_not_check_everything() {
     let (window, _directory) = on_home(&fake, true);
     read(&window);
     assert_eq!(widget_said(&window), "Aucune mise à jour trouvée");
-    assert!(shows(
-        &window,
-        "La recherche n'a pas tout vérifié. Le détail est dans Mises à jour."
-    ));
+    assert!(shows(&window, "La recherche n'a pas tout vérifié."));
 }
 
 #[test]

@@ -1756,7 +1756,6 @@ mod tests {
         watch_until(&window, |window| step(window) == ui::CleanerStep::Receipt);
         assert!(!old.exists(), "removed");
         assert!(shows(&window, "Nettoyage terminé"));
-        assert!(shows(&window, "Le reçu est enregistré dans l'historique."));
         assert_eq!(
             steps_shown(&window),
             [
@@ -3909,10 +3908,10 @@ mod tests {
         assert!(asked.lock().unwrap().is_empty());
     }
 
-    /// A permission the system refused is never forced (D-19): its line
-    /// says so; the system's other refusals keep theirs, without it.
+    /// A permission the system refused is never forced (D-19): it keeps a
+    /// line of its own, apart from the system's other refusals.
     #[test]
-    fn the_receipt_says_a_refused_permission_is_never_forced() {
+    fn the_receipt_keeps_a_refused_permission_apart() {
         use std::io::ErrorKind;
 
         let (window, _screen) = on_cleaner(seams_never_scanning());
@@ -3929,13 +3928,11 @@ mod tests {
             blocked: None,
             scanned_bytes: Some(1),
         };
-        let note = "Elles appartiennent à un autre compte ou au système : Okapi ne les force pas.";
         let show = |kinds: &[ErrorKind]| {
             let outcomes: Vec<_> = kinds.iter().map(|kind| refused(*kind)).collect();
             super::show_receipt(&cleaner, &model, &super::Receipt::new(false, &outcomes));
             slint::platform::update_timers_and_animations();
         };
-        let notes = || ElementHandle::find_by_accessible_label(&window, note).count();
         show(&[ErrorKind::PermissionDenied]);
         // Read by its button, its written name silent.
         assert!(shows(
@@ -3946,7 +3943,6 @@ mod tests {
             &window,
             "Gardées : permission refusée par le système"
         ));
-        assert_eq!(notes(), 1);
         for other in [
             ErrorKind::ResourceBusy,
             ErrorKind::NotFound,
@@ -3954,7 +3950,6 @@ mod tests {
         ] {
             show(&[other]);
             assert!(shows(&window, "Déplier Gardées : refus du système"));
-            assert_eq!(notes(), 0, "{other:?}: said of a refused permission alone");
         }
         show(&[
             ErrorKind::ResourceBusy,
@@ -3966,7 +3961,6 @@ mod tests {
             &window,
             "Déplier Gardées : permission refusée par le système"
         ));
-        assert_eq!(notes(), 1, "once, under its own line");
     }
 
     #[test]
@@ -4463,7 +4457,7 @@ mod tests {
         });
         assert!(shows(
             &window,
-            "Annulation de la demande des droits : elle prend effet une fois la fenêtre du système fermée."
+            "Fermez la fenêtre du système pour terminer l'annulation."
         ));
         for _ in 0..looks_until_given_up() * 2 {
             look_once();

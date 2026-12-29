@@ -715,6 +715,7 @@ fn a_page_built_again_without_its_list_still_shows_the_confirmation() {
     slint::platform::update_timers_and_animations();
     button(&window, "Accueil").invoke_accessible_default_action();
     button(&window, "Gros fichiers").invoke_accessible_default_action();
+    assert!(shows(&window, "Effacer les filtres"), "built again");
     assert!(shows(&window, "Mettre 1 fichier à la corbeille ?"));
     press(&window, Key::Return);
     slint::platform::update_timers_and_animations();

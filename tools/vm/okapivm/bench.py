@@ -264,10 +264,11 @@ class Ui:
         place = self.center(self.node(within, role=within_role))
         self.bench.scroll_at(*place, -REVEAL_TOP_STEPS)
         for _ in range(REVEAL_ATTEMPTS):
+            # The rows scrolled into view are drawn first: read too early at the top, the first ones are skipped.
+            time.sleep(APP_POLL_SECONDS)
             if self.find(name, role=role, pattern=pattern):
                 return self.node(name, role=role, pattern=pattern)
             self.bench.scroll_at(*place, steps)
-            time.sleep(APP_POLL_SECONDS)
         raise ScenarioFailure(f"{name or pattern!r} not found in {within!r}, scrolled to its end")
 
     def tree(self) -> str:

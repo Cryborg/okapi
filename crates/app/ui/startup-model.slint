@@ -1,0 +1,37 @@
+// What the startup screen shows, set by Rust (`src/startup.rs`).
+
+export enum StartupReading { reading, read, unreadable }
+
+// Why a program was left as it was.
+export enum StartupRefusal { none, changed, linked, overridden, unverified, disk-full, not-permitted, unwritable }
+
+export struct StartupLine {
+    title: string,
+    description: string,
+    icon: image,
+    has-icon: bool,
+    enabled: bool,
+    // Not one the user registered by a link.
+    editable: bool,
+    // Asked to turn, its file not written yet.
+    busy: bool,
+}
+
+export global Startup {
+    in property <StartupReading> reading;
+    in property <[StartupLine]> programs;
+    in property <[StartupLine]> components;
+    in-out property <bool> components-open;
+    // What was left as it was, and what was asked of it.
+    in property <StartupRefusal> refusal;
+    in property <string> refused-title;
+    in property <bool> refused-on;
+    // The component to turn off, once confirmed.
+    in property <bool> confirming;
+    in property <string> confirming-title;
+
+    callback toggle(component: bool, index: int);
+    callback confirm();
+    callback cancel();
+    callback retry();
+}

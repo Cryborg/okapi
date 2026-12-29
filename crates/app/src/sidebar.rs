@@ -20,6 +20,7 @@ fn kept_as(group: ui::SidebarGroup) -> SidebarGroup {
     match group {
         ui::SidebarGroup::Cleaning => SidebarGroup::Cleaning,
         ui::SidebarGroup::Software => SidebarGroup::Software,
+        ui::SidebarGroup::Performance => SidebarGroup::Performance,
         ui::SidebarGroup::Storage => SidebarGroup::Storage,
     }
 }
@@ -34,6 +35,7 @@ fn is_open(window: &AppWindow, group: SidebarGroup) -> bool {
     match group {
         SidebarGroup::Cleaning => window.get_sidebar_cleaning_open(),
         SidebarGroup::Software => window.get_sidebar_software_open(),
+        SidebarGroup::Performance => window.get_sidebar_performance_open(),
         SidebarGroup::Storage => window.get_sidebar_storage_open(),
     }
 }
@@ -43,6 +45,7 @@ fn set_open(window: &AppWindow, group: SidebarGroup, open: bool) {
     match group {
         SidebarGroup::Cleaning => window.set_sidebar_cleaning_open(open),
         SidebarGroup::Software => window.set_sidebar_software_open(open),
+        SidebarGroup::Performance => window.set_sidebar_performance_open(open),
         SidebarGroup::Storage => window.set_sidebar_storage_open(open),
     }
 }
@@ -279,6 +282,7 @@ mod tests {
 
         // Each group kept for itself: all of them closed.
         toggle(&fourth, "Nettoyage");
+        toggle(&fourth, "Performances");
         toggle(&fourth, "Stockage");
         kept.shut_down();
         assert_eq!(
@@ -288,6 +292,7 @@ mod tests {
         let (fifth, _kept) = launched(directory.path());
         assert!(!fifth.get_sidebar_cleaning_open());
         assert!(!fifth.get_sidebar_software_open());
+        assert!(!fifth.get_sidebar_performance_open());
         assert!(!fifth.get_sidebar_storage_open());
     }
 

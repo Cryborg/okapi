@@ -83,7 +83,7 @@ export component Icon inherits Image {
 }
 
 // The wheel of something under way: it keeps its room while hidden.
-component LoadingWheel inherits Icon {
+export component LoadingWheel inherits Icon {
     in property <bool> turning;
     visible: turning;
     source: @image-url("../assets/icons/loader.svg");
@@ -718,6 +718,56 @@ export component Banner inherits Rectangle {
             vertical-alignment: center;
         }
         @children
+    }
+}
+
+// A name cut short, said whole for the keyboard: a plain rectangle, `text`
+// on `background`, as the pointer's tooltip; `widest` at most, the rest on
+// the lines below.
+export component NameTip inherits Rectangle {
+    in property <string> text;
+    in property <length> widest;
+    width: min(label.preferred-width + 2 * Theme.spacing-s, root.widest);
+    height: label.preferred-height + 2 * Theme.spacing-xs;
+    border-radius: Theme.radius-small;
+    background: Theme.text;
+    label := Text {
+        x: Theme.spacing-s;
+        y: Theme.spacing-xs;
+        width: root.width - 2 * Theme.spacing-s;
+        text: root.text;
+        accessible-role: none;
+        color: Theme.background;
+        font-size: Theme.font-small;
+        wrap: word-wrap;
+    }
+}
+
+// The drawing of a switch: what holds it reads it and takes its clicks.
+// Busy, a wheel turns in place of its knob.
+export component SwitchTrack inherits Rectangle {
+    in property <bool> on;
+    in property <bool> enabled: true;
+    in property <bool> busy;
+    width: Theme.switch-width;
+    height: Theme.switch-height;
+    border-radius: Theme.radius-pill;
+    background: root.on ? Theme.accent : Theme.track;
+    border-width: Theme.border-width;
+    border-color: root.on ? Theme.accent : Theme.border-strong;
+    opacity: root.enabled ? 1 : Theme.disabled-opacity;
+    Rectangle {
+        x: root.on ? root.width - self.width - Theme.switch-inset : Theme.switch-inset;
+        width: Theme.switch-knob;
+        height: Theme.switch-knob;
+        border-radius: Theme.radius-pill;
+        background: root.busy ? transparent : root.on ? Theme.on-accent : Theme.text-2;
+        LoadingWheel {
+            turning: root.busy;
+            width: Theme.switch-knob;
+            height: Theme.switch-knob;
+            colorize: root.on ? Theme.on-accent : Theme.accent;
+        }
     }
 }
 

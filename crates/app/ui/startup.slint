@@ -1,0 +1,489 @@
+// The startup screen (docs/design/maquette/project/Startup.dc.html): the
+// programs started with the session, each with its switch, then those the
+// system gives, folded, which ask before they are turned off.
+import { ScrollView } from "std-widgets.slint";
+import { Theme, Screen } from "theme.slint";
+import {
+    ActionButton, Badge, Banner, ButtonKind, Card, Detail, FocusRing, Icon, LoadingWheel, ModalFrame, NameTip, SwitchTrack, Title,
+} from "widgets.slint";
+import { AppIcon } from "apps.slint";
+import { Startup, StartupLine, StartupReading, StartupRefusal } from "startup-model.slint";
+
+global StartupWords {
+    pure public function description(line: StartupLine) -> string {
+        line.editable ? line.description : @tr("Inscrit par un lien : Okapi ne le modifie pas")
+    }
+
+    pure function reason(refusal: StartupRefusal) -> string {
+        if refusal == StartupRefusal.changed {
+            return @tr("son fichier de démarrage venait de changer. Réessayez.");
+        }
+        if refusal == StartupRefusal.linked {
+            return @tr("son fichier de démarrage ou son dossier est un lien, qu'Okapi ne modifie pas.");
+        }
+        if refusal == StartupRefusal.overridden {
+            return @tr("un fichier du même nom existe déjà dans votre dossier de démarrage.");
+        }
+        if refusal == StartupRefusal.unverified {
+            return @tr("Okapi ne sait pas modifier son fichier de démarrage.");
+        }
+        if refusal == StartupRefusal.disk-full {
+            return @tr("le disque est plein.");
+        }
+        if refusal == StartupRefusal.not-permitted {
+            return @tr("vous n'avez pas le droit de modifier son fichier de démarrage.");
+        }
+        @tr("son fichier de démarrage n'a pas pu être écrit. Le détail est dans le journal.")
+    }
+
+    pure public function refused() -> string {
+        Startup.refused-on ? @tr("{} n'a pas pu être réactivé : {}", Startup.refused-title, reason(Startup.refusal))
+            : @tr("{} n'a pas pu être coupé : {}", Startup.refused-title, reason(Startup.refusal))
+    }
+}
+
+// The stops of the keyboard, ranked down the screen: the programs, the
+// title of the components, then the components.
+global Stops {
+    // The one the arrows ask for, until it takes the focus.
+    in-out property <int> asked: -1;
+    // The line whose words are cut short and that has the focus.
+    in-out property <int> tipped: -1;
+    in-out property <string> tip;
+    // The last one shown: beyond it, nothing would take what is asked.
+    out property <int> last: Startup.components.length == 0 ? Startup.programs.length - 1
+        : Startup.programs.length + (Startup.components-open ? Startup.components.length : 0);
+}
+
+// What the arrows and the focus do on a stop: `pressed` when Space or
+// Enter is.
+component StopKeys inherits FocusScope {
+    in property <int> rank;
+    callback pressed;
+    property <bool> wanted: Stops.asked == self.rank;
+    changed wanted => {
+        if self.wanted {
+            self.focus();
+            Stops.asked = -1;
+        }
+    }
+    key-pressed(event) => {
+        if event.text == Key.DownArrow {
+            if self.rank < Stops.last {
+                Stops.asked = self.rank + 1;
+            }
+            return accept;
+        }
+        if event.text == Key.UpArrow {
+            Stops.asked = self.rank - 1;
+            return accept;
+        }
+        if event.text == Key.Space || event.text == Key.Return {
+            if !event.repeat {
+                self.pressed();
+            }
+            return accept;
+        }
+        reject
+    }
+}
+
+component StartupRow inherits Rectangle {
+    in property <StartupLine> line;
+    in property <int> rank;
+    in property <bool> last;
+    callback toggled;
+
+    property <string> description: StartupWords.description(line);
+    property <bool> turns: line.editable && !line.busy;
+    property <bool> cut: name.width < name.preferred-width || about.width < about.preferred-width;
+    property <bool> tipped: keys.has-focus && self.cut;
+    changed tipped => {
+        if self.tipped {
+            Stops.tip = line.title + "\n" + self.description;
+            Stops.tipped = self.rank;
+        } else if Stops.tipped == self.rank {
+            Stops.tipped = -1;
+        }
+    }
+    function turn() {
+        if self.turns {
+            root.toggled();
+        }
+    }
+
+    height: Theme.app-row-height;
+    accessible-role: switch;
+    accessible-label: @tr("{}, {}", line.title, self.description);
+    accessible-checkable: true;
+    accessible-checked: line.enabled;
+    accessible-enabled: self.turns;
+    accessible-action-default => {
+        root.turn();
+    }
+
+    keys := StopKeys {
+        rank: root.rank;
+        pressed => {
+            root.turn();
+        }
+    }
+    hover := TouchArea { }
+    if !root.last: Rectangle {
+        y: parent.height - self.height;
+        height: Theme.border-width;
+        background: Theme.border;
+    }
+    FocusRing {
+        shown: keys.has-focus;
+        border-radius: Theme.radius-large;
+    }
+    HorizontalLayout {
+        padding-left: Theme.spacing-l;
+        padding-right: Theme.spacing-l;
+        spacing: Theme.spacing-m;
+        AppIcon {
+            source: line.icon;
+            has-source: line.has-icon;
+            opacity: line.enabled ? 1 : Theme.startup-off;
+            cross-axis-self-alignment: center;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: Theme.spacing-xxs;
+            name := Text {
+                text: line.title;
+                accessible-role: none;
+                color: line.enabled ? Theme.text : Theme.text-2;
+                font-size: Theme.font-label;
+                font-weight: Theme.weight-medium;
+                overflow: elide;
+            }
+            HorizontalLayout {
+                spacing: Theme.spacing-xs;
+                if !line.editable: Icon {
+                    source: @image-url("../assets/icons/link.svg");
+                    colorize: Theme.text-2;
+                    width: Theme.icon-badge;
+                    height: Theme.icon-badge;
+                    cross-axis-self-alignment: center;
+                }
+                about := Text {
+                    horizontal-stretch: 1;
+                    text: root.description;
+                    accessible-role: none;
+                    color: Theme.text-2;
+                    font-size: Theme.font-small;
+                    overflow: elide;
+                }
+            }
+        }
+        SwitchTrack {
+            on: line.enabled;
+            enabled: line.editable;
+            busy: line.busy;
+            cross-axis-self-alignment: center;
+            TouchArea {
+                enabled: root.turns;
+                clicked => {
+                    root.turn();
+                }
+            }
+        }
+    }
+    if root.cut && hover.has-hover && !keys.has-focus: Tooltip {
+        text: @markdown("**\{line.title}**\n\n\{root.description}");
+    }
+}
+
+component ComponentsTitle inherits Rectangle {
+    in property <int> rank;
+    function turn() {
+        Startup.components-open = !Startup.components-open;
+        // A line folded away with the keyboard on it never says it left.
+        if Stops.tipped > Stops.last {
+            Stops.tipped = -1;
+        }
+    }
+    height: Theme.app-sum-height;
+    border-radius: Theme.radius-large;
+    background: touch.has-hover ? Theme.surface-hover : transparent;
+    accessible-role: button;
+    accessible-label: @tr("Composants du système, {}", Startup.components.length);
+    accessible-expandable: true;
+    accessible-expanded: Startup.components-open;
+    accessible-action-default => {
+        root.turn();
+    }
+    keys := StopKeys {
+        rank: root.rank;
+        pressed => {
+            root.turn();
+        }
+    }
+    touch := TouchArea {
+        clicked => {
+            root.turn();
+        }
+    }
+    FocusRing {
+        shown: keys.has-focus;
+        border-radius: Theme.radius-large;
+    }
+    HorizontalLayout {
+        padding-left: Theme.spacing-l;
+        padding-right: Theme.spacing-l;
+        spacing: Theme.spacing-m;
+        // The chevron in the column of the icons.
+        Rectangle {
+            width: Theme.app-icon;
+            Icon {
+                source: Startup.components-open ? @image-url("../assets/icons/chevron-down.svg") : @image-url("../assets/icons/chevron-right.svg");
+                colorize: Theme.text-2;
+                width: Theme.icon-small;
+                height: Theme.icon-small;
+            }
+        }
+        Text {
+            text: @tr("Composants du système");
+            accessible-role: none;
+            color: Theme.text;
+            font-size: Theme.font-label;
+            font-weight: Theme.weight-medium;
+            vertical-alignment: center;
+        }
+        Badge {
+            text: Startup.components.length;
+            tone: Theme.text-2;
+            tone-soft: Theme.surface-2;
+            cross-axis-self-alignment: center;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+// What is said in place of the programs: an icon and a line, and what
+// answers it.
+component StateCard inherits Card {
+    in property <image> icon;
+    in property <string> text;
+    height: Theme.startup-state-height;
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.spacing-m;
+        padding: Theme.spacing-xl;
+        Rectangle {
+            width: Theme.startup-state-icon;
+            height: Theme.startup-state-icon;
+            cross-axis-self-alignment: center;
+            border-radius: Theme.radius-pill;
+            border-width: Theme.border-width;
+            border-color: Theme.border;
+            background: Theme.surface-2;
+            Icon {
+                source: root.icon;
+                colorize: Theme.text-2;
+            }
+        }
+        Text {
+            text: root.text;
+            accessible-live-region: polite;
+            color: Theme.text;
+            font-size: Theme.font-heading;
+            font-weight: Theme.weight-semibold;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        @children
+    }
+}
+
+// Asked before a component is turned off. Closed by its buttons or Escape,
+// never by a click outside.
+component StartupConfirm inherits ModalFrame {
+    label: question.text;
+    escaped => {
+        Startup.cancel();
+    }
+    question := Text {
+        text: @tr("Couper {} ?", Startup.confirming-title);
+        accessible-role: none;
+        color: Theme.text;
+        font-size: Theme.font-title;
+        font-weight: Theme.weight-semibold;
+        wrap: word-wrap;
+    }
+    Detail {
+        text: @tr("Ce programme est fourni avec le système. S'il vous manque quelque chose ensuite, vous pourrez le réactiver ici.");
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: Theme.spacing-s;
+        cancel := ActionButton {
+            text: @tr("Annuler");
+            kind: ButtonKind.secondary;
+            clicked => {
+                Startup.cancel();
+            }
+        }
+        ActionButton {
+            text: @tr("Couper");
+            kind: ButtonKind.primary;
+            clicked => {
+                Startup.confirm();
+            }
+        }
+    }
+    init => {
+        cancel.focus();
+    }
+}
+
+export component StartupPage inherits Rectangle {
+    property <bool> confirming: Startup.confirming;
+    // Built again: the dialog it had is gone.
+    init => {
+        if self.confirming {
+            confirm.show();
+        }
+    }
+    changed confirming => {
+        if self.confirming {
+            confirm.show();
+        } else {
+            confirm.close();
+        }
+    }
+    confirm := StartupConfirm {
+        x: (root.width - Theme.modal-width) / 2;
+        y: root.height / 4;
+        width: Theme.modal-width;
+    }
+
+    VerticalLayout {
+        padding-top: Screen.page-margin;
+        spacing: Screen.narrow ? Theme.spacing-l : Theme.spacing-xl;
+        VerticalLayout {
+            padding-left: Screen.page-margin;
+            padding-right: Screen.page-margin;
+            spacing: Theme.spacing-xs;
+            Title {
+                text: @tr("Démarrage");
+            }
+            if Startup.reading != StartupReading.unreadable: Detail {
+                text: @tr("Un changement s'applique à la prochaine ouverture de session.");
+                wrap: word-wrap;
+            }
+        }
+        view := ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding-left: Screen.page-margin;
+                padding-right: Screen.page-margin;
+                padding-bottom: Screen.page-margin;
+                alignment: start;
+                body := VerticalLayout {
+                    cross-axis-self-alignment: start;
+                    width: min(Theme.startup-width, view.visible-width - 2 * Screen.page-margin);
+                    spacing: Theme.spacing-l;
+                    if Startup.refusal != StartupRefusal.none: Banner {
+                        warning: true;
+                        text: StartupWords.refused();
+                    }
+                    if Startup.reading == StartupReading.reading: Card {
+                        height: Theme.startup-state-height;
+                        accessible-role: AccessibleRole.text;
+                        accessible-label: @tr("Lecture des programmes lancés à l'ouverture de session…");
+                        LoadingWheel {
+                            turning: true;
+                        }
+                    }
+                    if Startup.reading == StartupReading.unreadable: StateCard {
+                        icon: @image-url("../assets/icons/triangle-alert.svg");
+                        text: @tr("La liste n'a pas pu être lue");
+                        HorizontalLayout {
+                            alignment: center;
+                            ActionButton {
+                                text: @tr("Réessayer");
+                                clicked => {
+                                    Startup.retry();
+                                }
+                            }
+                        }
+                    }
+                    if Startup.reading == StartupReading.read && Startup.programs.length == 0: StateCard {
+                        icon: @image-url("../assets/icons/rocket.svg");
+                        text: @tr("Aucun programme ne se lance à l'ouverture de session");
+                    }
+                    if Startup.reading == StartupReading.read: cards := Rectangle {
+                        // Built again: the lines it had are gone.
+                        init => {
+                            Stops.tipped = -1;
+                        }
+                        // Where the components start, then the line the tip
+                        // is for.
+                        property <length> components-top: Startup.programs.length == 0 ? 0px
+                            : Startup.programs.length * Theme.app-row-height + Theme.spacing-l;
+                        property <length> tipped-top: Stops.tipped < Startup.programs.length ? Stops.tipped * Theme.app-row-height
+                            : self.components-top + Theme.app-sum-height + Theme.border-width
+                                + (Stops.tipped - Startup.programs.length - 1) * Theme.app-row-height;
+                        VerticalLayout {
+                            spacing: Theme.spacing-l;
+                            if Startup.programs.length > 0: Card {
+                                accessible-role: list;
+                                accessible-label: @tr("Programmes");
+                                VerticalLayout {
+                                    for line[index] in Startup.programs: StartupRow {
+                                        line: line;
+                                        rank: index;
+                                        last: index == Startup.programs.length - 1;
+                                        toggled => {
+                                            Startup.toggle(false, index);
+                                        }
+                                    }
+                                }
+                            }
+                            if Startup.components.length > 0: Card {
+                                VerticalLayout {
+                                    ComponentsTitle {
+                                        rank: Startup.programs.length;
+                                    }
+                                    if Startup.components-open: Rectangle {
+                                        height: Theme.border-width;
+                                        background: Theme.border;
+                                    }
+                                    if Startup.components-open: VerticalLayout {
+                                        accessible-role: list;
+                                        accessible-label: @tr("Composants du système");
+                                        for line[index] in Startup.components: StartupRow {
+                                            line: line;
+                                            rank: Startup.programs.length + 1 + index;
+                                            last: index == Startup.components.length - 1;
+                                            toggled => {
+                                                Startup.toggle(true, index);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        // Under its line, or over it when there is no room
+                        // below.
+                        if Stops.tipped >= 0: NameTip {
+                            property <length> under: cards.tipped-top + Theme.app-row-height;
+                            x: 2 * Theme.spacing-l + Theme.app-icon;
+                            y: cards.absolute-position.y + self.under + self.height <= root.absolute-position.y + root.height
+                                ? self.under : cards.tipped-top - self.height;
+                            text: Stops.tip;
+                            widest: cards.width - 3 * Theme.spacing-l - Theme.app-icon;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

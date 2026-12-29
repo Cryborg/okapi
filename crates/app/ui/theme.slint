@@ -330,6 +330,14 @@ export global Theme {
     out property <length> app-sum-height: 52px;
     out property <length> app-seg-height: 32px;
     out property <length> app-tab-height: 40px;
+    // The startup screen (okapi.css, `--ok-start-w`, `.st-*`): the widest its
+    // cards get, the card and the round icon that say a state in place of
+    // the list, and how far the icon of a program turned off fades. Its
+    // lines are the applications'.
+    out property <length> startup-width: 720px;
+    out property <length> startup-state-height: 226px;
+    out property <length> startup-state-icon: 56px;
+    out property <float> startup-off: 0.55;
     // How many copies of snapd show before their list scrolls.
     out property <int> copies-shown: 4;
     // The history screen (maquette History.dc.html): its list of operations,

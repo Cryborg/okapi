@@ -3,11 +3,11 @@ import { ScrollView } from "std-widgets.slint";
 import { IconButton } from "widgets.slint";
 
 // The screens the sidebar leads to: only those that exist.
-export enum Page { home, cleaner, disk-usage, duplicates, large-files, apps, updates, history, settings, about }
+export enum Page { home, cleaner, disk-usage, duplicates, large-files, apps, updates, startup, history, settings, about }
 
 // The families of screens the sidebar groups under a title the user may
 // close (Rust keeps which are closed).
-export enum SidebarGroup { cleaning, software, storage }
+export enum SidebarGroup { cleaning, software, performance, storage }
 
 // One entry of the sidebar: its icon and words carry it, never colour alone.
 // Reached with Tab, chosen with Enter or Space, its focus ring visible.
@@ -192,6 +192,7 @@ export component Sidebar inherits Rectangle {
     // Each group open, as the user left it.
     in-out property <bool> cleaning-open: true;
     in-out property <bool> software-open: true;
+    in-out property <bool> performance-open: true;
     in-out property <bool> storage-open: true;
     callback navigate(Page);
     // The user chose to fold it or not (never said for a value set from
@@ -304,6 +305,24 @@ export component Sidebar inherits Rectangle {
                     }
                     chosen(open) => {
                         root.group-chosen(SidebarGroup.software, open);
+                    }
+                }
+
+                ScreenGroup {
+                    icon: @image-url("../assets/icons/gauge.svg");
+                    label: @tr("Performances");
+                    screens: [
+                        { icon: @image-url("../assets/icons/rocket.svg"), label: @tr("Démarrage"), page: Page.startup },
+                    ];
+                    page: root.page;
+                    holds-current: root.page == Page.startup;
+                    folded: root.folded;
+                    open <=> root.performance-open;
+                    navigate(page) => {
+                        root.navigate(page);
+                    }
+                    chosen(open) => {
+                        root.group-chosen(SidebarGroup.performance, open);
                     }
                 }
 

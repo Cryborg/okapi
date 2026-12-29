@@ -41,6 +41,7 @@
 | **Duplicates** | Finds files with identical content (BLAKE3) and moves the copies you pick to the trash. The last copy of a file never leaves. |
 | **Applications** | Lists installed apps (deb, snap, flatpak) with the space each one really takes, uninstalls them, and finds the folders that uninstalled apps left behind. |
 | **Updates** | Shows pending apt and snap updates, with security updates flagged, and installs them. |
+| **Startup** | Lists the programs started with your session, snaps included, and turns them off or back on without deleting anything. |
 | **History** | The cleanings, uninstallations and updates Okapi keeps, newest first, with each receipt, and the paths removed when the deletion log is on. The oldest go once the history grows past a size limit. |
 | **Command line** | `okapi` scans and cleans from a terminal or a script, with JSON output and meaningful exit codes. |
 
@@ -167,7 +168,7 @@ A Cargo workspace where the interface and the CLI are thin shells over the libra
 
 Ideas being worked on, in no promised order:
 
-- Large files, empty folders, startup programs and systemd services
+- Large files, empty folders and systemd services
 - Scheduled cleanups
 - Disk health
 - Windows, then macOS

@@ -5086,3 +5086,111 @@ msgctxt "QuickMenu"
 msgid "Aucun dossier Documents, Images… connu : rien n'est coché d'avance."
 msgstr "No Documents, Pictures… folder known: nothing is checked beforehand."
 
+
+msgctxt "Sidebar"
+msgid "Performances"
+msgstr "Performance"
+
+msgctxt "Sidebar"
+msgid "Démarrage"
+msgstr "Startup"
+
+msgctxt "StartupWords"
+msgid "Inscrit par un lien : Okapi ne le modifie pas"
+msgstr "Registered by a link: Okapi does not change it"
+
+msgctxt "StartupWords"
+msgid "son fichier de démarrage venait de changer. Réessayez."
+msgstr "its startup file had just changed. Try again."
+
+msgctxt "StartupWords"
+msgid "son fichier de démarrage ou son dossier est un lien, qu'Okapi ne modifie pas."
+msgstr "its startup file or its folder is a link, which Okapi does not change."
+
+msgctxt "StartupWords"
+msgid "un fichier du même nom existe déjà dans votre dossier de démarrage."
+msgstr "a file of the same name is already in your startup folder."
+
+msgctxt "StartupWords"
+msgid "Okapi ne sait pas modifier son fichier de démarrage."
+msgstr "Okapi does not know how to change its startup file."
+
+msgctxt "StartupWords"
+msgid "le disque est plein."
+msgstr "the disk is full."
+
+msgctxt "StartupWords"
+msgid "vous n'avez pas le droit de modifier son fichier de démarrage."
+msgstr "you are not allowed to change its startup file."
+
+msgctxt "StartupWords"
+msgid "son fichier de démarrage n'a pas pu être écrit. Le détail est dans le journal."
+msgstr "its startup file could not be written. The details are in the log."
+
+msgctxt "StartupWords"
+msgid "{} n'a pas pu être réactivé : {}"
+msgstr "{} could not be turned back on: {}"
+
+msgctxt "StartupWords"
+msgid "{} n'a pas pu être coupé : {}"
+msgstr "{} could not be turned off: {}"
+
+msgctxt "StartupRow"
+msgid "{}, {}"
+msgstr "{}, {}"
+
+msgctxt "ComponentsTitle"
+msgid "Composants du système, {}"
+msgstr "System components, {}"
+
+msgctxt "ComponentsTitle"
+msgid "Composants du système"
+msgstr "System components"
+
+msgctxt "StartupConfirm"
+msgid "Couper {} ?"
+msgstr "Turn off {}?"
+
+msgctxt "StartupConfirm"
+msgid "Ce programme est fourni avec le système. S'il vous manque quelque chose ensuite, vous pourrez le réactiver ici."
+msgstr "This program comes with the system. If you miss something afterwards, you can turn it back on here."
+
+msgctxt "StartupConfirm"
+msgid "Annuler"
+msgstr "Cancel"
+
+msgctxt "StartupConfirm"
+msgid "Couper"
+msgstr "Turn off"
+
+msgctxt "StartupPage"
+msgid "Démarrage"
+msgstr "Startup"
+
+msgctxt "StartupPage"
+msgid "Un changement s'applique à la prochaine ouverture de session."
+msgstr "A change applies the next time you log in."
+
+msgctxt "StartupPage"
+msgid "Lecture des programmes lancés à l'ouverture de session…"
+msgstr "Reading the programs started when you log in…"
+
+msgctxt "StartupPage"
+msgid "La liste n'a pas pu être lue"
+msgstr "The list could not be read"
+
+msgctxt "StartupPage"
+msgid "Réessayer"
+msgstr "Try again"
+
+msgctxt "StartupPage"
+msgid "Aucun programme ne se lance à l'ouverture de session"
+msgstr "No program starts when you log in"
+
+msgctxt "StartupPage"
+msgid "Programmes"
+msgstr "Programs"
+
+msgctxt "StartupPage"
+msgid "Composants du système"
+msgstr "System components"

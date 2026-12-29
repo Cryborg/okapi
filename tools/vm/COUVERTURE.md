@@ -39,8 +39,8 @@ Le banc de `bdae0b3` ne sait que cliquer, attendre, lancer des commandes et avan
 | Id | Vérifie | Montage en VM | Scénario | VM |
 |---|---|---|---|---|
 | NAV-001 | La page de départ est « Accueil » | lancer → la page « Accueil » a la description « page affichée » | `nav_sidebar` | oui |
-| NAV-002 | Chaque entrée ouvre sa page : « Accueil », « Nettoyeur », « Espace disque », « Applications », « Mises à jour », « Doublons », « Gros fichiers », « Historique », « Réglages », « À propos » | cliquer chacune → titre de la page affiché, description « page affichée » | `nav_sidebar` | oui |
-| NAV-003 | Un groupe (« Nettoyage », « Logiciels », « Stockage ») se ferme et s'ouvre ; fermé sur la page affichée, il dit « contient la page affichée » | clic sur le titre → état `expanded` change, ses entrées disparaissent | `nav_sidebar` | oui |
+| NAV-002 | Chaque entrée ouvre sa page : « Accueil », « Nettoyeur », « Espace disque », « Applications », « Mises à jour », « Démarrage », « Doublons », « Gros fichiers », « Historique », « Réglages », « À propos » | cliquer chacune → titre de la page affiché, description « page affichée » | `nav_sidebar` | oui |
+| NAV-003 | Un groupe (« Nettoyage », « Logiciels », « Performances », « Stockage ») se ferme et s'ouvre ; fermé sur la page affichée, il dit « contient la page affichée » | clic sur le titre → état `expanded` change, ses entrées disparaissent | `nav_sidebar` | oui |
 | NAV-004 | « Replier la barre latérale » / « Déplier la barre latérale » | clic → libellés absents, icônes seules | `nav_sidebar` | oui |
 | NAV-005 | Repli et groupes fermés persistent | replier, fermer « Stockage », relancer → même état ; `interface.json` dit `sidebarFolded`, `closedGroups` | `nav_sidebar` | oui |
 | NAV-006 | `interface.json` illisible : barre dépliée, groupes ouverts, fichier jamais réécrit | ssh : écrire `{` → lancer, replier → fichier toujours `{` (somme identique) | `nav_sidebar` | oui |
@@ -433,6 +433,20 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | MAJ-012 | « Les applis snap se mettent à jour seules. Prochain passage {}. » | `/v2/system-info` local | `updates_check` | oui |
 | MAJ-013 | Retrait jamais montré, détecté et dit « Le système a aussi retiré : {} » | — | — | non : il faudrait un PackageKit qui ment ; tests de `packages/` sur faux bus |
 
+### DEM : démarrage
+
+| Id | Vérifie | Montage en VM | Scénario | VM |
+|---|---|---|---|---|
+| DEM-001 | Un programme du système lancé avec la session est listé, allumé, avec la description de son fichier ; « Composants du système » replié | programme et fichier posés dans `/etc/xdg/autostart` | `startup_programs` | oui |
+| DEM-002 | Coupé : `Hidden=true` dans la copie de l'utilisateur, le fichier du système intact ; il ne tourne plus à la session suivante et reste dit coupé | chaque programme d'essai écrit une ligne en démarrant ; `restart_session` → pas de ligne | `startup_programs` | oui |
+| DEM-003 | Remis : la copie redevient le fichier du système ; il tourne à la session suivante | `restart_session` → ligne | `startup_programs` | oui |
+| DEM-004 | Exécutable déplacé après la coupure : GNOME passe la copie et lance celui du système ; la page le dit allumé, et le recouper tient | `mv` du programme et fichier du système réécrit → ligne, puis plus de ligne | `startup_programs` | oui |
+| DEM-005 | Couper un composant demande une confirmation : Échap ne coupe rien, « Couper » coupe | fichier `NoDisplay=true` | `startup_programs` | oui |
+| DEM-006 | Un programme inscrit par un lien : « Inscrit par un lien : Okapi ne le modifie pas », un clic ne change rien | lien dans `~/.config/autostart` | `startup_programs` | oui |
+| DEM-007 | Écriture refusée : bandeau, interrupteur laissé allumé | `chmod a-w ~/.config/autostart` | `startup_programs` | oui |
+| DEM-008 | Un snap qui déclare `autostart` : listé, coupé, puis remis, et snapd suit | snap d'essai sur `core24` (réseau) | `startup_snap` | oui |
+| DEM-009 | Le snap mis à jour une fois coupé reste coupé | version 2.0 installée par-dessus | `startup_snap` | oui |
+
 ### DCK : Docker
 
 | Id | Vérifie | Montage en VM | Scénario | VM |
@@ -511,11 +525,12 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | RST | 8 | 0 |
 | OLD | 7 | 0 |
 | MAJ | 13 | 2 |
+| DEM | 9 | 0 |
 | DCK | 7 | 0 |
 | CLI | 17 | 0 |
 | LNG | 6 | 0 |
 | CLV | 9 | 0 |
-| **Total** | **326** | **12** |
+| **Total** | **335** | **12** |
 
 INV se répartit en 8 (invariant 1), 9 (2), 10 (3), 8 (4), 6 (5), 8 (6), 18 (7).
 
@@ -537,5 +552,6 @@ Chaque lot est un ensemble de scénarios qu'une session écrit seule, en une jou
 | L10 `accueil-reglages-historique` | ACC, RGG, HIS | 8 : `home_layout`, `home_recoverable`, `home_monitor`, `settings_basics`, `settings_exclusions`, `settings_custom_folders`, `settings_files`, `history_view` | ACC (sauf 018), RGG, HIS, INV-607, 608 | BIB-01, 03, 06, 11 ; `nfs-kernel-server` pour ACC-014 (facultatif) |
 | L11 `cli-docker-disque` | CLI, DCK, DSK | 6 : `cli_scan`, `cli_clean`, `cli_options`, `cli_exit_codes`, `docker_prune`, `disk_usage_browse` | CLI, DCK, DSK, INV-107, 404 | BIB-05, 09 (groupe docker) ; Docker est déjà dans l'image |
 | L12 `navigation-langue-clavier` | NAV, LNG, CLV | 6 : `nav_sidebar`, `nav_closing`, `lang_english`, `keyboard_modals`, `keyboard_tour`, `keyboard_orca` | NAV (sauf 011), LNG, CLV | BIB-01, 02, 04 ; le pilote doit accepter les noms anglais (il cherche par nom affiché : rien à changer) ; CLV-001 passe par les modales des autres écrans, ouvertes par ses propres préparations |
+| L13 `demarrage` | DEM | 2 : `startup_programs`, `startup_snap` | DEM | le réseau pour `startup_snap` (base `core24`) |
 
 Ordre conseillé : la bibliothèque (BIB-01 à 06) d'abord, car presque tous les lots en ont besoin ; puis L01 et L02, qui fixent la manière d'écrire un scénario du nettoyeur ; les autres en parallèle. L07 et L08 attendent la même image de base (flatpak) : la préparer une seule fois avant de les lancer. Chaque scénario se lance seul (`okapi-vm run <nom>`) ; les entrées d'un même scénario se suivent sur la même VM, donc une entrée qui casse l'état d'une autre (`chmod 000`, démon arrêté) passe en dernier ou rétablit l'état.

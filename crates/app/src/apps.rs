@@ -1946,7 +1946,7 @@ fn why_shown(why: &Why) -> (ui::UninstallWhy, String) {
 }
 
 /// An icon's pixels, as the window draws them.
-fn image(pixels: &IconPixels) -> slint::Image {
+pub(crate) fn image(pixels: &IconPixels) -> slint::Image {
     let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
         &pixels.rgba,
         pixels.width,

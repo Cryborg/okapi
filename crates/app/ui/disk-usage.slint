@@ -3,7 +3,7 @@ import { Theme, Screen } from "theme.slint";
 import { Size, Words } from "cleaner-model.slint";
 import { VolumeShown } from "dashboard-model.slint";
 import { DashboardWords } from "dashboard-widgets.slint";
-import { ActionButton, Badge, Banner, ButtonKind, Card, Detail, FocusRing, Icon, IconButton, ProgressBar, SilentDetail, StateIcon, Title, TitleLine } from "widgets.slint";
+import { ActionButton, Badge, Banner, ButtonKind, Card, Detail, FocusRing, Icon, IconButton, NameTip, ProgressBar, SilentDetail, StateIcon, Title, TitleLine } from "widgets.slint";
 import {
     DiskUsage, DiskStep, DiskPhase, DiskVolumes, DiskFiles, DiskRefusal, DiskLine, DiskLineKind, DiskLineState, DiskRefreshRefusal, DiskUnreadable,
 } from "disk-usage-model.slint";
@@ -478,28 +478,6 @@ component Row inherits Rectangle {
     }
     if name.width < name.preferred-width && touch.has-hover && !root.focused: Tooltip {
         text: @markdown("\{DiskWords.name(line)}");
-    }
-}
-
-// A name cut short, said whole for the keyboard: a plain rectangle, `text`
-// on `background`, as the pointer's tooltip; `widest` at most, the rest on
-// the lines below.
-component NameTip inherits Rectangle {
-    in property <string> text;
-    in property <length> widest;
-    width: min(label.preferred-width + 2 * Theme.spacing-s, root.widest);
-    height: label.preferred-height + 2 * Theme.spacing-xs;
-    border-radius: Theme.radius-small;
-    background: Theme.text;
-    label := Text {
-        x: Theme.spacing-s;
-        y: Theme.spacing-xs;
-        width: root.width - 2 * Theme.spacing-s;
-        text: root.text;
-        accessible-role: none;
-        color: Theme.background;
-        font-size: Theme.font-small;
-        wrap: word-wrap;
     }
 }
 

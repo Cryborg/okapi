@@ -17,6 +17,8 @@ import {
     DiskDetail, DiskFiles, DiskLine, DiskLineKind, DiskLineState, DiskPhase, DiskRefusal, DiskStep, DiskUnreadable, DiskUsage, DiskVolumes,
 } from "disk-usage-model.slint";
 import { UpdatesPage } from "updates.slint";
+import { StartupPage } from "startup.slint";
+import { Startup, StartupLine, StartupReading, StartupRefusal } from "startup-model.slint";
 import { HistoryPage } from "history.slint";
 import { DeletionLog, History, HistoryAdmin, HistoryKind, HistoryReading, HistoryRow, HistoryStop, RemovedPart } from "history-model.slint";
 import { SnapLine, SourceFailure, SourceState, SystemLine, UpdateKind, Updates, UpdatesStep } from "updates-model.slint";
@@ -45,6 +47,7 @@ export {
     // Read by the tests, to see the theme applied.
     Theme,
     SnapLine, SourceFailure, SourceState, SystemLine, UpdateKind, Updates, UpdatesStep,
+    Startup, StartupLine, StartupReading, StartupRefusal,
     DeletionLog, History, HistoryAdmin, HistoryKind, HistoryReading, HistoryRow, HistoryStop, RemovedPart,
     AppData, AppDetail, AppLine, AppOrigin, AppSource, Apps, AppsFilter, AppsTab, CopyLine, ForgetOutcome, LeftoverLine, Leftovers, LeftoversBlock, OldOutcome, OldRoom, OldVersionLine, OldVersions, SourceShown, UninstallStep, UninstallWhy,
 }
@@ -62,6 +65,7 @@ export component AppWindow inherits Window {
     // Each group of the sidebar open, as the user left it.
     in-out property <bool> sidebar-cleaning-open: true;
     in-out property <bool> sidebar-software-open: true;
+    in-out property <bool> sidebar-performance-open: true;
     in-out property <bool> sidebar-storage-open: true;
     // The width has changed since creation: the state was traced then.
     property <bool> sized;
@@ -113,6 +117,7 @@ export component AppWindow inherits Window {
             narrow: Screen.narrow;
             cleaning-open <=> root.sidebar-cleaning-open;
             software-open <=> root.sidebar-software-open;
+            performance-open <=> root.sidebar-performance-open;
             storage-open <=> root.sidebar-storage-open;
             navigate(page) => {
                 root.page = page;
@@ -153,6 +158,9 @@ export component AppWindow inherits Window {
                 vertical-stretch: 1;
             }
             if root.page == Page.updates: UpdatesPage {
+                vertical-stretch: 1;
+            }
+            if root.page == Page.startup: StartupPage {
                 vertical-stretch: 1;
             }
             if root.page == Page.history: HistoryPage {

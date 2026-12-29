@@ -19,13 +19,19 @@ const INTERFACE_STATE_VERSION: u32 = 1;
 pub enum SidebarGroup {
     Cleaning,
     Software,
+    Performance,
     Storage,
 }
 
 impl SidebarGroup {
     /// Every group, in the sidebar's order: a group missing here is never
     /// kept closed.
-    pub const ALL: [Self; 3] = [Self::Cleaning, Self::Software, Self::Storage];
+    pub const ALL: [Self; 4] = [
+        Self::Cleaning,
+        Self::Software,
+        Self::Performance,
+        Self::Storage,
+    ];
 }
 
 /// How the user last left the interface. A missing file means as it opens

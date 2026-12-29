@@ -494,6 +494,68 @@ fn history(window: &ui::AppWindow, empty: bool, language: Language) {
     history.set_lines(ModelRc::new(VecModel::from(history_lines(language))));
 }
 
+/// The startup screen as `scene` says it: its programs, its components
+/// folded or not, a program being turned, one left as it was, what is said
+/// in place of the list.
+fn startup(window: &ui::AppWindow, scene: &str, language: Language) {
+    let line = |title: &str, description: &str| ui::StartupLine {
+        title: title.into(),
+        description: description.into(),
+        enabled: true,
+        editable: true,
+        ..ui::StartupLine::default()
+    };
+    let system = said(language, "Fourni avec le système", "Comes with the system");
+    window.set_page(ui::Page::Startup);
+    let global = window.global::<ui::Startup>();
+    global.set_reading(match scene {
+        "startup-reading" => ui::StartupReading::Reading,
+        "startup-unreadable" => ui::StartupReading::Unreadable,
+        _ => ui::StartupReading::Read,
+    });
+    if scene != "startup-empty" {
+        global.set_programs(ModelRc::new(VecModel::from(vec![
+            line("Claude", "/usr/lib/claude-desktop/claude-desktop --startup"),
+            ui::StartupLine {
+                enabled: false,
+                ..line(
+                    "Nextcloud",
+                    said(language, "Synchronisation de fichiers", "File synchronization"),
+                )
+            },
+            ui::StartupLine {
+                editable: false,
+                ..line("NVIDIA X Server Settings", "Configure NVIDIA X Server Settings")
+            },
+            ui::StartupLine {
+                busy: scene == "startup-busy",
+                ..line(
+                    "Solaar",
+                    "Logitech Unifying Receiver peripherals manager, for the keyboards, the mice and the touchpads paired with one or several receivers",
+                )
+            },
+        ])));
+    }
+    global.set_components(ModelRc::new(VecModel::from(
+        [
+            "Agenda",
+            "Evolution Alarm Notify",
+            "GNOME Software",
+            "Orca",
+            "Snap Store",
+            "Update Notifier",
+            "Xdg user dirs",
+        ]
+        .map(|title| line(title, system))
+        .to_vec(),
+    )));
+    global.set_components_open(scene == "startup-components");
+    if scene == "startup-refused" {
+        global.set_refused_title("Solaar".into());
+        global.set_refusal(ui::StartupRefusal::DiskFull);
+    }
+}
+
 /// The operations the History screen shows, newest first.
 fn history_rows() -> Vec<ui::HistoryRow> {
     let at = |day: ui::DayKind, day_of_month: i32, hour: i32, minute: i32| ui::Moment {
@@ -2529,6 +2591,9 @@ fn main() {
         | "settings-browser-small" => {
             settings_scene(&app, screen.trim_end_matches("-small"));
         }
+        scene if scene.starts_with("startup") => {
+            startup(&app, scene.trim_end_matches("-small"), language);
+        }
         "history" | "history-small" => history(&app, false, language),
         "history-update" => history_update(&app, language),
         "history-empty" => history(&app, true, language),
@@ -2544,16 +2609,44 @@ fn main() {
     window.set_size(PhysicalSize::new(width, height));
     app.show().unwrap();
     slint::platform::update_timers_and_animations();
+    once_shown(&app, &window, screen, language);
+    write_png(&window, width, height, &out);
+    println!("{out}");
+}
+
+/// What `screen` still needs once its window shows: the keyboard, a dialog.
+fn once_shown(
+    app: &ui::AppWindow,
+    window: &MinimalSoftwareWindow,
+    screen: &str,
+    language: Language,
+) {
     if screen == "disk-result-keys" {
         // Ended, the keyboard on the name cut short.
-        disk(&app, ui::DiskStep::Result, language);
+        disk(app, ui::DiskStep::Result, language);
         app.global::<ui::DiskUsage>().set_current(2);
         // `changed` handlers run on the next turns of the event loop.
         slint::platform::update_timers_and_animations();
         slint::platform::update_timers_and_animations();
     }
-    write_png(&window, width, height, &out);
-    println!("{out}");
+    if screen.starts_with("startup-keys") {
+        // The line cut short, the fourth after the sidebar's stops.
+        let stops = if screen.ends_with("-small") { 11 } else { 16 };
+        for _ in 0..stops + 4 {
+            window.dispatch_event(slint::platform::WindowEvent::KeyPressed {
+                text: slint::platform::Key::Tab.into(),
+            });
+        }
+    }
+    if screen == "startup-confirm" {
+        app.global::<ui::Startup>()
+            .set_confirming_title("Update Notifier".into());
+        app.global::<ui::Startup>().set_confirming(true);
+    }
+    if screen.starts_with("startup") {
+        slint::platform::update_timers_and_animations();
+        slint::platform::update_timers_and_animations();
+    }
 }
 
 /// Draws `window`, of `width` by `height` pixels, into the PNG file `out`.

@@ -32,6 +32,7 @@ mod settings;
 mod shown;
 mod sidebar;
 mod sorting;
+mod startup;
 mod updates;
 mod user_files;
 
@@ -43,6 +44,7 @@ use duplicates::DuplicatesScreen;
 use history::HistoryScreen;
 use large_files::LargeFilesScreen;
 use settings::SettingsScreen;
+use startup::StartupScreen;
 use updates::UpdatesScreen;
 
 /// The interface, as Slint generates it from `ui/`.
@@ -104,6 +106,7 @@ struct Screens {
     apps: AppsScreen,
     duplicates: DuplicatesScreen,
     large_files: LargeFilesScreen,
+    startup: StartupScreen,
 }
 
 /// The window in `language`, filled with what it shows of Okapi itself, its
@@ -176,6 +179,7 @@ fn window(
     let large_files =
         LargeFilesScreen::attach(&window, seams.large_files.clone(), exclusions, language);
     let history = HistoryScreen::attach(&window, seams.history.clone());
+    let startup = StartupScreen::attach(&window, seams.startup.clone(), language);
     let updates = UpdatesScreen::attach(&window, seams.updates.clone(), history.clone());
     // The same settings: never a leftover where the user excluded. Read in
     // the background, they leave a failure to be said to the cleaner.
@@ -212,6 +216,7 @@ fn window(
         large_files: large_files.clone(),
         updates,
         apps: apps.clone(),
+        startup: startup.clone(),
         history,
     };
     let dashboard = attach_home(&window, &screen, followers, home);
@@ -223,6 +228,7 @@ fn window(
         apps,
         duplicates,
         large_files,
+        startup,
     })
 }
 
@@ -254,6 +260,7 @@ struct Followers {
     large_files: LargeFilesScreen,
     updates: UpdatesScreen,
     apps: AppsScreen,
+    startup: StartupScreen,
     history: HistoryScreen,
 }
 
@@ -276,6 +283,7 @@ fn attach_home(
         large_files,
         updates,
         apps,
+        startup,
         history,
     } = followers;
     disk.read_volumes_from(Rc::new(move || volumes.volumes()));
@@ -297,6 +305,7 @@ fn attach_home(
         large_files.page_shown(page);
         updates.page_shown(page);
         apps.page_shown(page);
+        startup.page_shown(page);
         history.page_shown(page);
     });
     let analyzing = screen.clone();
@@ -387,6 +396,7 @@ fn main() -> ExitCode {
         apps,
         duplicates,
         large_files,
+        startup,
     } = match window(Seams::system(), home_seams(language), language) {
         Ok(window) => window,
         Err(error) => {
@@ -405,6 +415,7 @@ fn main() -> ExitCode {
     duplicates.shut_down();
     large_files.shut_down();
     apps.shut_down();
+    startup.shut_down();
     home.shut_down();
     kept_sidebar.shut_down();
     settings.shut_down();
@@ -700,24 +711,25 @@ mod tests {
 
     /// The groups of the sidebar, top to bottom: each one's title, then its
     /// screens and the pages they lead to.
-    const FAMILIES: [(&str, [(&str, Page); 2]); 3] = [
+    const FAMILIES: [(&str, &[(&str, Page)]); 4] = [
         (
             "Nettoyage",
-            [
+            &[
                 ("Nettoyeur", Page::Cleaner),
                 ("Espace disque", Page::DiskUsage),
             ],
         ),
         (
             "Logiciels",
-            [
+            &[
                 ("Applications", Page::Apps),
                 ("Mises à jour", Page::Updates),
             ],
         ),
+        ("Performances", &[("Démarrage", Page::Startup)]),
         (
             "Stockage",
-            [
+            &[
                 ("Doublons", Page::Duplicates),
                 ("Gros fichiers", Page::LargeFiles),
             ],
@@ -757,7 +769,7 @@ mod tests {
         let window = test_window();
         let said = |label| button(&window, label).accessible_description();
         for (title, screens) in FAMILIES {
-            for (label, page) in screens {
+            for &(label, page) in screens {
                 window.set_page(page);
                 // `changed` handlers run on the next turn of the event loop.
                 slint::platform::update_timers_and_animations();
@@ -908,7 +920,7 @@ mod tests {
         let mut entries = vec!["Accueil"];
         for (title, screens) in FAMILIES {
             entries.push(title);
-            entries.extend(screens.map(|(label, _)| label));
+            entries.extend(screens.iter().map(|(label, _)| label));
         }
         entries.push("Historique");
         entries
@@ -1023,8 +1035,8 @@ mod tests {
                 "the current one marked, alone"
             );
         }
-        // Narrow: the screens alone, Gros fichiers the seventh.
-        for _ in 0..7 {
+        // Narrow: the screens alone, Gros fichiers the eighth.
+        for _ in 0..8 {
             press(&window, Key::Tab);
         }
         press(&window, Key::Return);

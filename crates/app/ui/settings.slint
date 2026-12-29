@@ -5,7 +5,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme, Screen } from "theme.slint";
 import {
     ActionButton, Badge, Banner, ButtonKind, Card, Detail, FocusRing, Icon, IconButton, Line,
-    ScrolledList, SilentDetail, SilentLine, Title,
+    ScrolledList, SilentDetail, SilentLine, SwitchTrack, Title,
 } from "widgets.slint";
 import {
     EntryError, LanguageChoice, PathKind, PathList, PathRow, Preferences, SaveRefusal, SettingsState,
@@ -96,26 +96,17 @@ component Segmented inherits Rectangle {
 }
 
 // On or off, read as a switch; Enter or Space turns it.
-component Switch inherits Rectangle {
+component Switch inherits SwitchTrack {
     in property <string> label;
-    in property <bool> on;
-    in property <bool> enabled: true;
     callback toggled;
 
-    width: Theme.switch-width;
-    height: Theme.switch-height;
-    border-radius: Theme.radius-pill;
-    background: on ? Theme.accent : Theme.track;
-    border-width: Theme.border-width;
-    border-color: on ? Theme.accent : Theme.border-strong;
-    opacity: enabled ? 1 : Theme.disabled-opacity;
     accessible-role: switch;
     accessible-label: label;
     accessible-checkable: true;
-    accessible-checked: on;
-    accessible-enabled: enabled;
+    accessible-checked: root.on;
+    accessible-enabled: root.enabled;
     accessible-action-default => {
-        if enabled {
+        if root.enabled {
             root.toggled();
         }
     }
@@ -146,14 +137,6 @@ component Switch inherits Rectangle {
         height: parent.height + 2 * Theme.focus-width;
         shown: keys.has-focus;
         border-radius: Theme.radius-pill;
-    }
-
-    Rectangle {
-        x: root.on ? root.width - self.width - Theme.switch-inset : Theme.switch-inset;
-        width: Theme.switch-knob;
-        height: Theme.switch-knob;
-        border-radius: Theme.radius-pill;
-        background: root.on ? Theme.on-accent : Theme.text-2;
     }
 }
 

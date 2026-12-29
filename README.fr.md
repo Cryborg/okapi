@@ -41,6 +41,7 @@
 | **Doublons** | Retrouve les fichiers au contenu identique (BLAKE3) et met à la corbeille les copies que vous choisissez. La dernière copie d'un fichier ne part jamais. |
 | **Applications** | Liste les applis installées (deb, snap, flatpak) avec la place que chacune prend vraiment, les désinstalle, et retrouve les dossiers laissés par les applis désinstallées. |
 | **Mises à jour** | Montre les mises à jour apt et snap en attente, celles de sécurité signalées, et les installe. |
+| **Démarrage** | Liste les programmes lancés à l'ouverture de votre session, ceux des snaps compris, et les coupe ou les remet sans rien supprimer. |
 | **Ligne de commande** | `okapi` analyse et nettoie depuis un terminal ou un script, avec une sortie JSON et des codes de sortie parlants. |
 
 L'interface existe en français et en anglais, en thème clair et sombre, et elle est pensée pour s'utiliser au clavier et avec un lecteur d'écran.
@@ -166,7 +167,7 @@ Un workspace Cargo où l'interface et la ligne de commande sont de fines coquill
 
 Des idées en cours, sans ordre promis :
 
-- Gros fichiers, dossiers vides, programmes lancés au démarrage et services systemd
+- Gros fichiers, dossiers vides et services systemd
 - Un écran d'historique des nettoyages
 - Des nettoyages planifiés
 - La santé du disque

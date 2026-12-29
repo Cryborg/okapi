@@ -45,6 +45,11 @@ idle-delay=uint32 0
 lock-enabled=false
 """
 
+# gnome-settings-daemon turns this key off when told that an accessibility
+# setting changed while all are off, and dconf tells it so, wrongly, when any
+# key is written while it starts.
+DCONF_LOCKS = "/org/gnome/desktop/interface/toolkit-accessibility\n"
+
 
 def fetch(home: config.Home) -> None:
     """Downloads the cloud image and its checksums, and keeps the image only if they agree."""
@@ -123,6 +128,7 @@ def user_data(accounts: config.Accounts, key: str) -> str:
         "write_files": [
             {"path": "/etc/dconf/profile/user", "content": DCONF_PROFILE},
             {"path": "/etc/dconf/db/local.d/00-okapi-vm", "content": DCONF_DEFAULTS},
+            {"path": "/etc/dconf/db/local.d/locks/00-okapi-vm", "content": DCONF_LOCKS},
             {
                 "path": GUEST_PROVISION_SCRIPT,
                 "permissions": "0755",

@@ -296,6 +296,36 @@ fn a_result_is_checked_by_the_rule_and_its_last_copy_never_is() {
 }
 
 #[test]
+fn the_quick_selections_menu_opens_with_the_keyboard_on_its_first_choice() {
+    use slint::platform::Key;
+
+    let sandbox = Sandbox::new();
+    sandbox.write("Téléchargements/photo.jpg", 1, 1);
+    sandbox.write("Documents/photo.jpg", 1, 5);
+    let window = on_duplicates(seams(&sandbox, &Rc::default(), &no_exclusion(), None));
+    searched(&window);
+    let press = |key| {
+        press(&window, key);
+        // `changed` handlers run on the next turn of the event loop.
+        slint::platform::update_timers_and_animations();
+    };
+    quick_menu_opened(&window);
+    press(Key::Return);
+    let (_, oldest) = copy_row(&window, "Téléchargements/photo.jpg");
+    assert_eq!(oldest.why, ui::KeptWhy::Oldest);
+    // Its fourth choice shows the folders, the keyboard on the first.
+    quick_menu_opened(&window);
+    for _ in 0..3 {
+        press(Key::Tab);
+    }
+    press(Key::Return);
+    press(Key::Return);
+    let (_, documents) = copy_row(&window, "Documents/photo.jpg");
+    assert_eq!(documents.why, ui::KeptWhy::InFolder);
+    assert_eq!(documents.why_first, "Documents");
+}
+
+#[test]
 fn the_whole_home_checks_nothing_outside_the_personal_folders_and_never_offers_what_is_excluded() {
     let sandbox = Sandbox::new();
     sandbox.write("Android/Sdk/a/lib.so", 3, 1);

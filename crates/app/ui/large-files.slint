@@ -10,35 +10,12 @@ import {
     ActionButton, Badge, Banner, ButtonKind, Card, CheckMark, Detail, Footer, FocusRing, Icon,
     ModalFrame, ProgressBar, SilentDetail, SortHeader, Title, TitleLine,
 } from "widgets.slint";
-import { AgeShown, ChosenFile, FileKindShown, LargeFileRow, LargeFiles, LargeSort, LargeWhy } from "large-files-model.slint";
-import { FoldersState, SearchPhase, ToolRefusal, ToolStep } from "user-files-model.slint";
-import { FolderPicker, KeptCard, RefusalBanner, ResultState } from "user-files.slint";
+import { AgeShown, ChosenFile, LargeFileRow, LargeFiles, LargeSort, LargeWhy } from "large-files-model.slint";
+import { FileKindShown, FoldersState, SearchPhase, ToolRefusal, ToolStep } from "user-files-model.slint";
+import { FileWords, FilterChoice, FilterList, FilterMenu, FolderPicker, KeptCard, RefusalBanner, ResultState } from "user-files.slint";
 
 // What the screen says, the same for the eye and the ear.
 global BigWords {
-    // What a file is, on its line and in the panel.
-    pure public function kind(kind: FileKindShown) -> string {
-        if kind == FileKindShown.video {
-            return @tr("Vidéo");
-        }
-        if kind == FileKindShown.image {
-            return @tr("Image");
-        }
-        if kind == FileKindShown.music {
-            return @tr("Musique");
-        }
-        if kind == FileKindShown.document {
-            return @tr("Document");
-        }
-        if kind == FileKindShown.archive {
-            return @tr("Archive");
-        }
-        if kind == FileKindShown.disk-image {
-            return @tr("Image disque");
-        }
-        return @tr("Autre");
-    }
-
     // The files of a kind, in the filter.
     pure public function kinds(kind: FileKindShown) -> string {
         if kind == FileKindShown.video {
@@ -60,28 +37,6 @@ global BigWords {
             return @tr("Images disque");
         }
         return @tr("Autres");
-    }
-
-    pure public function icon(kind: FileKindShown) -> image {
-        if kind == FileKindShown.video {
-            return @image-url("../assets/icons/film.svg");
-        }
-        if kind == FileKindShown.image {
-            return @image-url("../assets/icons/image.svg");
-        }
-        if kind == FileKindShown.music {
-            return @image-url("../assets/icons/music.svg");
-        }
-        if kind == FileKindShown.document {
-            return @image-url("../assets/icons/file-text.svg");
-        }
-        if kind == FileKindShown.archive {
-            return @image-url("../assets/icons/file-archive.svg");
-        }
-        if kind == FileKindShown.disk-image {
-            return @image-url("../assets/icons/disc.svg");
-        }
-        return @image-url("../assets/icons/file.svg");
     }
 
     // "Plus de 100 Mo".
@@ -136,9 +91,9 @@ global BigWords {
     pure public function spoken(row: LargeFileRow) -> string {
         let fate = row.checked ? @tr("coché, vers la corbeille") : @tr("non coché");
         if locked(row) != "" {
-            return @tr("{}, {}, modifié {}, {}, {}, {}, case désactivée : {}", row.name, row.full-folder, DashboardWords.moment(row.modified), Words.size(row.size), kind(row.kind), fate, locked(row));
+            return @tr("{}, {}, modifié {}, {}, {}, {}, case désactivée : {}", row.name, row.full-folder, DashboardWords.moment(row.modified), Words.size(row.size), FileWords.kind(row.kind), fate, locked(row));
         }
-        return @tr("{}, {}, modifié {}, {}, {}, {}", row.name, row.full-folder, DashboardWords.moment(row.modified), Words.size(row.size), kind(row.kind), fate);
+        return @tr("{}, {}, modifié {}, {}, {}, {}", row.name, row.full-folder, DashboardWords.moment(row.modified), Words.size(row.size), FileWords.kind(row.kind), fate);
     }
 
     // What the panel notes of the file with the focus, beyond its badge:
@@ -393,204 +348,15 @@ component BigSearching inherits FocusScope {
     }
 }
 
-// A list a filter opens: its text, set or not; it opens its menu.
-component BigFilter inherits Rectangle {
-    in property <string> text;
-    in property <string> label;
-    in property <bool> set;
-    in property <bool> enabled: true;
-    in property <bool> expanded;
-    callback opened;
-
-    width: Screen.narrow ? Theme.big-filter-width-narrow : Theme.big-filter-width;
-    height: Theme.big-filter-height;
-    border-radius: Theme.radius-medium;
-    border-width: Theme.border-width;
-    border-color: root.set ? Theme.accent : Theme.border-strong;
-    background: root.set ? Theme.accent-soft : touch.has-hover && root.enabled ? Theme.surface-hover : Theme.surface;
-    opacity: root.enabled ? 1 : Theme.disabled-opacity;
-    accessible-role: combobox;
-    accessible-label: root.label;
-    accessible-value: root.text;
-    accessible-enabled: root.enabled;
-    accessible-expandable: true;
-    accessible-expanded: root.expanded;
-    accessible-action-default => {
-        if root.enabled {
-            root.opened();
-        }
-    }
-    forward-focus: keys;
-    // Never disabled itself: a scope disabled under the focus keeps its
-    // ring (as `ActionButton`).
-    keys := FocusScope {
-        focus-on-tab-navigation: root.enabled;
-        key-pressed(event) => {
-            if root.enabled && !event.repeat && (event.text == Key.Space || event.text == Key.Return || event.text == Key.DownArrow) {
-                root.opened();
-                return accept;
-            }
-            reject
-        }
-    }
-    touch := TouchArea {
-        enabled: root.enabled;
-        clicked => {
-            root.opened();
-        }
-    }
-    FocusRing {
-        shown: keys.has-focus;
-        border-radius: Theme.radius-medium;
-    }
-    HorizontalLayout {
-        padding-left: Theme.spacing-m;
-        padding-right: Theme.spacing-s;
-        spacing: Theme.spacing-m;
-        Text {
-            horizontal-stretch: 1;
-            text: root.text;
-            accessible-role: none;
-            color: Theme.text;
-            font-weight: root.set ? Theme.weight-semibold : Theme.weight-regular;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-        Icon {
-            source: @image-url("../assets/icons/chevron-down.svg");
-            colorize: Theme.text-2;
-            width: Theme.icon-small;
-            height: Theme.icon-small;
-            cross-axis-self-alignment: center;
-        }
-    }
-}
-
-// One choice of a filter's menu: its text, its count, chosen or not, the
-// keyboard on it or not.
-component BigChoice inherits Rectangle {
-    in property <string> text;
-    in property <string> count;
-    in property <bool> selected;
-    in property <bool> active;
-    // The keyboard moved in the menu: the ring shows for it alone.
-    in property <bool> keyed;
-    callback chosen;
-
-    height: Theme.big-choice-height;
-    border-radius: Theme.radius-small;
-    background: root.selected ? Theme.accent-soft : touch.has-hover || root.active ? Theme.surface-hover : transparent;
-    accessible-role: list-item;
-    accessible-label: root.count != "" ? @tr("{}, {}", root.text, root.count) : root.text;
-    accessible-item-selectable: true;
-    accessible-item-selected: root.selected;
-    accessible-action-default => {
-        root.chosen();
-    }
-    touch := TouchArea {
-        clicked => {
-            root.chosen();
-        }
-    }
-    FocusRing {
-        shown: root.active && root.keyed;
-        border-radius: Theme.radius-small;
-    }
-    HorizontalLayout {
-        padding-left: Theme.spacing-s;
-        padding-right: Theme.spacing-s;
-        spacing: Theme.spacing-s;
-        Text {
-            horizontal-stretch: 1;
-            text: root.text;
-            accessible-role: none;
-            color: Theme.text;
-            font-weight: root.selected ? Theme.weight-semibold : Theme.weight-regular;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-        if root.count != "": SilentDetail {
-            text: root.count;
-            vertical-alignment: center;
-        }
-    }
-}
-
-// The frame of a filter's menu, a list: the arrows move, Enter or Space
-// chooses; closed by a choice, Escape or a click outside (a menu, not a
-// modal). The choice the keyboard is on: -1 the first, then each of the
-// others.
-component BigMenu inherits PopupWindow {
-    in property <string> label;
-    in property <int> choices;
-    in-out property <int> active;
-    in-out property <bool> keyed;
-    callback choose(int);
-
-    width: Theme.big-menu-width;
-    close-policy: close-on-click-outside;
-    protected function chosen(choice: int) {
-        root.choose(choice);
-        root.close();
-    }
-    keys := FocusScope {
-        // Its choices are its only accessible children, in order: the one
-        // the keyboard is on has the reader's focus.
-        accessible-role: list;
-        accessible-label: root.label;
-        accessible-delegate-focus: root.active + 1;
-        init => {
-            self.focus();
-        }
-        key-pressed(event) => {
-            root.keyed = true;
-            if event.text == Key.DownArrow {
-                root.active = min(root.active + 1, root.choices - 1);
-                return accept;
-            }
-            if event.text == Key.UpArrow {
-                root.active = max(root.active - 1, -1);
-                return accept;
-            }
-            if event.text == Key.Home {
-                root.active = -1;
-                return accept;
-            }
-            if event.text == Key.End {
-                root.active = root.choices - 1;
-                return accept;
-            }
-            if !event.repeat && (event.text == Key.Space || event.text == Key.Return) {
-                root.chosen(root.active);
-                return accept;
-            }
-            reject
-        }
-        Rectangle {
-            background: Theme.surface;
-            border-radius: Theme.radius-medium;
-            border-color: Theme.border;
-            border-width: Theme.border-width;
-            drop-shadow-color: Theme.shadow-1;
-            drop-shadow-blur: Theme.shadow-1-blur;
-            drop-shadow-offset-y: Theme.shadow-1-offset;
-            VerticalLayout {
-                padding: Theme.spacing-xs;
-                @children
-            }
-        }
-    }
-}
-
 // The floors: the smallest file listed, and those above it.
-component BigSizeMenu inherits BigMenu {
+component BigSizeMenu inherits FilterMenu {
     label: @tr("Taille minimale");
     choices: LargeFiles.floors.length;
     active: LargeFiles.floor;
     choose(choice) => {
         LargeFiles.filter-size(choice);
     }
-    BigChoice {
+    FilterChoice {
         text: BigWords.floor-of(LargeFiles.min-size);
         selected: LargeFiles.floor < 0;
         active: root.active < 0;
@@ -599,7 +365,7 @@ component BigSizeMenu inherits BigMenu {
             root.chosen(-1);
         }
     }
-    for size[index] in LargeFiles.floors: BigChoice {
+    for size[index] in LargeFiles.floors: FilterChoice {
         text: BigWords.floor-of(size);
         selected: LargeFiles.floor == index;
         active: root.active == index;
@@ -611,14 +377,14 @@ component BigSizeMenu inherits BigMenu {
 }
 
 // The kinds, each with the files the size and the age leave of it.
-component BigKindMenu inherits BigMenu {
+component BigKindMenu inherits FilterMenu {
     label: @tr("Type");
     choices: LargeFiles.kinds.length;
     active: LargeFiles.kind;
     choose(choice) => {
         LargeFiles.filter-kind(choice);
     }
-    BigChoice {
+    FilterChoice {
         text: @tr("Tous les types");
         count: LargeFiles.all-kinds;
         selected: LargeFiles.kind < 0;
@@ -628,7 +394,7 @@ component BigKindMenu inherits BigMenu {
             root.chosen(-1);
         }
     }
-    for counted[index] in LargeFiles.kinds: BigChoice {
+    for counted[index] in LargeFiles.kinds: FilterChoice {
         text: BigWords.kinds(counted.kind);
         count: counted.count;
         selected: LargeFiles.kind == index;
@@ -641,14 +407,14 @@ component BigKindMenu inherits BigMenu {
 }
 
 // The ages.
-component BigAgeMenu inherits BigMenu {
+component BigAgeMenu inherits FilterMenu {
     label: @tr("Date de modification");
     choices: LargeFiles.ages.length;
     active: LargeFiles.age;
     choose(choice) => {
         LargeFiles.filter-age(choice);
     }
-    BigChoice {
+    FilterChoice {
         text: @tr("Modifiés n'importe quand");
         selected: LargeFiles.age < 0;
         active: root.active < 0;
@@ -657,7 +423,7 @@ component BigAgeMenu inherits BigMenu {
             root.chosen(-1);
         }
     }
-    for age[index] in LargeFiles.ages: BigChoice {
+    for age[index] in LargeFiles.ages: FilterChoice {
         text: BigWords.age(age);
         selected: LargeFiles.age == index;
         active: root.active == index;
@@ -728,7 +494,7 @@ component BigLine inherits Rectangle {
             }
         }
         Icon {
-            source: BigWords.icon(root.line.kind);
+            source: FileWords.icon(root.line.kind);
             colorize: Theme.text-2;
             width: Theme.big-kind-icon;
             height: Theme.big-kind-icon;
@@ -952,7 +718,7 @@ component BigPanel inherits Card {
         HorizontalLayout {
             spacing: Theme.spacing-s;
             Icon {
-                source: BigWords.icon(root.line.kind);
+                source: FileWords.icon(root.line.kind);
                 colorize: Theme.text-2;
                 cross-axis-self-alignment: center;
             }
@@ -975,7 +741,7 @@ component BigPanel inherits Card {
                 text: @tr("Taille du fichier : {}", Words.size(root.line.file-size));
             }
             Detail {
-                text: @tr("Type : {}", BigWords.kind(root.line.kind));
+                text: @tr("Type : {}", FileWords.kind(root.line.kind));
             }
             Detail {
                 text: @tr("Modifié : {}", DashboardWords.moment-first(root.line.modified));
@@ -1230,7 +996,7 @@ component BigResult inherits VerticalLayout {
             spacing: Theme.spacing-s;
             accessible-role: groupbox;
             accessible-label: @tr("Filtres");
-            size-filter := BigFilter {
+            size-filter := FilterList {
                 text: BigWords.size-label();
                 expanded: size-menu.is-open;
                 label: @tr("Taille minimale");
@@ -1241,7 +1007,7 @@ component BigResult inherits VerticalLayout {
                     size-menu.show();
                 }
             }
-            BigFilter {
+            FilterList {
                 text: BigWords.kind-label();
                 expanded: kind-menu.is-open;
                 label: @tr("Type");
@@ -1252,7 +1018,7 @@ component BigResult inherits VerticalLayout {
                     kind-menu.show();
                 }
             }
-            BigFilter {
+            FilterList {
                 text: BigWords.age-label();
                 expanded: age-menu.is-open;
                 label: @tr("Date de modification");

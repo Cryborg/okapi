@@ -10,7 +10,7 @@ Inventaire de ce qu'Okapi fait, à éprouver de bout en bout dans le banc (`READ
 - **VM** : `oui`, `partiel` (ce qui manque est dit), ou `non` (pourquoi, et quel test non-e2e la couvre).
 - **Preuve** : toujours sur le système (fichier présent ou parti, `history.jsonl`, journal `okapi-app.log`, réponse JSON du helper) en plus de l'écran. Un texte affiché seul ne prouve pas qu'un fichier est resté.
 
-Domaines : `NAV` fenêtre et barre latérale · `ACC` accueil · `CLN` nettoyeur · `ADM` droits administrateur et helper · `RGL` règles · `INV` invariants · `RGG` réglages · `HIS` historique · `DBL` doublons · `GRF` gros fichiers · `DSK` espace disque · `SAN` santé des disques · `APP` applications · `RST` restes et copies de snapd · `OLD` anciennes versions · `MAJ` mises à jour · `DCK` Docker · `CLI` ligne de commande · `LNG` langue · `PKG` paquet Debian · `CLV` clavier et accessibilité.
+Domaines : `NAV` fenêtre et barre latérale · `ACC` accueil · `CLN` nettoyeur · `ADM` droits administrateur et helper · `RGL` règles · `INV` invariants · `RGG` réglages · `HIS` historique · `DBL` doublons · `GRF` gros fichiers · `TEL` téléchargements · `DSK` espace disque · `SAN` santé des disques · `APP` applications · `RST` restes et copies de snapd · `OLD` anciennes versions · `MAJ` mises à jour · `DCK` Docker · `CLI` ligne de commande · `LNG` langue · `PKG` paquet Debian · `CLV` clavier et accessibilité.
 
 ## Ce qui manque au banc (bibliothèque commune)
 
@@ -39,7 +39,7 @@ Le banc de `bdae0b3` ne sait que cliquer, attendre, lancer des commandes et avan
 | Id | Vérifie | Montage en VM | Scénario | VM |
 |---|---|---|---|---|
 | NAV-001 | La page de départ est « Accueil » | lancer → la page « Accueil » a la description « page affichée » | `nav_sidebar` | oui |
-| NAV-002 | Chaque entrée ouvre sa page : « Accueil », « Nettoyeur », « Espace disque », « Applications », « Mises à jour », « Démarrage », « Doublons », « Gros fichiers », « Santé des disques », « Protection », « Historique », « Réglages », « À propos » | cliquer chacune → titre de la page affiché, description « page affichée » | `nav_sidebar` | oui |
+| NAV-002 | Chaque entrée ouvre sa page : « Accueil », « Nettoyeur », « Espace disque », « Applications », « Mises à jour », « Démarrage », « Doublons », « Gros fichiers », « Téléchargements », « Santé des disques », « Protection », « Historique », « Réglages », « À propos » | cliquer chacune → titre de la page affiché, description « page affichée » | `nav_sidebar` | oui |
 | NAV-003 | Un groupe (« Nettoyage », « Logiciels », « Performances », « Stockage ») se ferme et s'ouvre ; fermé sur la page affichée, il dit « contient la page affichée » | clic sur le titre → état `expanded` change, ses entrées disparaissent | `nav_sidebar` | oui |
 | NAV-004 | « Replier la barre latérale » / « Déplier la barre latérale » | clic → libellés absents, icônes seules | `nav_sidebar` | oui |
 | NAV-005 | Repli et groupes fermés persistent | replier, fermer « Stockage », relancer → même état ; `interface.json` dit `sidebarFolded`, `closedGroups` | `nav_sidebar` | oui |
@@ -364,6 +364,17 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | GRF-006 | « Mettre {n} fichier à la corbeille ? », reçu, fichier dans la corbeille | confirmer | `large_files_list` | oui |
 | GRF-007 | Le fichier trouvé hors filtre est dit toujours là | « Les filtres cachent le gros fichier trouvé. » | `large_files_list` | oui |
 
+### TEL : téléchargements
+
+| Id | Vérifie | Montage en VM | Scénario | VM |
+|---|---|---|---|---|
+| TEL-001 | La page lit le dossier à son ouverture et ne coche rien ; ce qui a changé depuis moins d'une semaine n'est pas listé | deux fichiers et un dossier dans `~/Téléchargements`, horloge avancée de 40 jours, un fichier de plus → les trois anciens, sans le nouveau, cases vides | `downloads_list` | oui |
+| TEL-002 | Le filtre d'âge cache sans décocher ; le pied dit « dont 1 hors du filtre » | horloge avancée entre deux fichiers, cocher, « Plus d'un an » | `downloads_list` | oui |
+| TEL-003 | « Mettre {n} éléments à la corbeille ? », reçu, un dossier part entier et reste restaurable | cocher un fichier et un dossier, confirmer → `Trash/files`, `.trashinfo` | `downloads_list` | oui |
+| TEL-004 | Un élément réécrit en profondeur, retiré ou exclu depuis la lecture reste, avec sa raison | lire, ssh `echo >>` au fond d'un dossier, confirmer → « A changé depuis la lecture » | `downloads_list` | oui |
+| TEL-005 | États sans liste : aucun dossier déclaré, dossier exclu dans les Réglages, dossier sur un autre disque | `user-dirs.dirs` sans `XDG_DOWNLOAD_DIR`, puis exclusion, puis lien vers une boucle ext4 → chaque phrase ; `~/Downloads` jamais lu à la place | `downloads_states` | oui (BIB-11) |
+| TEL-006 | « Montrer dans le dossier », « Ouvrir le dossier » (portail) | fenêtre Fichiers | `downloads_list` | oui |
+
 ### DSK : espace disque
 
 | Id | Vérifie | Montage en VM | Scénario | VM |
@@ -607,5 +618,6 @@ Chaque lot est un ensemble de scénarios qu'une session écrit seule, en une jou
 | L13 `demarrage` | DEM | 3 : `startup_programs`, `startup_snap`, `startup_services` | DEM | le réseau pour `startup_snap` (base `core24`) et `startup_services` (`mysql-server`) |
 | L14 `sante-disques` | SAN | 1 : `disk_health` | SAN | les disques SATA et NVMe de la machine |
 | L15 `protection` | PRO | 1 : `protection` | PRO | ufw est déjà dans l'image, désactivé |
+| L16 `telechargements` | TEL | 2 : `downloads_list`, `downloads_states` | TEL | BIB-11 |
 
 Ordre conseillé : la bibliothèque (BIB-01 à 06) d'abord, car presque tous les lots en ont besoin ; puis L01 et L02, qui fixent la manière d'écrire un scénario du nettoyeur ; les autres en parallèle. L07 et L08 attendent la même image de base (flatpak) : la préparer une seule fois avant de les lancer. Chaque scénario se lance seul (`okapi-vm run <nom>`) ; les entrées d'un même scénario se suivent sur la même VM, donc une entrée qui casse l'état d'une autre (`chmod 000`, démon arrêté) passe en dernier ou rétablit l'état.

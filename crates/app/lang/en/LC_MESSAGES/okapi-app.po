@@ -13,6 +13,10 @@ msgid "Gros fichiers"
 msgstr "Large files"
 
 msgctxt "Sidebar"
+msgid "Téléchargements"
+msgstr "Downloads"
+
+msgctxt "Sidebar"
 msgid "À propos"
 msgstr "About"
 
@@ -4270,31 +4274,35 @@ msgctxt "FolderPicker"
 msgid "Dossier personnel"
 msgstr "Home folder"
 
-msgctxt "BigWords"
+msgctxt "FileWords"
 msgid "Vidéo"
 msgstr "Video"
 
-msgctxt "BigWords"
+msgctxt "FileWords"
 msgid "Image"
 msgstr "Image"
+
+msgctxt "FileWords"
+msgid "Musique"
+msgstr "Music"
 
 msgctxt "BigWords"
 msgid "Musique"
 msgstr "Music"
 
-msgctxt "BigWords"
+msgctxt "FileWords"
 msgid "Document"
 msgstr "Document"
 
-msgctxt "BigWords"
+msgctxt "FileWords"
 msgid "Archive"
 msgstr "Archive"
 
-msgctxt "BigWords"
+msgctxt "FileWords"
 msgid "Image disque"
 msgstr "Disk image"
 
-msgctxt "BigWords"
+msgctxt "FileWords"
 msgid "Autre"
 msgstr "Other"
 
@@ -4460,7 +4468,7 @@ msgctxt "BigSearching"
 msgid "Recherche arrêtée."
 msgstr "Search stopped."
 
-msgctxt "BigChoice"
+msgctxt "FilterChoice"
 msgid "{}, {}"
 msgstr "{}, {}"
 
@@ -5494,3 +5502,299 @@ msgstr "Protection"
 msgctxt "ProtectionPage"
 msgid "Vérifier à nouveau"
 msgstr "Check again"
+
+msgctxt "DownloadsWords"
+msgid "Plus d'une semaine"
+msgstr "Over a week"
+
+msgctxt "DownloadsWords"
+msgid "Plus d'un mois"
+msgstr "Over a month"
+
+msgctxt "DownloadsWords"
+msgid "Plus de 3 mois"
+msgstr "Over 3 months"
+
+msgctxt "DownloadsWords"
+msgid "Plus de 6 mois"
+msgstr "Over 6 months"
+
+msgctxt "DownloadsWords"
+msgid "Plus d'un an"
+msgstr "Over a year"
+
+msgctxt "DownloadsWords"
+msgid "Rien de plus d'un mois dans Téléchargements"
+msgstr "Nothing over a month old in Downloads"
+
+msgctxt "DownloadsWords"
+msgid "Rien de plus de 3 mois dans Téléchargements"
+msgstr "Nothing over 3 months old in Downloads"
+
+msgctxt "DownloadsWords"
+msgid "Rien de plus de 6 mois dans Téléchargements"
+msgstr "Nothing over 6 months old in Downloads"
+
+msgctxt "DownloadsWords"
+msgid "Rien de plus d'un an dans Téléchargements"
+msgstr "Nothing over a year old in Downloads"
+
+msgctxt "DownloadsWords"
+msgid "Dossier"
+msgstr "Folder"
+
+msgctxt "DownloadsWords"
+msgid "{} élément"
+msgid_plural "{} éléments"
+msgstr[0] "{} item"
+msgstr[1] "{} items"
+
+msgctxt "DownloadsWords"
+msgid "Téléchargement inachevé"
+msgstr "Unfinished download"
+
+msgctxt "DownloadsWords"
+msgid "dossier de {} élément"
+msgid_plural "dossier de {} éléments"
+msgstr[0] "folder of {} item"
+msgstr[1] "folder of {} items"
+
+msgctxt "DownloadsWords"
+msgid "{}, téléchargement inachevé"
+msgstr "{}, unfinished download"
+
+msgctxt "DownloadsWords"
+msgid "{}, {}, dernier changement le {}, {}, {}"
+msgstr "{}, {}, last changed on {}, {}, {}"
+
+msgctxt "DownloadsWords"
+msgid "coché"
+msgstr "checked"
+
+msgctxt "DownloadsWords"
+msgid "non coché"
+msgstr "not checked"
+
+msgctxt "DownloadsWords"
+msgid "{n} élément"
+msgid_plural "{n} éléments"
+msgstr[0] "{n} item"
+msgstr[1] "{n} items"
+
+msgctxt "DownloadsWords"
+msgid "A changé depuis la lecture"
+msgstr "Changed since it was read"
+
+msgctxt "DownloadsList"
+msgid "Téléchargements"
+msgstr "Downloads"
+
+msgctxt "DownloadsList"
+msgid "Dernier changement"
+msgstr "Last changed"
+
+msgctxt "DownloadsList"
+msgid "Taille"
+msgstr "Size"
+
+msgctxt "DownloadPanel"
+msgid "Détails"
+msgstr "Details"
+
+msgctxt "DownloadPanel"
+msgid "Type : {}"
+msgstr "Type: {}"
+
+msgctxt "DownloadPanel"
+msgid "Taille : {}"
+msgstr "Size: {}"
+
+msgctxt "DownloadPanel"
+msgid "Éléments : {}"
+msgstr "Items: {}"
+
+msgctxt "DownloadPanel"
+msgid "Dernier changement : {}"
+msgstr "Last changed: {}"
+
+msgctxt "DownloadPanel"
+msgid "Ouvrir le dossier"
+msgstr "Open the folder"
+
+msgctxt "DownloadPanel"
+msgid "Montrer dans le dossier"
+msgstr "Show in its folder"
+
+msgctxt "DownloadPanel"
+msgid "Le gestionnaire de fichiers n'a pas pu le montrer : il a peut-être changé depuis la lecture."
+msgstr "The file manager could not show it: it may have changed since it was read."
+
+msgctxt "ChosenLine"
+msgid "{}, {}, hors du filtre"
+msgstr "{}, {}, hidden by the filter"
+
+msgctxt "ChosenLine"
+msgid "{}, {}"
+msgstr "{}, {}"
+
+msgctxt "ChosenLine"
+msgid "Hors du filtre"
+msgstr "Hidden by the filter"
+
+msgctxt "DownloadsConfirmation"
+msgid "Mettre {n} élément à la corbeille ?"
+msgid_plural "Mettre {n} éléments à la corbeille ?"
+msgstr[0] "Move {n} item to the trash?"
+msgstr[1] "Move {n} items to the trash?"
+
+msgctxt "DownloadsConfirmation"
+msgid "{}. La place est libérée quand la corbeille est vidée."
+msgstr "{}. The space is freed when the trash is emptied."
+
+msgctxt "DownloadsConfirmation"
+msgid "et {n} autre, hors du filtre"
+msgid_plural "et {n} autres, dont {} hors du filtre"
+msgstr[0] "and {n} other, hidden by the filter"
+msgstr[1] "and {n} others, {} hidden by the filter"
+
+msgctxt "DownloadsConfirmation"
+msgid "et {n} autre"
+msgid_plural "et {n} autres"
+msgstr[0] "and {n} other"
+msgstr[1] "and {n} others"
+
+msgctxt "DownloadsConfirmation"
+msgid "Annuler"
+msgstr "Cancel"
+
+msgctxt "DownloadsConfirmation"
+msgid "Mettre à la corbeille"
+msgstr "Move to the trash"
+
+msgctxt "AgeMenu"
+msgid "Dernier changement"
+msgstr "Last changed"
+
+msgctxt "Reading"
+msgid "Lecture en cours"
+msgstr "Reading"
+
+msgctxt "DownloadsBrowse"
+msgid "Téléchargements"
+msgstr "Downloads"
+
+msgctxt "DownloadsBrowse"
+msgid "{}, {}"
+msgstr "{}, {}"
+
+msgctxt "DownloadsBrowse"
+msgid "Arrêter"
+msgstr "Stop"
+
+msgctxt "DownloadsBrowse"
+msgid "Actualiser"
+msgstr "Refresh"
+
+msgctxt "DownloadsBrowse"
+msgid "La mise à la corbeille s'est interrompue : certains éléments y sont peut-être déjà."
+msgstr "Moving to the trash was cut short: some items may be there already."
+
+msgctxt "DownloadsBrowse"
+msgid "Dernier changement"
+msgstr "Last changed"
+
+msgctxt "DownloadsBrowse"
+msgid "Tout désélectionner"
+msgstr "Deselect all"
+
+msgctxt "DownloadsBrowse"
+msgid "Voir plus récent"
+msgstr "Show newer"
+
+msgctxt "DownloadsBrowse"
+msgid "Rien ne traîne dans Téléchargements"
+msgstr "Nothing left lying in Downloads"
+
+msgctxt "DownloadsBrowse"
+msgid "Lecture arrêtée"
+msgstr "Reading stopped"
+
+msgctxt "DownloadsBrowse"
+msgid "Réessayer"
+msgstr "Try again"
+
+msgctxt "DownloadsBrowse"
+msgid "Aucun dossier Téléchargements trouvé"
+msgstr "No Downloads folder found"
+
+msgctxt "DownloadsBrowse"
+msgid "Téléchargements est exclu dans les Réglages"
+msgstr "Downloads is excluded in the Settings"
+
+msgctxt "DownloadsBrowse"
+msgid "Réglages"
+msgstr "Settings"
+
+msgctxt "DownloadsBrowse"
+msgid "Téléchargements est sur un disque sans corbeille"
+msgstr "Downloads is on a disk without a trash"
+
+msgctxt "DownloadsBrowse"
+msgid "Le gestionnaire de fichiers n'a pas pu l'ouvrir."
+msgstr "The file manager could not open it."
+
+msgctxt "DownloadsBrowse"
+msgid "Ouvrir le dossier"
+msgstr "Open the folder"
+
+msgctxt "DownloadsBrowse"
+msgid "Impossible de lire le dossier Téléchargements"
+msgstr "The Downloads folder could not be read"
+
+msgctxt "DownloadsBrowse"
+msgid "Choisi :"
+msgstr "Selected:"
+
+msgctxt "DownloadsBrowse"
+msgid "{n} élément, hors du filtre"
+msgid_plural "{n} éléments, dont {} hors du filtre"
+msgstr[0] "{n} item, hidden by the filter"
+msgstr[1] "{n} items, {} hidden by the filter"
+
+msgctxt "DownloadsBrowse"
+msgid "Mise à la corbeille…"
+msgstr "Moving to the trash…"
+
+msgctxt "DownloadsBrowse"
+msgid "Mettre à la corbeille"
+msgstr "Move to the trash"
+
+msgctxt "StayedLine"
+msgid "{}, {}"
+msgstr "{}, {}"
+
+msgctxt "DownloadsReceipt"
+msgid "À vérifier"
+msgstr "To check"
+
+msgctxt "DownloadsReceipt"
+msgid "Restés en place"
+msgstr "Left in place"
+
+msgctxt "DownloadsReceipt"
+msgid "Rien n'a été mis à la corbeille"
+msgstr "Nothing was moved to the trash"
+
+msgctxt "DownloadsReceipt"
+msgid "{n} élément mis à la corbeille, {}"
+msgid_plural "{n} éléments mis à la corbeille, {}"
+msgstr[0] "{n} item moved to the trash, {}"
+msgstr[1] "{n} items moved to the trash, {}"
+
+msgctxt "DownloadsReceipt"
+msgid "{}. La place est libérée quand la corbeille est vidée."
+msgstr "{}. The space is freed when the trash is emptied."
+
+msgctxt "DownloadsReceipt"
+msgid "Actualiser"
+msgstr "Refresh"

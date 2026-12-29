@@ -39,6 +39,7 @@
 | **Dashboard** | A home screen you arrange yourself: reclaimable space, disks, memory, processor, system. Widgets move with the mouse or the keyboard. |
 | **Disk space** | Shows what takes up space, folder by folder, and opens any of them in your file manager. |
 | **Duplicates** | Finds files with identical content (BLAKE3) and moves the copies you pick to the trash. The last copy of a file never leaves. |
+| **Downloads** | Lists the files and folders left alone in your downloads folder, the oldest first, and moves the ones you pick to the trash. Nothing is picked for you. |
 | **Applications** | Lists installed apps (deb, snap, flatpak) with the space each one really takes, uninstalls them, and finds the folders that uninstalled apps left behind. |
 | **Updates** | Shows pending apt and snap updates, with security updates flagged, and installs them. |
 | **Startup** | Lists the programs started with your session, snaps included, and turns them off or back on without deleting anything. |
@@ -66,7 +67,7 @@ A cleaner is only useful if you can trust it. These rules are enforced in the co
 - **Symbolic links are never followed**, neither by the scan nor by the deletion. Cleaning walks down from a known root through file descriptors, so a folder swapped for a link in the meantime leads nowhere.
 - **Your important folders can never be a target.** A deletion root is never your home, your configuration folder or any of their parents. This is checked by file identity, not by comparing names.
 - **Nothing risky is ticked for you.** Cleanups that slow the next start (performance caches) and maintenance operations are always left unchecked.
-- **Your own files go to the trash.** Duplicates and application leftovers are moved to the trash, never deleted, after checking that the file is still the one that was analysed. Only caches and other regenerable files found by the cleaner are removed for good, and the confirmation says so.
+- **Your own files go to the trash.** Duplicates, old downloads and application leftovers are moved to the trash, never deleted, after checking that the file is still the one that was analysed. Only caches and other regenerable files found by the cleaner are removed for good, and the confirmation says so.
 - **Rules are data.** A cleaning rule can name folders and patterns, never a command, a program or an argument.
 - **Okapi never runs as root.** Cleaning system locations goes through a tiny helper started with `pkexec` under a polkit policy. It accepts a closed list of operations and redoes the analysis itself instead of trusting what it is told. Installing updates and uninstalling apps is delegated to PackageKit, snapd and Flatpak's system helper: Okapi never sees a password.
 - **Everything stays on your machine.** No account, no cloud, no telemetry. The binaries embed no HTTP client: Okapi only talks to local services (D-Bus, the snapd socket).
@@ -179,7 +180,7 @@ A Cargo workspace where the interface and the CLI are thin shells over the libra
 | `okapi-platform` | Operating system traits (paths, elevation, trash...), one module per OS. |
 | `okapi-engine` | Scan, safe cleaning, receipts, progress and cancellation. |
 | `okapi-store` | Settings, dashboard layout, history, logs, with atomic writes. |
-| `okapi-tools` | One module per tool: disk usage, duplicates, applications, updates, monitoring. |
+| `okapi-tools` | One module per tool: disk usage, duplicates, downloads, applications, updates, monitoring. |
 | `okapi-helper` | The privileged binary started through `pkexec`, with its closed list of operations. |
 | `okapi` | The command line. |
 | `okapi-app` | The desktop interface, built with [Slint](https://slint.dev). |

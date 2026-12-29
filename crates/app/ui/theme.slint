@@ -289,6 +289,12 @@ export global Theme {
     out property <length> big-menu-width: 240px;
     out property <length> big-choice-height: 32px;
     out property <[float]> big-skeleton-widths: [0.38, 0.24, 0.31, 0.19, 0.27, 0.34, 0.22, 0.29];
+    // The downloads screen (okapi.css, `--ok-dl-*`): an entry, most of them
+    // on one line; the column of the last change, its sort arrow included;
+    // the column of why one stayed. The rest is the large files'.
+    out property <length> downloads-row-height: 48px;
+    out property <length> downloads-date-width: 164px;
+    out property <length> downloads-why-width: 300px;
     // The settings screen (okapi.css `.tgl`, `.seg`, and Settings.dc.html):
     // a switch, its knob and how far the knob sits from its edge; a
     // segmented choice, its segments and the room around them; a row of

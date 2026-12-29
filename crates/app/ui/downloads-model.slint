@@ -1,0 +1,113 @@
+import { Size } from "cleaner-model.slint";
+import { Moment } from "dashboard-model.slint";
+import { FileKindShown, ReceiptWhy, ToolRefusal } from "user-files-model.slint";
+
+// Where the screen stands. Without a list: the reading stopped by the user,
+// or refused (`Downloads.refused` says why); no such folder; the folder
+// excluded in the settings, on a disk the trash does not take from, or not
+// readable.
+export enum DownloadsState { reading, read, stopped, refused, no-folder, excluded, other-disk, unreadable, receipt }
+
+// The column the list is sorted by (`crates/app/src/sorting.rs`).
+export enum DownloadsSort { changed, size }
+
+// A name whose end always shows: its `start` alone gives way. One too short
+// to be cut is all in it.
+export struct CutName {
+    whole: string,
+    start: string,
+    end: string,
+}
+
+// One line of the list: a file, or a folder with all it holds.
+export struct DownloadRow {
+    name: CutName,
+    folder: bool,
+    // What a folder holds: as a number for its plural, and as shown.
+    entries: int,
+    entries-shown: string,
+    // A file's.
+    kind: FileKindShown,
+    unfinished: bool,
+    changed: Moment,
+    size: Size,
+    checked: bool,
+}
+
+// A download the confirmation names, and whether the filter hides it.
+export struct ChosenDownload {
+    name: CutName,
+    folder: bool,
+    kind: FileKindShown,
+    size: Size,
+    hidden: bool,
+}
+
+// A download that stayed where it was, or went to the trash unchecked.
+export struct KeptDownload {
+    name: CutName,
+    folder: bool,
+    kind: FileKindShown,
+    why: ReceiptWhy,
+}
+
+// The downloads screen: Rust fills it, the page shows it and calls back.
+// What goes to the trash is named by the boxes checked, never by a path.
+export global Downloads {
+    in property <DownloadsState> state;
+    in property <ToolRefusal> refused: ToolRefusal.none;
+    // The folder as shown; empty while it is not known.
+    in property <string> folder;
+    // The reading lasts: it can be stopped.
+    in property <bool> stoppable;
+
+    // What the reading listed, whatever its age.
+    in property <int> found;
+    // The ages the filter offers, the shortest first, and the rank of the
+    // one set.
+    in property <int> ages;
+    in property <int> age;
+    in property <DownloadsSort> sort;
+    in property <bool> descending;
+    in property <[DownloadRow]> rows;
+    in property <Size> rows-size;
+    in-out property <int> current: 0;
+    in property <Size> chosen-size;
+    in property <int> chosen;
+    in property <int> chosen-hidden;
+    // Opened and closed by Rust, which keeps what it confirms.
+    in property <bool> confirming;
+    in property <[ChosenDownload]> confirmed;
+    in property <int> confirmed-more;
+    // Of the downloads counted, not named, those the filter hides.
+    in property <int> confirmed-more-hidden;
+    in property <bool> trashing;
+    // Rust changes nothing behind a confirmation or during a move: the
+    // lines and buttons are told disabled, to a screen reader too.
+    out property <bool> frozen: self.confirming || self.trashing;
+    in property <bool> opening;
+    // Of the download with the focus, or of the folder on another disk.
+    in-out property <bool> open-refused;
+
+    // The receipt: what went to the trash checked, and all that went.
+    in property <int> trashed;
+    in property <int> moved;
+    in property <Size> moved-size;
+    in property <Moment> trashed-at;
+    in property <[KeptDownload]> kept;
+
+    callback refresh();
+    callback stop();
+    // The line at an index: checked or unchecked, shown in the file
+    // manager.
+    callback toggle(int);
+    callback open(int);
+    callback open-folder();
+    callback deselect-all();
+    callback filter-age(int);
+    // A column's header clicked: sorted by it, or the other way.
+    callback sort-by(DownloadsSort);
+    callback trash();
+    callback cancel-confirmation();
+    callback confirm();
+}

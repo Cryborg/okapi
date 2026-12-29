@@ -18,7 +18,7 @@ use slint::SharedString;
 use crate::shown::{folder_shown, name_of, part, size, truncated};
 use crate::sorting::{Column, Sorting};
 use crate::ui;
-use crate::user_files::{Folder, folder_of, trashable};
+use crate::user_files::{Folder, folder_of, kind_shown, trashable};
 
 /// The ages a filter offers, in months: a file modified longer ago than
 /// one of them is kept by it.
@@ -208,43 +208,6 @@ pub(crate) fn toggle(files: &[Facts], checked: &mut [bool], rank: usize) -> bool
     true
 }
 
-/// What is chosen: its bytes on disk, its files, and those of them the
-/// filters hide.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Totals {
-    pub bytes: u64,
-    pub files: usize,
-    pub hidden: usize,
-}
-
-/// The ranks `checked` chooses, in the report's order.
-pub(crate) fn chosen(checked: &[bool]) -> Vec<usize> {
-    (0..checked.len()).filter(|&rank| checked[rank]).collect()
-}
-
-/// What the files `chosen` (by rank) come to, `shown` the ranks the list
-/// shows.
-pub(crate) fn totals(files: &[Facts], chosen: &[usize], shown: &[usize]) -> Totals {
-    let mut visible = vec![false; files.len()];
-    for &rank in shown {
-        if let Some(seen) = visible.get_mut(rank) {
-            *seen = true;
-        }
-    }
-    let mut totals = Totals::default();
-    for (rank, file) in chosen
-        .iter()
-        .filter_map(|&rank| files.get(rank).map(|file| (rank, file)))
-    {
-        totals.bytes = totals.bytes.saturating_add(file.on_disk);
-        totals.files += 1;
-        if visible.get(rank) != Some(&true) {
-            totals.hidden += 1;
-        }
-    }
-    totals
-}
-
 /// How the lines say what they show: the home folder, whether the personal
 /// folders are known (a file outside them is said only then), the
 /// characters a folder may take, an instant.
@@ -253,18 +216,6 @@ pub(crate) struct View<'a> {
     pub personal_known: bool,
     pub room: usize,
     pub moment: &'a dyn Fn(SystemTime) -> ui::Moment,
-}
-
-pub(crate) fn kind_shown(kind: FileKind) -> ui::FileKindShown {
-    match kind {
-        FileKind::Video => ui::FileKindShown::Video,
-        FileKind::Image => ui::FileKindShown::Image,
-        FileKind::Music => ui::FileKindShown::Music,
-        FileKind::Document => ui::FileKindShown::Document,
-        FileKind::Archive => ui::FileKindShown::Archive,
-        FileKind::DiskImage => ui::FileKindShown::DiskImage,
-        FileKind::Other => ui::FileKindShown::Other,
-    }
 }
 
 /// Why a file cannot go, if it cannot.
@@ -628,18 +579,7 @@ mod tests {
     #[test]
     fn a_file_checked_then_hidden_stays_chosen_and_is_said_hidden() {
         let files = files();
-        let checked = chosen(&[true, false, true]);
-        assert_eq!(checked, [0, 2]);
-        assert_eq!(
-            totals(&files, &checked, &[0, 1]),
-            // On disk, never the size.
-            Totals {
-                bytes: 1200 * MEGA,
-                files: 2,
-                hidden: 1,
-            }
-        );
-        let said = confirmed(&files, &checked, &[0, 1], Some(Path::new("/h")));
+        let said = confirmed(&files, &[0, 2], &[0, 1], Some(Path::new("/h")));
         assert_eq!(
             said.named
                 .iter()
@@ -656,10 +596,8 @@ mod tests {
         let files: Vec<Facts> = (0..8)
             .map(|rank| file(&format!("/h/{rank}.mkv"), 100, 1, FileKind::Video))
             .collect();
-        let mut checked = vec![true; 8];
-        checked[2] = false;
         // Shown: all but the last two, one of them among those counted.
-        let said = confirmed(&files, &chosen(&checked), &[0, 1, 2, 3, 4, 5, 6], None);
+        let said = confirmed(&files, &[0, 1, 3, 4, 5, 6, 7], &[0, 1, 2, 3, 4, 5, 6], None);
         assert_eq!(
             said.named
                 .iter()
@@ -724,24 +662,6 @@ mod tests {
         assert_eq!(
             AGES.map(age_shown).map(|age| (age.count, age.years)),
             [(3, false), (6, false), (1, true), (2, true)]
-        );
-    }
-
-    #[test]
-    fn each_kind_has_its_own_word() {
-        let shown: Vec<ui::FileKindShown> =
-            FileKind::ALL.iter().map(|kind| kind_shown(*kind)).collect();
-        assert_eq!(
-            shown,
-            [
-                ui::FileKindShown::Video,
-                ui::FileKindShown::Image,
-                ui::FileKindShown::Music,
-                ui::FileKindShown::Document,
-                ui::FileKindShown::Archive,
-                ui::FileKindShown::DiskImage,
-                ui::FileKindShown::Other,
-            ]
         );
     }
 

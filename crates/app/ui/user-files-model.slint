@@ -3,6 +3,9 @@ import { Size } from "cleaner-model.slint";
 // What the screens that look through the user's files and move some to the
 // trash share (`crates/app/src/user_files.rs`).
 
+// What a file is, guessed from its extension.
+export enum FileKindShown { video, image, music, document, archive, disk-image, other }
+
 // Where such a screen stands.
 export enum ToolStep { start, searching, result, receipt }
 

@@ -1,11 +1,12 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Instant;
 
 use okapi_platform::{FileIdentity, IDENTITY_SUPPORTED, ROOT_USER};
 use okapi_rules::{RuleSet, TemplateVariables};
 
+use crate::browser_folders::BrowserFolders;
 use crate::custom::{PersonalFolders, TrashFolder};
 use crate::maintenance;
 use crate::options::ScanOptions;
@@ -336,13 +337,18 @@ fn plan(
             return None;
         }
     };
+    let browser_folders = BrowserFolders::read(
+        browsers_of(entries),
+        planning.variables,
+        planning.readers.identity,
+    );
     let mut planner = Planner {
         planning: *planning,
         protected: &protected,
         issues: Vec::new(),
         stats: ScanStats::default(),
         browsers: BTreeMap::new(),
-        reserved: BTreeMap::new(),
+        browser_folders: &browser_folders,
     };
     let mut roots_by_rule: Vec<(usize, PlannedRoot)> = entries
         .iter()
@@ -354,10 +360,9 @@ fn plan(
                 .map(move |root| (rule, root))
         })
         .collect();
-    // Known once every rule is planned, before rules sharing a root are
-    // joined.
+    // Before rules sharing a root are joined.
     roots_by_rule.retain(|(_, root)| {
-        let Some(directory) = browser_data_taken(root, &planner.reserved) else {
+        let Some(directory) = browser_data_taken(root, &browser_folders) else {
             return true;
         };
         tracing::info!(root = ?root.path, origins = ?root.attributes.origins, browser_data = ?directory, "root of a browser's data: left to its rules");
@@ -368,12 +373,7 @@ fn plan(
         });
         false
     });
-    let Planner {
-        issues,
-        stats,
-        reserved,
-        ..
-    } = planner;
+    let Planner { issues, stats, .. } = planner;
     // Every rule is planned, chosen or not (its roots reserve their place):
     // only the chosen and offered ones' issues are the analysis's to tell.
     let admin: BTreeSet<Origin> = entries.iter().filter_map(RuleEntry::admin_origin).collect();
@@ -403,7 +403,7 @@ fn plan(
     let places = roots_by_rule
         .iter()
         .map(|(_, root)| root.identity)
-        .chain(reserved.into_keys())
+        .chain(browser_folders.identities())
         .collect();
     Some(Planned {
         protected,
@@ -419,7 +419,7 @@ fn plan(
 /// rules that share it (invariant 5).
 fn browser_data_taken<'a>(
     root: &PlannedRoot,
-    reserved: &'a BTreeMap<FileIdentity, PathBuf>,
+    browser_folders: &'a BrowserFolders,
 ) -> Option<&'a Path> {
     let a_browsers = root
         .attributes
@@ -429,14 +429,23 @@ fn browser_data_taken<'a>(
     if root.kind == PlannedKind::Withheld || a_browsers {
         return None;
     }
-    reserved
-        .get(&root.identity)
-        .or_else(|| {
-            reserved
-                .values()
-                .find(|directory| root.path.starts_with(directory))
+    browser_folders.holding(root.identity, &root.path)
+}
+
+/// The browsers `entries` clean, each once.
+fn browsers_of<'a>(entries: &[RuleEntry<'a>]) -> Vec<BrowserRule<'a>> {
+    let mut seen = BTreeSet::new();
+    entries
+        .iter()
+        .filter_map(|entry| match entry {
+            RuleEntry::Browser { browser, .. } => Some(*browser),
+            RuleEntry::Target(_)
+            | RuleEntry::File(_)
+            | RuleEntry::App { .. }
+            | RuleEntry::Custom(_) => None,
         })
-        .map(PathBuf::as_path)
+        .filter(|browser| seen.insert(browser.kind()))
+        .collect()
 }
 
 /// What [`plan`] finds.

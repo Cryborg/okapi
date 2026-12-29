@@ -176,8 +176,9 @@ mod linux {
         OtherMachine,
         /// It names Okapi itself.
         Okapi,
-        /// The process holds nothing below the browser's directory: its
-        /// number went to another one, or its files cannot be read.
+        /// The process holds nothing of the browser's (its file lock open,
+        /// or a file below its directory): its number went to another one,
+        /// or its files cannot be read.
         NotTheBrowser,
         /// The file is locked, its holder unnamed: an open-file lock, a
         /// process gone, or several.
@@ -390,7 +391,7 @@ mod linux {
     /// Who holds `lock`, of `kind`, the lock of the browser whose user-data
     /// directory (a profile's, for a file lock) is `user_data`: a process is
     /// vouched for only when the lock names it, of this machine, and it holds
-    /// a file open below `user_data`.
+    /// open `lock` itself (a file lock) or a file below `user_data` (a link).
     #[must_use]
     pub fn holder(lock: &Path, kind: LockKind, user_data: &Path) -> Holder {
         let holder = match read(lock, kind) {
@@ -405,7 +406,7 @@ mod linux {
                 }
                 Opened::Gone => Holder::Absent,
                 Opened::Unknown => Holder::Unknown(UnknownHolder::Unreadable),
-                Opened::Process(process) if holds_below(pid, user_data) => {
+                Opened::Process(process) if is_the_browser(pid, lock, kind, user_data) => {
                     Holder::Process(RunningBrowser { pid, process })
                 }
                 Opened::Process(_) => Holder::Unknown(UnknownHolder::NotTheBrowser),
@@ -423,31 +424,70 @@ mod linux {
         holder
     }
 
-    /// Whether process `pid` has a file open below `directory`, compared by
-    /// path components (`google-chrome-beta` is not below `google-chrome`).
-    fn holds_below(pid: u32, directory: &Path) -> bool {
-        let descriptors = match fs::read_dir(format!("/proc/{pid}/fd")) {
-            Ok(descriptors) => descriptors,
+    /// Whether process `pid`, which `lock` names, is the browser.
+    fn is_the_browser(pid: u32, lock: &Path, kind: LockKind, user_data: &Path) -> bool {
+        match kind {
+            LockKind::FileLock => holds_file(pid, lock),
+            LockKind::Link | LockKind::SandboxedLink => holds_below(pid, user_data),
+        }
+    }
+
+    /// The files process `pid` holds open: each descriptor, and the path the
+    /// system gives it. A descriptor closed while listed is no file held:
+    /// skipped, said.
+    fn open_files(pid: u32) -> impl Iterator<Item = (PathBuf, PathBuf)> {
+        fs::read_dir(format!("/proc/{pid}/fd"))
+            .inspect_err(|error| tracing::info!(pid, %error, "open files of the lock holder unreadable"))
+            .into_iter()
+            .flatten()
+            .filter_map(move |descriptor| {
+                descriptor
+                    .and_then(|descriptor| {
+                        let descriptor = descriptor.path();
+                        let open = fs::read_link(&descriptor)?;
+                        Ok((descriptor, open))
+                    })
+                    .inspect_err(|error| tracing::debug!(pid, %error, "open file of the lock holder unreadable"))
+                    .ok()
+            })
+    }
+
+    /// Whether process `pid` has the very file `file` open, compared by
+    /// device and inode: a sandbox (a Flatpak) names it by another path, and
+    /// the kernel leads from a descriptor to the file whatever its mounts
+    /// (`proc_pid_get_link`).
+    fn holds_file(pid: u32, file: &Path) -> bool {
+        let identity = |metadata: &fs::Metadata| (metadata.dev(), metadata.ino());
+        let expected = match fs::symlink_metadata(file) {
+            Ok(metadata) => identity(&metadata),
             Err(error) => {
-                tracing::info!(pid, %error, "open files of the lock holder unreadable");
+                tracing::debug!(file = %file.display(), %error, "browser lock gone or unreadable");
                 return false;
             }
         };
+        // By its name first: reading another open file could wait on a mount
+        // that stopped answering.
+        open_files(pid)
+            .filter(|(_, open)| open.file_name() == file.file_name())
+            .any(|(descriptor, open)| match fs::metadata(&descriptor) {
+                Ok(metadata) => identity(&metadata) == expected,
+                Err(error) => {
+                    tracing::debug!(pid, open = %open.display(), %error, "open file of the lock holder unreadable");
+                    false
+                }
+            })
+    }
+
+    /// Whether process `pid` has a file open below `directory`, compared by
+    /// path components (`google-chrome-beta` is not below `google-chrome`).
+    fn holds_below(pid: u32, directory: &Path) -> bool {
         // As the system names its open files: through the links of its path
         // as given (a snap's `current`), read now.
         let directory = fs::canonicalize(directory).unwrap_or_else(|error| {
             tracing::debug!(directory = %directory.display(), %error, "browser directory not resolved: compared as given");
             directory.to_path_buf()
         });
-        // A descriptor closed while listed is no file held: skipped, said.
-        descriptors
-            .filter_map(|descriptor| {
-                descriptor
-                    .and_then(|descriptor| fs::read_link(descriptor.path()))
-                    .inspect_err(|error| tracing::debug!(pid, %error, "open file of the lock holder unreadable"))
-                    .ok()
-            })
-            .any(|open: PathBuf| open.starts_with(&directory))
+        open_files(pid).any(|(_, open)| open.starts_with(&directory))
     }
 
     #[cfg(test)]
@@ -575,18 +615,6 @@ mod linux {
                 panic!("the locking process is vouched for");
             };
             assert_eq!(running.pid(), browser.id());
-            let elsewhere = tempfile::tempdir().unwrap();
-            assert!(
-                matches!(
-                    holder(
-                        &lock,
-                        LockKind::FileLock,
-                        &elsewhere.path().canonicalize().unwrap()
-                    ),
-                    Holder::Unknown(UnknownHolder::NotTheBrowser)
-                ),
-                "never vouched for another profile's directory"
-            );
             browser.kill().unwrap();
             browser.wait().unwrap();
             assert!(
@@ -594,6 +622,100 @@ mod linux {
                 "closed, its file still there"
             );
             assert!(lock.exists());
+        }
+
+        /// The lock seen by another path, as a sandbox names it: the process
+        /// is vouched for by the file itself.
+        #[test]
+        fn a_profile_locked_through_another_path_is_vouched_for() {
+            let (_directory, profile, _file) = user_data();
+            let lock = profile.join(super::super::FIREFOX_LOCK);
+            fs::write(&lock, "").unwrap();
+            let elsewhere = tempfile::tempdir().unwrap();
+            let seen = elsewhere.path().join(super::super::FIREFOX_LOCK);
+            fs::hard_link(&lock, &seen).unwrap();
+            let mut browser = locking(&seen);
+            let pid = browser.id();
+            let below = holds_below(pid, &profile);
+            let held = holder(&lock, LockKind::FileLock, &profile);
+            browser.kill().unwrap();
+            browser.wait().unwrap();
+            assert!(!below, "none of its paths says so");
+            assert!(
+                matches!(&held, Holder::Process(running) if running.pid() == pid),
+                "{held:?}"
+            );
+        }
+
+        /// A Firefox in a sandbox of its own, as a Flatpak runs it: other
+        /// mounts, other pids.
+        #[test]
+        fn a_profile_locked_in_a_sandbox_is_vouched_for_then_closed() {
+            in_the_systems_pid_namespace();
+            let (_directory, profile, _file) = user_data();
+            let lock = profile.join(super::super::FIREFOX_LOCK);
+            fs::write(&lock, "").unwrap();
+            let sandbox = |command: &[&str]| {
+                let mut bwrap = Command::new("bwrap");
+                bwrap
+                    .args(["--die-with-parent", "--unshare-user", "--unshare-pid"])
+                    .args(["--ro-bind", "/", "/", "--proc", "/proc", "--bind"])
+                    .arg(&profile)
+                    .arg("/mnt")
+                    .args(command);
+                bwrap
+            };
+            if !sandbox(&["true"])
+                .status()
+                .is_ok_and(|status| status.success())
+            {
+                eprintln!("skipped: bwrap makes no sandbox here");
+                return;
+            }
+            let browser = sandbox(&["flock", "--no-fork", "/mnt/.parentlock", "sleep", "30"])
+                .spawn()
+                .unwrap();
+            let mut browser = once_locked(browser, &lock, |_| true);
+            let held = holder(&lock, LockKind::FileLock, &profile);
+            let Holder::Process(running) = held else {
+                browser.kill().unwrap();
+                browser.wait().unwrap();
+                panic!("not vouched for: {held:?}");
+            };
+            assert!(!holds_below(running.pid(), &profile), "its own paths");
+            running.terminate().unwrap();
+            browser.wait().unwrap();
+            assert!(!lock_is_live(&lock, LockKind::FileLock), "closed");
+        }
+
+        #[test]
+        fn only_the_very_file_a_process_holds_open_vouches_for_it() {
+            let (_directory, profile, file) = user_data();
+            let lock = profile.join(super::super::FIREFOX_LOCK);
+            fs::write(&lock, "").unwrap();
+            let elsewhere = tempfile::tempdir().unwrap();
+            let elsewhere = elsewhere.path().canonicalize().unwrap();
+            let anothers = elsewhere.join(super::super::FIREFOX_LOCK);
+            fs::write(&anothers, "").unwrap();
+
+            let mut other = holding(&anothers);
+            assert!(holds_file(other.id(), &anothers));
+            assert!(!holds_file(other.id(), &lock), "another profile's lock");
+            fs::rename(&anothers, elsewhere.join("replaced")).unwrap();
+            fs::write(&anothers, "").unwrap();
+            assert!(!holds_file(other.id(), &anothers), "replaced since");
+            other.kill().unwrap();
+            other.wait().unwrap();
+            assert!(!holds_file(other.id(), &lock), "a process gone");
+
+            let mut neighbour = holding(&file);
+            assert!(holds_below(neighbour.id(), &profile));
+            assert!(
+                !holds_file(neighbour.id(), &lock),
+                "a file of the profile, not its lock"
+            );
+            neighbour.kill().unwrap();
+            neighbour.wait().unwrap();
         }
 
         #[test]

@@ -37,11 +37,12 @@ export global OldWords {
 // One old version, ticked by a click, Space or Return.
 component OldRow inherits Rectangle {
     in property <OldVersionLine> line;
-    property <bool> toggles: !OldVersions.busy;
+    property <bool> toggles: !OldVersions.busy && !OldVersions.frozen;
     height: Theme.app-row-height;
     accessible-role: list-item;
     accessible-checkable: true;
     accessible-checked: line.checked;
+    accessible-enabled: root.toggles;
     accessible-label: @tr("{}, {}, {}", OldWords.title(line), OldWords.detail(line), OldWords.size(line));
     accessible-action-default => {
         if root.toggles {
@@ -74,6 +75,7 @@ component OldRow inherits Rectangle {
         spacing: Theme.spacing-m;
         CheckMark {
             checked: line.checked;
+            enabled: root.toggles;
             y: (parent.height - self.height) / 2;
         }
         Icon {
@@ -210,7 +212,7 @@ export component OldVersionsView inherits VerticalLayout {
         ActionButton {
             text: @tr("Retirer la sélection");
             kind: ButtonKind.danger;
-            enabled: OldVersions.checked-count > 0 && !OldVersions.busy;
+            enabled: OldVersions.checked-count > 0 && !OldVersions.busy && !OldVersions.frozen;
             clicked => {
                 OldVersions.retire();
             }

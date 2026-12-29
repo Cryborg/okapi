@@ -143,6 +143,23 @@ fn a_package_with_launchers_is_one_app_and_the_others_their_rest() {
 }
 
 #[test]
+fn a_launcher_in_a_subfolder_is_named_with_its_folders() {
+    let root = tempfile::tempdir().unwrap();
+    let places = debs(root.path());
+    write(
+        &places.dpkg.join("info/gimp.list"),
+        "/usr/share/applications/kde/gimp.desktop\n",
+    );
+    write(
+        &root.path().join("usr/share/applications/kde/gimp.desktop"),
+        &launcher("GIMP", ""),
+    );
+    let (apps, _) = apps(read_debs(&places, &reading(root.path())));
+    let gimp = apps.iter().find(|app| app.package == "gimp").unwrap();
+    assert_eq!(gimp.launchers, ["kde-gimp"]);
+}
+
+#[test]
 fn packages_are_not_read_while_dpkg_writes() {
     let root = tempfile::tempdir().unwrap();
     let places = debs(root.path());

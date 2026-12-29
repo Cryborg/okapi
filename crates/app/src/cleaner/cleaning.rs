@@ -1546,6 +1546,38 @@ mod tests {
     }
 
     #[test]
+    fn under_the_confirmation_what_rust_refuses_is_said_disabled() {
+        let sandbox = Sandbox::new();
+        sandbox.file("home/.cache/pip/old");
+        settle_files();
+        let (window, _screen) = on_cleaner(sandbox.read(&sandbox.root.join("state")));
+        button(&window, "Analyser").invoke_accessible_default_action();
+        watch_until(&window, |window| step(window) == ui::CleanerStep::Results);
+        let_the_screen_settle();
+        let enabled = || {
+            [
+                found(&window, "Cache de pip"),
+                button(&window, "Replier Applications"),
+                button(&window, "Nouvelle analyse"),
+                button(&window, "Tout désélectionner"),
+                button(&window, "Retour au choix des catégories"),
+                button(&window, "Nettoyer"),
+            ]
+            .map(|element| element.accessible_enabled().unwrap_or(true))
+        };
+        assert_eq!(enabled(), [true; 6]);
+        button(&window, "Nettoyer").invoke_accessible_default_action();
+        slint::platform::update_timers_and_animations();
+        assert_eq!(enabled(), [false; 6]);
+        // What Rust still does under it stays offered.
+        let why = why_button(&window, "Pourquoi c'est sans risque", "Cache de pip");
+        assert_ne!(why.accessible_enabled(), Some(false));
+        let_the_screen_settle();
+        button(&window, "Annuler").invoke_accessible_default_action();
+        assert_eq!(enabled(), [true; 6]);
+    }
+
+    #[test]
     fn a_group_left_to_choose_says_what_goes_and_stays_unchecked() {
         let sandbox = Sandbox::new();
         // A performance cache: left to the user's choice (invariant 5).
@@ -2721,6 +2753,10 @@ mod tests {
             found(&window, "Cache de pip").accessible_checked(),
             Some(true),
             "the results frozen under the question"
+        );
+        assert_eq!(
+            found(&window, "Cache de pip").accessible_enabled(),
+            Some(false)
         );
         button(&window, "Ignorer Chrome").invoke_accessible_default_action();
         assert!(!asking(&window));
@@ -4307,6 +4343,11 @@ mod tests {
         let cleaner = window.global::<ui::Cleaner>();
         cleaner.invoke_obtain_rights();
         assert_eq!(cleaner.get_rights_step(), ui::RightsStep::Preparing);
+        assert_eq!(
+            button(&window, "Nettoyer").accessible_enabled(),
+            Some(false),
+            "nothing changes while the rights are asked for"
+        );
         // Said once, by its banner: its written words are silent.
         assert_eq!(
             ElementHandle::find_by_accessible_label(

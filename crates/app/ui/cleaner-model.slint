@@ -270,6 +270,10 @@ export global Cleaner {
     in property <bool> browser-asking;
     in property <string> browser-name;
     in property <BrowserStep> browser-step;
+    // Rust changes nothing that is checked or cleaned behind the
+    // confirmation or the question, nor while the rights are asked for.
+    out property <bool> frozen: self.confirming || self.browser-asking
+        || self.rights-step != RightsStep.idle;
 
     // The cleaning under way, step by step; ended, what each came to.
     in property <[CleanStep]> clean-steps;

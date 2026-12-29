@@ -1403,6 +1403,7 @@ fn folder_by_name(entry: &str) -> Examined {
         "/documents" => ui::PathKind::Personal,
         "/corbeille" => ui::PathKind::Trash,
         "/corbeille-illisible" => ui::PathKind::TrashUnknown,
+        "/navigateur" | "/navigateur/profil" => ui::PathKind::Browser,
         "/autre" => ui::PathKind::NotOwned,
         "/cle" => ui::PathKind::Unsure,
         _ => ui::PathKind::Folder,
@@ -1459,6 +1460,7 @@ fn a_folder_to_clean_is_added_only_when_an_analysis_would_walk_it() {
         ("/documents", ui::EntryError::Personal),
         ("/corbeille", ui::EntryError::Trash),
         ("/corbeille-illisible", ui::EntryError::TrashUnknown),
+        ("/navigateur", ui::EntryError::Browser),
         ("/autre", ui::EntryError::NotOwned),
         ("/cle", ui::EntryError::Unsure),
         ("relatif", ui::EntryError::Invalid),
@@ -1589,6 +1591,22 @@ fn the_engine_judges_a_folder_to_clean_as_a_scan_would() {
         Ok(ui::PathKind::Protected),
         "the session's home folder"
     );
+}
+
+#[test]
+fn a_folder_of_a_browsers_says_so_in_the_field_and_on_its_line() {
+    let sandbox = Sandbox::new();
+    sandbox.write(r#"{"version": 1, "customFolders": ["/navigateur"]}"#);
+    let (window, screens) = sandbox.window_judging_folders();
+    examined(&screens);
+    assert_eq!(kind(&window, "/navigateur"), "Navigateur");
+    type_and_add_folder(&window, "/navigateur/profil");
+    assert!(shows(
+        &window,
+        "Un navigateur range ses données dans ce dossier : choisissez-en un autre."
+    ));
+    written(&screens);
+    assert_eq!(sandbox.settings().custom_folders, ["/navigateur"]);
 }
 
 #[test]

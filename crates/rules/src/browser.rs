@@ -246,6 +246,14 @@ impl ChromiumBrowser {
     pub fn installs(&self) -> &[ChromiumInstall] {
         &self.installs
     }
+
+    /// The directories it keeps its data in, profiles and caches alike, in
+    /// every installation.
+    pub fn template_paths(&self) -> impl Iterator<Item = &TemplatePath> {
+        self.installs
+            .iter()
+            .flat_map(|install| std::iter::once(install.base()).chain(install.cache()))
+    }
 }
 
 /// A Chromium-based browser as written: its own installation's paths, and
@@ -385,6 +393,14 @@ impl FirefoxBrowser {
     #[must_use]
     pub fn installs(&self) -> &[FirefoxInstall] {
         &self.installs
+    }
+
+    /// The directories it keeps its data in, profiles and caches alike, in
+    /// every installation.
+    pub fn template_paths(&self) -> impl Iterator<Item = &TemplatePath> {
+        self.installs
+            .iter()
+            .flat_map(|install| install.bases().iter().chain([install.cache()]))
     }
 }
 
@@ -614,13 +630,8 @@ impl BrowserRules {
         let chromium = self
             .chromium
             .iter()
-            .flat_map(ChromiumBrowser::installs)
-            .flat_map(|install| std::iter::once(install.base()).chain(install.cache()));
-        let firefox = self
-            .firefox
-            .iter()
-            .flat_map(FirefoxBrowser::installs)
-            .flat_map(|install| install.bases().iter().chain([install.cache()]));
+            .flat_map(ChromiumBrowser::template_paths);
+        let firefox = self.firefox.iter().flat_map(FirefoxBrowser::template_paths);
         chromium
             .chain(firefox)
             .chain(self.safari.iter().map(SafariPaths::cache))

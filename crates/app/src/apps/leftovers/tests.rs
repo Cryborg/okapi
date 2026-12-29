@@ -309,8 +309,26 @@ fn nothing_goes_unchecked_and_what_is_checked_goes_once_confirmed() {
         button(&window, "Mettre à la corbeille").accessible_enabled(),
         Some(true)
     );
+    let lines_enabled = || {
+        i_slint_backend_testing::ElementHandle::find_by_element_type_name(&window, "LeftoverRow")
+            .map(|line| line.accessible_enabled())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(lines_enabled(), [Some(true); 2]);
     tab(&window).invoke_trash();
     assert!(tab(&window).get_confirming());
+    slint::platform::update_timers_and_animations();
+    assert_eq!(lines_enabled(), [Some(false); 2]);
+    // The page's button, under the confirmation's of the same name.
+    assert!(
+        i_slint_backend_testing::ElementHandle::find_by_accessible_label(
+            &window,
+            "Mettre à la corbeille"
+        )
+        .any(|button| button.accessible_enabled() == Some(false))
+    );
+    tab(&window).invoke_toggle(1);
+    assert_eq!(tab(&window).get_checked_count(), 1, "as confirmed");
     assert!(
         sandbox.home.join("snap/spotify").exists(),
         "not before the yes"
@@ -855,6 +873,18 @@ fn a_copy_is_forgotten_only_once_confirmed_by_its_identifier_then_told_and_read_
     assert!(tab(&window).get_forget_asking());
     assert_eq!(tab(&window).get_forget_name(), "nordvpn");
     assert!(asked.lock().unwrap().is_empty(), "not before the yes");
+    window.global::<ui::Apps>().set_tab(ui::AppsTab::Leftovers);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(
+        button(&window, "Oublier la copie de nordvpn").accessible_enabled(),
+        Some(false)
+    );
+    tab(&window).invoke_toggle(0);
+    assert_eq!(
+        tab(&window).get_checked_count(),
+        0,
+        "no box ticked under the question"
+    );
     tab(&window).invoke_cancel_forget();
     assert!(!tab(&window).get_forget_asking());
     tab(&window).invoke_forget(1);

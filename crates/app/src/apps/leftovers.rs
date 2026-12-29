@@ -337,10 +337,11 @@ impl AppsScreen {
         {
             let mut state = self.0.borrow_mut();
             let leftovers = &mut state.leftovers;
-            if leftovers.busy() {
+            // A confirmation names what is checked: it never changes under it.
+            if leftovers.acting() {
                 tracing::info!(
                     index,
-                    "a box ticked while the leftovers are read or moved: refused"
+                    "a box ticked while the leftovers are read, moved or confirmed: refused"
                 );
                 return;
             }

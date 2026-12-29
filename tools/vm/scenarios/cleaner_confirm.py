@@ -38,16 +38,13 @@ DOCKER = "Cache de construction Docker"
 DOCKER_SOCKET = "/run/docker.sock"
 CANCEL = "Annuler"
 SELECTED_PATTERN = r"^Éléments : (\d+) sur \d+$"
-SAID_PATTERN = (r"^Taille : (.+)\. Éléments : (\d+)\. Rien ne passe par la corbeille : cette action est "
-                r"irréversible\.$")
+SAID_PATTERN = r"^Taille : (.+)\. Éléments : (\d+)\. Rien ne passe par la corbeille\.$"
 SENTENCES = {
     TRASH: "Ce qui part de la corbeille ne pourra plus être restauré.",
     GPU_CACHE: ("Les caches retirés seront recréés : ce qui s'en sert démarrera un peu plus lentement la "
                 "prochaine fois."),
     DOCKER: "Docker élaguera son cache de construction : ce qui part n'est connu qu'après.",
-    cleaner.CRASH_REPORTS: ("Une fenêtre du système peut vous demander votre mot de passe pour les éléments "
-                            "administrateur. Ils sont mesurés de nouveau juste avant d'être retirés : leur nombre a "
-                            "pu changer depuis l'obtention des droits."),
+    cleaner.CRASH_REPORTS: "Le système peut vous demander votre mot de passe.",
 }
 PLACES = {TRASH: ["Système"], cleaner.CRASH_REPORTS: ["Système"], GPU_CACHE: ["Navigateurs", CHROME],
           DOCKER: ["Applications"]}

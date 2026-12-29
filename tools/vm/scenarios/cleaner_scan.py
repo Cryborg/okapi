@@ -14,10 +14,6 @@ from okapivm.bench import Bench
 TAGS = ["cleaner"]
 
 NOTHING = "Rien à nettoyer"
-NOTHING_SAID = ("Okapi a regardé les catégories choisies et n'a rien trouvé de récupérable. Les fichiers récents "
-                "et vos exclusions ont été laissés de côté, comme toujours.")
-NOTHING_READABLE_SAID = ("Okapi n'a rien trouvé de récupérable dans ce qu'il a pu lire. Les fichiers récents et vos "
-                         "exclusions ont été laissés de côté, comme toujours.")
 REMARKS_PATTERN = r"^Remarques de l'analyse : [1-9]\d*\. Le détail est dans le journal\.$"
 OTHER_CATEGORIES = "Choisir d'autres catégories"
 STEAM_LOGS = "~/.local/share/Steam/logs"
@@ -39,9 +35,10 @@ CANCELLED_EVENTS = {"analysis cancelled by the user", "analysis cancelled: back 
 def nothing_to_clean(bench: Bench) -> None:
     cleaner.choose(bench, "Jeux")
     title = cleaner.analyze(bench)
-    bench.ui.wait(NOTHING_SAID)
+    bench.ui.wait(OTHER_CATEGORIES, role=cleaner.BUTTON)
+    remarks = bench.ui.find(pattern=REMARKS_PATTERN)
     scan = cleaner.last_scan(bench)
-    bench.check(title == NOTHING and scan["entries"] == 0 and scan["issues"] == 0,
+    bench.check(title == NOTHING and not remarks and scan["entries"] == 0 and scan["issues"] == 0,
                 f"CLN-008: « {NOTHING} » for « Jeux » on a fresh machine, nothing counted ({scan})")
     bench.screenshot("rien-a-nettoyer")
     bench.ui.click(OTHER_CATEGORIES, role=cleaner.BUTTON)
@@ -49,8 +46,7 @@ def nothing_to_clean(bench: Bench) -> None:
 
     bench.user(f"mkdir -p -- {common.shell_path(STEAM_LOGS)} && chmod 000 -- {common.shell_path(STEAM_LOGS)}")
     title = cleaner.analyze(bench)
-    bench.ui.wait(NOTHING_READABLE_SAID)
-    remarks = bench.ui.find(pattern=REMARKS_PATTERN)
+    remarks = bench.ui.wait(pattern=REMARKS_PATTERN)
     scan = cleaner.last_scan(bench)
     bench.check(title == NOTHING and bool(remarks) and scan["entries"] == 0 and scan["issues"] >= 1,
                 f"CLN-008: « {NOTHING} » with its remarks when Steam's logs are unreadable ({remarks}, {scan})")

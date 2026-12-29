@@ -86,7 +86,7 @@ def listed(bench: Bench) -> None:
     bench.check(f"composants snap : {components} (" in summary,
                 f"APP-001: « {apps.SYSTEM} » counts the {components} snaps without application ({summary!r})")
     bench.ui.click(apps.WHAT_IS_IT, role=apps.BUTTON)
-    bench.check(any(text.startswith("Ce qui fait tourner le système et les applis sans apparaître dans le menu")
+    bench.check(any(text.startswith("Ce sont des bibliothèques, des environnements communs aux applis")
                     for text in apps.labels(bench)), "APP-001: « C'est quoi ? » tells what they are")
     bench.ui.click(apps.WHAT_IS_IT, role=apps.BUTTON)
 
@@ -148,8 +148,7 @@ def details(bench: Bench) -> None:
 
 def refused_in_advance(bench: Bench) -> None:
     apps.open_detail(bench, REQUIRED.name)
-    bench.check(f"Le bureau a besoin de {REQUIRED.name} pour fonctionner. Okapi ne propose donc pas de la "
-                f"désinstaller." in apps.labels(bench) and not bench.ui.find(apps.UNINSTALL, role=apps.BUTTON),
+    bench.check(f"Le bureau a besoin de {REQUIRED.name} pour fonctionner." in apps.labels(bench) and not bench.ui.find(apps.UNINSTALL, role=apps.BUTTON),
                 f"APP-006: {REQUIRED.name}, Priority: required, is not offered to uninstall")
     bench.ui.click(apps.CLOSE_DETAIL, role=apps.BUTTON)
     apps.open_detail(bench, "Okapi Vm Mine", query="Okapi")

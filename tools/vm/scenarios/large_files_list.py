@@ -31,6 +31,9 @@ ISO, FLAC, LINKED, ZIP, FILM = LARGE
 OTHER_NAME = f"{DOCUMENTS}/autre-nom.bin"
 HOLE = f"{DOCUMENTS}/creux.raw"
 HOLE_SIZE = "1G"
+# Under the 50 Mo a large file takes.
+SMALL = f"{DOCUMENTS}/petit.bin"
+SMALL_MEBIBYTES = 46
 SIZE = "Taille minimale"
 KIND = "Type"
 AGE = "Date de modification"
@@ -38,7 +41,7 @@ CLEAR = "Effacer les filtres"
 # The empty list says it again, after the filters bar.
 EMPTY_STATE_CLEAR_INDEX = 1
 NONE_MATCH = "Aucun fichier ne correspond à ces filtres"
-STILL_THERE = f"Les {len(LARGE)} gros fichiers trouvés sont toujours là : changez la taille, le type ou la date pour les revoir."
+STILL_THERE = f"Les filtres cachent les {len(LARGE)} gros fichiers trouvés."
 OTHER_NAMES = "case désactivée : A d'autres noms : le retirer ne libérerait rien"
 NO_TRASH = "case désactivée : Pas de corbeille sur ce disque"
 TRASH_CONFIRMATION = r"^Mettre 2 fichiers à la corbeille \?$"
@@ -84,7 +87,8 @@ def run(bench: Bench) -> None:
     bench.user(" && ".join(
         [f"fallocate -l {megabytes * files.MEBIBYTE} -- {path} && touch -d '{age}' -- {path}"
          for path, (megabytes, age) in LARGE.items()]
-        + [f"ln -- {LINKED} {OTHER_NAME}", f"truncate --size={HOLE_SIZE} -- {HOLE}"]))
+        + [f"fallocate -l {SMALL_MEBIBYTES * files.MEBIBYTE} -- {SMALL}", f"ln -- {LINKED} {OTHER_NAME}",
+           f"truncate --size={HOLE_SIZE} -- {HOLE}"]))
     bench.log("five large files, one with two names, one on FAT, a hole of 1 GiB")
     digests = {path: files.checksum(bench, path) for path in (ISO, FILM)}
 
@@ -105,8 +109,8 @@ def what_is_listed(bench: Bench) -> None:
     bench.check(HOLE not in shown, f"GRF-001: the hole of {HOLE_SIZE}, holding nothing, is no large file")
     bench.check(sum(path in (LINKED, OTHER_NAME) for path in shown) == 1,
                 "GRF-001: a file with two names is listed once")
-    said = bench.ui.find(pattern=rf"^{len(LARGE)} fichiers de plus de 50,0 Mo, ", role="label")
-    bench.check(bool(said), f"GRF-001: « {len(LARGE)} fichiers de plus de 50,0 Mo »")
+    bench.check(SMALL not in shown, f"GRF-001: a file of {SMALL_MEBIBYTES} MiB is no large file")
+    bench.check(bool(bench.ui.find(f"{len(LARGE)} fichiers", role="label")), f"GRF-001: « {len(LARGE)} fichiers »")
 
 
 def shut_boxes(bench: Bench) -> None:

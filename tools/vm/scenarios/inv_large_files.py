@@ -127,7 +127,7 @@ def one_move_at_a_time(bench: Bench) -> None:
     ]))
     bench.log(f"{MANY_COPIES} copies of a hole of 1 MiB on the Desktop, one in Documents")
     race_digest = files.checksum(bench, f"{DOWNLOADS}/{RACE}")
-    files.search_again(bench, done=r"^\d+ fichiers? de plus de ")
+    files.search_again(bench, done=files.LARGE_FILES_FOUND)
     bench.ui.click(pattern=files.file_row(f"{DOWNLOADS}/{RACE}"), role="check-box")
     files.search(bench, files.DUPLICATES, "Documents", "Bureau")
     mark = len(common.journal(bench))

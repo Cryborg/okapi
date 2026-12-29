@@ -19,7 +19,7 @@ ADMINISTRATOR = "Administrateur"
 # stands, or how many groups wait for the rights.
 STILL_WAITING = "Groupes qui les demandent toujours : "
 BANNER_PATTERN = ("Groupes qui|Préparation de la demande|Saisissez le mot de passe|Analyse avec les droits"
-                  "|Annulation de la demande")
+                  "|Annulation de la demande|Fermez la fenêtre du système")
 WAITING_COUNT = re.compile(r"(?:administrateur|toujours) : (\d+)\.$")
 HELPER_ACCEPTED = "request accepted"
 

@@ -47,7 +47,7 @@ NOT_SEARCHED = "folder not searched"
 PROJECT_NOT_SEARCHED = "project: not searched"
 MOUNT_NOT_ENTERED = "mount not entered"
 STOPPED_BY_THE_USER = "duplicate search stopped by the user"
-STOPPED = "Recherche arrêtée. Rien n'a été gardé : une nouvelle recherche repart du début."
+STOPPED = "Recherche arrêtée."
 MANY = 300
 MANY_SIZE = 100 * files.MEBIBYTE
 COMPARING = r"^Comparaison du contenu… "
@@ -105,7 +105,7 @@ def never_searched(bench: Bench) -> None:
     """DBL-001, DBL-004."""
     mark = len(common.journal(bench))
     bench.ui.click("Rechercher", role="button")
-    bench.ui.wait(pattern=r"^Groupes : ", role="label", timeout=files.SEARCH_TIMEOUT_SECONDS)
+    bench.ui.wait(pattern=files.DUPLICATES_FOUND, role="label", timeout=files.SEARCH_TIMEOUT_SECONDS)
     bench.screenshot("dossier-personnel-groupes")
     outside = group_named(bench, "outside.bin")
     bench.check(len(outside) == 1 and ", 2 copies de " in outside[0],
@@ -197,7 +197,7 @@ def no_personal_folder(bench: Bench) -> None:
                 f"DBL-013: « {NO_FOLDER_FOUND} », only the home folder offered ({boxes})")
     files.choose_folders(bench, whole_home=True)
     bench.ui.click("Rechercher", role="button")
-    bench.ui.wait(pattern=r"^Groupes : ", role="label", timeout=files.SEARCH_TIMEOUT_SECONDS)
+    bench.ui.wait(pattern=files.DUPLICATES_FOUND, role="label", timeout=files.SEARCH_TIMEOUT_SECONDS)
     asked = [box["name"] for box in bench.ui.find(role="check-box") if files.checked(box)]
     bench.check(not asked, f"DBL-013: nothing checked beforehand ({asked})")
     bench.ui.click("Sélection rapide", role="button")

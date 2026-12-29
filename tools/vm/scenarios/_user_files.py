@@ -12,6 +12,9 @@ from okapivm.bench import Bench, ScenarioFailure
 DUPLICATES = "Doublons"
 LARGE_FILES = "Gros fichiers"
 SEARCH_TIMEOUT_SECONDS = 300
+# The line that heads each screen's result, or the title of an empty one.
+DUPLICATES_FOUND = r"^\d[\d,]* \S+ en double dans |^Aucun doublon"
+LARGE_FILES_FOUND = r"^\d[\d,]* \S+ dans .+, (à l'instant|il y a \d+ min)\.$|^Aucun "
 TRASH_TIMEOUT_SECONDS = 120
 MEBIBYTE = 1024 * 1024
 HOME = "/home/tester"
@@ -90,12 +93,11 @@ def search(bench: Bench, screen: str, *folders: str, whole_home: bool = False, d
         bench.ui.click("Changer les dossiers", role="button")
     choose_folders(bench, *folders, whole_home=whole_home)
     bench.ui.click("Rechercher", role="button")
-    finished = done or (r"^Groupes : |^Aucun doublon" if screen == DUPLICATES
-                        else r"^\d+ fichiers? de plus de |^Aucun ")
+    finished = done or (DUPLICATES_FOUND if screen == DUPLICATES else LARGE_FILES_FOUND)
     bench.ui.wait(pattern=finished, role="label", timeout=SEARCH_TIMEOUT_SECONDS)
 
 
-def search_again(bench: Bench, done: str = r"^Groupes : |^Aucun doublon") -> None:
+def search_again(bench: Bench, done: str = DUPLICATES_FOUND) -> None:
     bench.ui.click("Rechercher à nouveau", role="button")
     bench.ui.wait(pattern=done, role="label", timeout=SEARCH_TIMEOUT_SECONDS)
 

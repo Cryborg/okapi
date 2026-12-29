@@ -214,12 +214,11 @@ def no_source(bench: Bench) -> None:
     bench.advance_clock(READ_AGAIN_SECONDS)
     mark = len(common.journal(bench))
     open_again(bench)
-    said = [bench.ui.wait("Okapi ne trouve pas de gestionnaire de mises à jour sur ce système.",
-                          timeout=updates.SEARCH_TIMEOUT_SECONDS),
-            bench.ui.wait("Okapi lit les mises à jour d'apt (PackageKit) et de snap. Aucun des deux n'a été trouvé ici.")]
+    said = bench.ui.wait("Okapi ne trouve pas de gestionnaire de mises à jour sur ce système.",
+                         timeout=updates.SEARCH_TIMEOUT_SECONDS)
     bench.screenshot("aucune-source")
     absent = [event["message"] for event in (common.traced(bench, "no PackageKit on this system", mark)
                                              + common.traced(bench, "no snapd on this system", mark))]
     activatable = bench.root("busctl list --activatable --no-legend")
-    bench.check(all(said) and len(absent) == 2 and PACKAGEKIT_NAME not in activatable,
+    bench.check(bool(said) and len(absent) == 2 and PACKAGEKIT_NAME not in activatable,
                 f"MAJ-004: neither PackageKit nor snapd found, and the page says so ({absent})")

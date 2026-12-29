@@ -129,7 +129,7 @@ Le banc de `bdae0b3` ne sait que cliquer, attendre, lancer des commandes et avan
 | ADM-003 | Étapes « Préparation… », « Saisissez le mot de passe dans la fenêtre du système… », « Analyse avec les droits administrateur… » et « Annuler » visible | polkit avec mot de passe (BIB-07) → texte pendant la fenêtre | `admin_rights` | oui |
 | ADM-004 | Fenêtre de mot de passe fermée : « L'authentification a été annulée. », groupes toujours demandés | BIB-07 clic « Annuler » de gnome-shell → texte ; rien dans `/var/crash` touché | `admin_rights` | oui (BIB-07) |
 | ADM-005 | Polkit refuse après l'analyse : « Les droits administrateur ont été refusés… » | règle polkit `NO` posée entre l'analyse et la demande → texte | `admin_rights` | oui |
-| ADM-006 | « Annuler » avant la fenêtre et pendant : « Annulation de la demande des droits… » / « …une fois la fenêtre du système fermée. » | annuler pendant la fenêtre, puis la fermer → aucun scan root dans le journal du helper | `admin_rights` | oui |
+| ADM-006 | « Annuler » avant la fenêtre et pendant : « Annulation de la demande des droits… » / « Fermez la fenêtre du système pour terminer l'annulation. » | annuler pendant la fenêtre, puis la fermer → aucun scan root dans le journal du helper | `admin_rights` | oui |
 | ADM-007 | Helper absent : « L'assistant administrateur n'est pas installé… », pkexec pas lancé | ssh root : retirer `/usr/libexec/okapi/okapi-helper` → texte ; `journal.txt` sans pkexec | `admin_helper_install` | oui |
 | ADM-008 | Helper d'une autre version : « …n'est pas à jour : réinstallez Okapi. » | remplacer par un script root qui répond `refused: unsupportedVersion` (binaire d'un commit antérieur à la version 5 du protocole) | `admin_helper_install` | partiel : demande un helper d'une autre version, construit d'un vieux commit |
 | ADM-009 | Réponse illisible : « L'assistant administrateur a échoué. » | helper remplacé par un binaire qui écrit `x` (root, même chemin) → texte | `admin_helper_install` | oui |
@@ -336,7 +336,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | Id | Vérifie | Montage en VM | Scénario | VM |
 |---|---|---|---|---|
 | DBL-001 | « Où chercher ? » : dossiers personnels cochés, « Dossier personnel » coche et désactive les sous-dossiers | page Doublons → états | `duplicates_search` | oui |
-| DBL-002 | Recherche : progression « Ouverture des dossiers… », « Liste des fichiers… », « Comparaison du contenu… », « Arrêter » → « Recherche arrêtée. Rien n'a été gardé » | 2 000 fichiers de 1 Mio → arrêter | `duplicates_search` | oui |
+| DBL-002 | Recherche : progression « Ouverture des dossiers… », « Liste des fichiers… », « Comparaison du contenu… », « Arrêter » → « Recherche arrêtée. » | 2 000 fichiers de 1 Mio → arrêter | `duplicates_search` | oui |
 | DBL-003 | Ce qui est comparé : 1 Mio et plus, même contenu ; pas un fichier de même taille au contenu différent, ni un même début et une même fin | trios fabriqués → groupes justes | `duplicates_search` | oui |
 | DBL-004 | Jamais parcourus : dossiers cachés, projets, `~/snap`, corbeille, liens, autres montages, exclusions | une copie dans chacun → absente | `duplicates_search` | oui |
 | DBL-005 | « Aucun doublon dans ces dossiers », « Chercher dans d'autres dossiers » | dossiers sans doublon | `duplicates_search` | oui |
@@ -353,13 +353,13 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 
 | Id | Vérifie | Montage en VM | Scénario | VM |
 |---|---|---|---|---|
-| GRF-001 | Fichiers de 50 Mo et plus sur le disque, un fichier creux de 1 Go vide n'est pas « gros », un fichier à plusieurs noms listé une fois | `fallocate` 60 Mo, `truncate` 1 Go, lien dur → liste | `large_files_list` | oui |
+| GRF-001 | Fichiers de 50 Mo et plus sur le disque, un fichier creux de 1 Go vide n'est pas « gros », un fichier à plusieurs noms listé une fois | `fallocate` 60 Mo, `truncate` 1 Go, lien dur, un fichier de 46 Mio → liste | `large_files_list` | oui |
 | GRF-002 | Filtres « Taille minimale », « Type », ancienneté, « Effacer les filtres », états vides | chaque filtre → liste ; « Aucun fichier ne correspond à ces filtres » | `large_files_list` | oui |
 | GRF-003 | Tri « Taille », « Date de modification » | ordre | `large_files_list` | oui |
 | GRF-004 | Une case suit son fichier quand filtres ou tri changent | cocher, trier, filtrer → toujours le même fichier coché | `large_files_list` | oui |
 | GRF-005 | Case désactivée : « A d'autres noms… », « Pas de corbeille sur ce disque » | lien dur, autre disque | `large_files_list` | oui |
 | GRF-006 | « Mettre {n} fichier à la corbeille ? », reçu, fichier dans la corbeille | confirmer | `large_files_list` | oui |
-| GRF-007 | Le fichier trouvé hors filtre est dit toujours là | « Le gros fichier trouvé est toujours là… » | `large_files_list` | oui |
+| GRF-007 | Le fichier trouvé hors filtre est dit toujours là | « Les filtres cachent le gros fichier trouvé. » | `large_files_list` | oui |
 
 ### DSK : espace disque
 
@@ -405,7 +405,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | RST-001 | Proposés : `~/snap/<nom>` sans snap, `~/.var/app/<id>` sans flatpak ; libellés « (snap désinstallé) », « (aucun snap de ce nom) » | dossiers fabriqués ; un snap installé puis retiré → libellés | `apps_leftovers` | oui |
 | RST-002 | Écartés : montage, fichier d'un autre compte, illisible (« {} dossiers ne sont pas proposés par sécurité ») | trois cas | `apps_leftovers` | oui |
 | RST-003 | « Trop de fichiers pour être vérifié » | reste de 200 000 fichiers | `apps_leftovers` | oui |
-| RST-004 | Réglages système des debs désinstallés : lecture seule, « Gardés pour une réinstallation » | `.deb` factice avec conffile, `dpkg -r` (sans purge) | `apps_leftovers` | oui |
+| RST-004 | Réglages système des debs désinstallés : lecture seule, « Okapi n'y touche pas. » | `.deb` factice avec conffile, `dpkg -r` (sans purge) | `apps_leftovers` | oui |
 | RST-005 | « Mettre à la corbeille », confirmation, reçu, dossier dans la corbeille | confirmer | `apps_leftovers` | oui |
 | RST-006 | Erreurs : réglages illisibles, dossiers XDG invérifiables, snaps ou flatpaks invérifiables | un cas par relance | `apps_leftovers` | oui |
 | RST-007 | Copies de snapd : « Copie automatique de {}, faite {} », « Oublier », « Oublier la copie de {} ? », `forget`, « Copie de {} oubliée » | snap local retiré sans purge → copie ; oublier → `snap saved` vide | `apps_snap_copies` | oui |
@@ -430,7 +430,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | MAJ-001 | Recherche à l'ouverture si la dernière date de plus de 5 min ; « Rechercher maintenant » rafraîchit le cache | dépôt apt local (BIB-10) avec une version plus récente du `.deb` factice → ligne | `updates_check` | oui |
 | MAJ-002 | Liste « Paquets à mettre à jour, sécurité d'abord », « Sécurité », « Retenue », « Afficher les {} autres » | dépôt avec une suite `-security` et un paquet retenu (`apt-mark hold`) ; la même version dans une suite `-updates` et dans `-security`, comme Ubuntu | `updates_check`, `updates_security` | oui |
 | MAJ-003 | Listes apt anciennes (plus de 7 jours) | horloge +8 j | `updates_check` | oui |
-| MAJ-004 | Aucune source : « Okapi lit les mises à jour d'apt (PackageKit) et de snap. Aucun des deux… » | masquer packagekit et snapd | `updates_check` | oui |
+| MAJ-004 | Aucune source : « Okapi ne trouve pas de gestionnaire de mises à jour sur ce système. » | masquer packagekit et snapd | `updates_check` | oui |
 | MAJ-005 | « Tout mettre à jour » : simulation, polkit, progression, « {} mises à jour installées », ligne `update` dans l'historique | dépôt signé (clé de confiance) → `dpkg -s` dit la nouvelle version | `updates_install` | oui |
 | MAJ-006 | Paquets non signés refusés : « Des paquets ne sont pas signés par une source de confiance. » | dépôt `trusted=yes` sans signature | `updates_install` | oui |
 | MAJ-007 | Mise à jour qui retire des paquets : modale « Cette mise à jour retire {} paquets », « Annuler » ne fait rien | nouvelle version en `Conflicts` avec un paquet installé | `updates_install` | oui |

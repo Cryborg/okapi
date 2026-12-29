@@ -416,10 +416,10 @@ export global Words {
             return @tr("Les droits administrateur ont été refusés, ou la demande n'a pas pu aboutir. Le détail est dans le journal.");
         }
         if problem == RightsProblem.not-installed {
-            return @tr("L'assistant administrateur n'est pas installé : lancez packaging/linux/install-helper.sh.");
+            return @tr("L'assistant administrateur n'est pas installé : réinstallez Okapi.");
         }
         if problem == RightsProblem.outdated {
-            return @tr("L'assistant administrateur installé n'est pas à jour : relancez packaging/linux/install-helper.sh.");
+            return @tr("L'assistant administrateur installé n'est pas à jour : réinstallez Okapi.");
         }
         if problem == RightsProblem.app-outdated {
             return @tr("Okapi est plus ancien que son assistant administrateur : mettez Okapi à jour.");

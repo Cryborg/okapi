@@ -31,8 +31,8 @@ STAGED_HELPER = "/var/tmp/okapi-vm-helper"
 # What the interface traces once pkexec runs (`elevation.rs`).
 LAUNCHED = "helper launched"
 
-NOT_INSTALLED = "L'assistant administrateur n'est pas installé : lancez packaging/linux/install-helper.sh."
-OUTDATED = "L'assistant administrateur installé n'est pas à jour : relancez packaging/linux/install-helper.sh."
+NOT_INSTALLED = "L'assistant administrateur n'est pas installé : réinstallez Okapi."
+OUTDATED = "L'assistant administrateur installé n'est pas à jour : réinstallez Okapi."
 FAILED = "L'assistant administrateur a échoué. Le détail est dans le journal."
 
 

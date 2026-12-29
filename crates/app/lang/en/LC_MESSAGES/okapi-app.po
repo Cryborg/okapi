@@ -629,12 +629,12 @@ msgid "Les droits administrateur ont été refusés, ou la demande n'a pas pu ab
 msgstr "Administrator rights were refused, or the request could not go through. The detail is in the log."
 
 msgctxt "Words"
-msgid "L'assistant administrateur n'est pas installé : lancez packaging/linux/install-helper.sh."
-msgstr "The administrator's helper is not installed: run packaging/linux/install-helper.sh."
+msgid "L'assistant administrateur n'est pas installé : réinstallez Okapi."
+msgstr "The administrator's helper is not installed: reinstall Okapi."
 
 msgctxt "Words"
-msgid "L'assistant administrateur installé n'est pas à jour : relancez packaging/linux/install-helper.sh."
-msgstr "The administrator's helper installed is out of date: run packaging/linux/install-helper.sh again."
+msgid "L'assistant administrateur installé n'est pas à jour : réinstallez Okapi."
+msgstr "The administrator's helper installed is out of date: reinstall Okapi."
 
 msgctxt "Words"
 msgid "Okapi est plus ancien que son assistant administrateur : mettez Okapi à jour."

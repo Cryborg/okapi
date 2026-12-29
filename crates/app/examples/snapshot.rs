@@ -441,7 +441,7 @@ fn receipt(window: &ui::AppWindow) {
 /// The History screen, an installation of updates chosen.
 fn history_update(window: &ui::AppWindow, language: Language) {
     history(window, false, language);
-    window.global::<ui::History>().set_chosen(1);
+    window.global::<ui::History>().set_chosen(2);
 }
 
 /// The History screen: a few days of cleanings, updates and uninstallations, the
@@ -591,6 +591,8 @@ fn history_updates(today: impl Fn(i32, i32) -> ui::Moment) -> [ui::HistoryRow; 2
             update_end: ui::UpdateEnd::Done,
             update_installed: 2,
             restart_required: true,
+            added_packages: "linux-image-7.0.0-49-generic, linux-modules-7.0.0-49-generic, linux-modules-extra-7.0.0-49-generic".into(),
+            removed_packages: "libssl3".into(),
             updated: ModelRc::new(VecModel::from(system)),
             ..ui::HistoryRow::default()
         },
@@ -1273,8 +1275,21 @@ fn snap_line(
     }
 }
 
-/// The updates screen: `pending` (folded or not), `searching`, `uptodate`
-/// or `locked`.
+/// The state of the updates screen that `screen` names, as [`updates`]
+/// draws it.
+fn updates_state(screen: &str) -> Option<&str> {
+    match screen {
+        "updates" => Some("pending"),
+        "updates-open" | "updates-open-small" => Some("pending-open"),
+        "updates-searching" | "updates-uptodate" | "updates-locked" | "updates-reboot-unknown" => {
+            screen.strip_prefix("updates-")
+        }
+        _ => None,
+    }
+}
+
+/// The updates screen: `pending` (folded or not), `searching`, `uptodate`,
+/// `locked` or `reboot-unknown`.
 fn updates(window: &ui::AppWindow, state: &str, language: Language) {
     use ui::UpdateKind::{Other, Security};
 
@@ -1330,7 +1345,11 @@ fn updates(window: &ui::AppWindow, state: &str, language: Language) {
     updates.set_snaps_state(ui::SourceState::Read);
     updates.set_has_next_refresh(true);
     updates.set_next_refresh(today);
-    updates.set_reboot(state.starts_with("pending"));
+    updates.set_reboot(match state {
+        "reboot-unknown" => ui::RebootState::Unknown,
+        state if state.starts_with("pending") => ui::RebootState::Awaited,
+        _ => ui::RebootState::None,
+    });
     updates.set_reboot_packages(ModelRc::new(VecModel::from(vec![
         "linux-image-generic".into(),
         "linux-firmware".into(),
@@ -2372,7 +2391,7 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
             app.global::<ui::OldVersions>().set_finding(true);
         }
         other => panic!(
-            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-trash, settings-browser, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick (each also -small)"
+            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, home, home-small, home-social, home-folded, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-trash, settings-browser, history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick (each also -small)"
         ),
     }
 }
@@ -2440,15 +2459,7 @@ fn main() {
         // With the keys, running first: its end gives the list the focus.
         "disk-scanning" | "disk-result-keys" => disk(&app, ui::DiskStep::Scanning, language),
         "disk-result" | "disk-result-small" => disk(&app, ui::DiskStep::Result, language),
-        "updates" | "updates-open" | "updates-open-small" | "updates-searching"
-        | "updates-uptodate" | "updates-locked" => {
-            let state = match screen.trim_end_matches("-small") {
-                "updates" => "pending",
-                "updates-open" => "pending-open",
-                other => other.trim_start_matches("updates-"),
-            };
-            updates(&app, state, language);
-        }
+        other if let Some(state) = updates_state(other) => updates(&app, state, language),
         "apps" => apps(&app, true, false, language),
         "apps-small" => apps(&app, false, false, language),
         "apps-uninstall" | "apps-open" | "apps-not-closed" => apps_open(&app, screen, language),

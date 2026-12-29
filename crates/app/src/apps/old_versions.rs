@@ -568,6 +568,8 @@ impl AppsScreen {
             old.told = Some(ended.map_or(Told::CutShort, Told::Ended));
             old.again = true;
         }
+        // Each version gone wrote its line, even before a removal cut short.
+        self.0.borrow().history.line_written();
         // The leftovers' actions free again, whether they are read again
         // now or wait for their boxes; it shows this tab too.
         self.show_leftovers();

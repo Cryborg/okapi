@@ -60,8 +60,18 @@ pub struct SnapUpdate {
 /// The snaps waiting, and when snapd refreshes them by itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Snaps {
+    /// In snapd's order: whoever shows them sorts them.
     pub updates: Vec<SnapUpdate>,
     pub next_refresh: Option<Timestamp>,
+}
+
+/// Whether a restart is awaited.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reboot {
+    NotAwaited,
+    Awaited(RebootRequired),
+    /// It could not be read.
+    Unknown,
 }
 
 /// Why a source could not be read, as the user is told.
@@ -382,13 +392,16 @@ pub fn read_snaps(sources: &dyn Sources) -> Outcome<Snaps> {
     outcome
 }
 
-/// Whether a restart is awaited; unknown is none, traced.
-pub fn read_reboot(sources: &dyn Sources) -> Option<RebootRequired> {
-    sources
-        .reboot()
-        .inspect_err(|error| tracing::warn!(%error, "whether a restart is awaited is unknown"))
-        .ok()
-        .flatten()
+/// Whether a restart is awaited; its failure traced.
+pub fn read_reboot(sources: &dyn Sources) -> Reboot {
+    match sources.reboot() {
+        Ok(Some(required)) => Reboot::Awaited(required),
+        Ok(None) => Reboot::NotAwaited,
+        Err(error) => {
+            tracing::warn!(%error, "whether a restart is awaited is unknown");
+            Reboot::Unknown
+        }
+    }
 }
 
 /// The packages PackageKit names, sorted; none when an identifier cannot be
@@ -525,7 +538,7 @@ const fn is_update(info: u32) -> bool {
 }
 
 fn snap_updates(refreshes: Vec<Refresh>) -> Vec<SnapUpdate> {
-    let mut updates: Vec<SnapUpdate> = refreshes
+    refreshes
         .into_iter()
         .map(|refresh| SnapUpdate {
             title: refresh
@@ -544,9 +557,7 @@ fn snap_updates(refreshes: Vec<Refresh>) -> Vec<SnapUpdate> {
             installed: None,
             download_size: refresh.download_size,
         })
-        .collect();
-    updates.sort_by_cached_key(|update| update.title.to_lowercase());
-    updates
+        .collect()
 }
 
 /// The next automatic refresh, if snapd says one that can be read: never

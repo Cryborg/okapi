@@ -165,6 +165,12 @@ pub struct Ended {
     pub reached_dpkg: bool,
     /// PackageKit asked for the system to restart.
     pub system_restart: bool,
+    /// The packages known to have been brought in beside the updates asked,
+    /// by name, sorted, each once.
+    pub added: Vec<String>,
+    /// The packages known to have been removed, those never shown too, by
+    /// name, sorted, each once.
+    pub removed: Vec<String>,
     /// What dpkg removed that was never shown.
     pub unshown_removals: Vec<String>,
     /// What it said of a package could not always be read: a removal never
@@ -180,6 +186,8 @@ impl Ended {
             end,
             reached_dpkg: false,
             system_restart: false,
+            added: Vec::new(),
+            removed: Vec::new(),
             unshown_removals: Vec::new(),
             removals_unchecked: false,
         }
@@ -353,6 +361,7 @@ fn update(
         cancel,
     );
     let tracker = tracker.into_inner();
+    let done = updated.is_ok();
     let ended = Ended {
         end: match &updated {
             Ok(_) => End::Done,
@@ -366,6 +375,15 @@ fn update(
         },
         reached_dpkg: tracker.in_dpkg,
         system_restart: updated.as_ref().is_ok_and(|updated| updated.system_restart),
+        added: tracker.went(simulated.added.iter().map(|added| &added.name), done),
+        removed: tracker.went(
+            simulated
+                .removed
+                .iter()
+                .map(|removed| &removed.name)
+                .chain(&tracker.unshown),
+            done,
+        ),
         unshown_removals: tracker.unshown,
         removals_unchecked: tracker.unchecked,
     };
@@ -640,6 +658,15 @@ impl Tracker {
             self.last.insert(name.clone(), info);
             self.package = Some(name);
         }
+    }
+
+    /// Those of `names`, brought in or removed, known to be so: all once the
+    /// update is `done`, else those dpkg said it finished. Sorted, each once.
+    fn went<'a>(&self, names: impl Iterator<Item = &'a String>, done: bool) -> Vec<String> {
+        let went: BTreeSet<&String> = names
+            .filter(|name| done || self.finished.contains(*name))
+            .collect();
+        went.into_iter().cloned().collect()
     }
 
     /// dpkg starts: the download said its packages finished too, dpkg

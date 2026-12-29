@@ -195,6 +195,8 @@ pub(super) fn entry(
         done,
         reason: line_reason.map(|reason| reason.key().to_owned()),
         restart_required: ended.system_restart,
+        added_packages: ended.added.clone(),
+        removed_packages: ended.removed.clone(),
     }
 }
 
@@ -304,6 +306,8 @@ mod tests {
     fn the_system_done_says_every_update_went_with_its_version() {
         let ended = Ended {
             system_restart: true,
+            added: vec!["linux-image-7.1".to_owned()],
+            removed: vec!["libold1".to_owned()],
             reached_dpkg: true,
             ..Ended::before(End::Done)
         };
@@ -318,6 +322,8 @@ mod tests {
         assert_eq!(written.source, PackageSource::Deb);
         assert_eq!(written.time, TIME);
         assert!(written.restart_required);
+        assert_eq!(written.added_packages, ["linux-image-7.1"]);
+        assert_eq!(written.removed_packages, ["libold1"]);
         assert_eq!(line(&written), (true, None));
         assert_eq!(
             packages(&written),

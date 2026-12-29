@@ -5,8 +5,9 @@ APT's logs, core dumps that only root may read). The banner counts the groups
 that wait for the rights (ADM-002), the core dumps' line among them, never
 checked (ADM-014). With a password asked: the step shown while GNOME's dialog
 is open, the request cancelled in the interface then the dialog closed
-(ADM-003, ADM-006), the dialog closed alone (ADM-004). Polkit refusing
-(ADM-005). The request held in its preparation by an exclusion on an NFS mount
+(ADM-003, ADM-006), the dialog closed alone (ADM-004). Polkit refusing once
+the analysis is done (ADM-005), then before it: nothing that needs the rights
+is offered (ADM-024). The request held in its preparation by an exclusion on an NFS mount
 whose server is gone, then withdrawn before any dialog (ADM-003, ADM-006). An
 exclusion added after the rights: nothing removed (ADM-010). The password
 typed once by Okapi's own policy, the cleaning asks no more (ADM-021), cleans
@@ -134,13 +135,20 @@ def password_cancelled(bench: Bench) -> None:
 
 
 def refused(bench: Bench) -> None:
-    bench.set_elevation(common.Elevation.REFUSED)
+    bench.set_elevation(common.Elevation.PASSWORD)
     cleaner.scan(bench)
+    bench.set_elevation(common.Elevation.REFUSED)
     bench.ui.click(cleaner.OBTAIN, role="button")
     said = _admin.wait_banner(bench, _admin.STILL_WAITING)
     bench.screenshot("refuse")
     bench.check(said.startswith(REFUSED) and _admin.waiting(said) > 0,
                 f"ADM-005: polkit refusing, the rights are said refused and the groups still wait ({said!r})")
+
+    cleaner.scan(bench)
+    bench.screenshot("rien-de-propose")
+    waiting = waiting_rows(bench)
+    bench.check(not waiting and not bench.ui.find(cleaner.OBTAIN, role="button"),
+                f"ADM-024: analysed while polkit refuses, nothing that needs the rights is offered ({sorted(waiting)})")
 
 
 def held_by_a_gone_server(bench: Bench) -> None:

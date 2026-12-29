@@ -128,7 +128,7 @@ Le banc de `bdae0b3` ne sait que cliquer, attendre, lancer des commandes et avan
 | ADM-002 | Bandeau « Groupes qui demandent les droits administrateur : {}. » liste les bons groupes | planter dans `/var/crash`, `/var/log/apt` → noms | `admin_rights` | oui |
 | ADM-003 | Étapes « Préparation… », « Saisissez le mot de passe dans la fenêtre du système… », « Analyse avec les droits administrateur… » et « Annuler » visible | polkit avec mot de passe (BIB-07) → texte pendant la fenêtre | `admin_rights` | oui |
 | ADM-004 | Fenêtre de mot de passe fermée : « L'authentification a été annulée. », groupes toujours demandés | BIB-07 clic « Annuler » de gnome-shell → texte ; rien dans `/var/crash` touché | `admin_rights` | oui (BIB-07) |
-| ADM-005 | Polkit refuse : « Les droits administrateur ont été refusés… » | règle polkit `NO` → texte | `admin_rights` | oui |
+| ADM-005 | Polkit refuse après l'analyse : « Les droits administrateur ont été refusés… » | règle polkit `NO` posée entre l'analyse et la demande → texte | `admin_rights` | oui |
 | ADM-006 | « Annuler » avant la fenêtre et pendant : « Annulation de la demande des droits… » / « …une fois la fenêtre du système fermée. » | annuler pendant la fenêtre, puis la fermer → aucun scan root dans le journal du helper | `admin_rights` | oui |
 | ADM-007 | Helper absent : « L'assistant administrateur n'est pas installé… », pkexec pas lancé | ssh root : retirer `/usr/libexec/okapi/okapi-helper` → texte ; `journal.txt` sans pkexec | `admin_helper_install` | oui |
 | ADM-008 | Helper d'une autre version : « …n'est pas à jour : relancez packaging/linux/install-helper.sh. » | remplacer par un script root qui répond `refused: unsupportedVersion` (binaire d'un commit antérieur à la version 5 du protocole) | `admin_helper_install` | partiel : demande un helper d'une autre version, construit d'un vieux commit |
@@ -147,6 +147,7 @@ Le banc de `bdae0b3` ne sait que cliquer, attendre, lancer des commandes et avan
 | ADM-021 | `auth_admin_keep` : un second pkexec dans les minutes suivantes ne redemande pas le mot de passe | polkit avec mot de passe : droits, puis nettoyage → une seule fenêtre | `admin_rights` | partiel : demande BIB-07 en mode mot de passe |
 | ADM-022 | Cache de Snap (`keepHardLinked`) : seuls les fichiers que nul snap installé ne partage partent | snap local installé (BIB-10), fichier de cache lié dur à son `.snap` + un orphelin → seul l'orphelin part | `admin_rights` | oui (BIB-10) |
 | ADM-023 | `install-helper.sh` refuse root et installe politique, dossier et binaire aux bons modes | hors VM : script lancé par le banc lui-même | — | non : le banc installe déjà par ses propres chemins ; script relu à la main, pas de test |
+| ADM-024 | Polkit refuse d'office avant l'analyse : aucun groupe admin proposé, pas de bouton « Obtenir les droits » | règle polkit `NO` → analyse → aucun groupe « Administrateur » | `admin_rights` | oui |
 
 ### RGL : règles de nettoyage
 
@@ -525,7 +526,7 @@ Chaque lot est un ensemble de scénarios qu'une session écrit seule, en une jou
 | Lot | Domaine | Scénarios | Entrées | Dépendances |
 |---|---|---|---|---|
 | L01 `nettoyeur` | CLN | 8 : `cleaner_categories`, `cleaner_scan`, `cleaner_results`, `cleaner_kept_choices`, `cleaner_confirm`, `cleaner_clean`, `cleaner_problems`, `cleaner_browsers` | CLN-001 à 039 | BIB-01, 02, 04, 06, 12, 13 |
-| L02 `admin` | ADM | 5 : `admin_rights`, `admin_helper_install`, `admin_helper_protocol`, `admin_journal`, `admin_setting_off` (et `cleaner_admin`, existant) | ADM-001 à 022, INV-104, 105, 307 | BIB-05, 07 ; un helper d'une version antérieure du protocole (ADM-008) construit d'un vieux commit ; BIB-10 pour ADM-022 |
+| L02 `admin` | ADM | 5 : `admin_rights`, `admin_helper_install`, `admin_helper_protocol`, `admin_journal`, `admin_setting_off` (et `cleaner_admin`, existant) | ADM-001 à 022 et 024, INV-104, 105, 307 | BIB-05, 07 ; un helper d'une version antérieure du protocole (ADM-008) construit d'un vieux commit ; BIB-10 pour ADM-022 |
 | L03 `regles` | RGL | 6 : `rules_system`, `rules_system_admin`, `rules_trash`, `rules_browsers`, `rules_apps`, `rules_gaming_gpu` | RGL-001 à 022, INV-208, 505, 506 | BIB-06, 13 ; `wl-clipboard` dans l'image (RGL-018) |
 | L04 `invariants-chemins` | INV 1, 3, 6 | 4 : `inv_root_owners`, `inv_links`, `inv_variables`, `inv_no_command` | INV-101 à 103, 301 à 309, 401 à 403, 601 à 605 | BIB-04, 08, 09, 11 ; `libpam-tmpdir` et `auditd` dans l'image (ou installés par le scénario), `bindfs` |
 | L05 `invariants-temps` | INV 2, 5 | 2 : `inv_age`, `inv_preselection` | INV-201 à 207, 501 à 504 | BIB-06 ; utilise L02 pour INV-207 (archives du journal) : l'entrée va dans `admin_journal`, écrite par L02 |

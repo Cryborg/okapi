@@ -63,7 +63,9 @@ class DriverError(RuntimeError):
 
 
 def normalized(role: str) -> str:
-    return role.replace(" ", "-").lower()
+    name = role.replace(" ", "-").lower()
+    # What Ubuntu 24.04's AT-SPI calls the role newer ones name « button ».
+    return "button" if name == "push-button" else name
 
 
 def states(node: Atspi.Accessible) -> list[str]:

@@ -23,6 +23,7 @@ DRIVER_MARGIN_SECONDS = 30
 DEFAULT_UI_TIMEOUT_SECONDS = 30.0
 WAYLAND_DISPLAY = "wayland-0"
 GUEST_STAGING = "/tmp/okapi-vm"
+GUEST_PACKAGE = "/var/tmp/okapi-vm.deb"
 ROOT = "root"
 PROFILE_VARIABLE = "LLVM_PROFILE_FILE"
 OKAPI_APPLICATION = "okapi"
@@ -130,8 +131,23 @@ def driver_line(words: list[str]) -> str:
     return shlex.join(["python3", "-I", config.GUEST_DRIVER_PATH, *words])
 
 
-def install_okapi(machine: Machine, binaries: Path) -> None:
-    """Installs the interface, the CLI, the helper and its policy where a real install puts them."""
+def install_driver(machine: Machine) -> None:
+    """Installs what drives the interface and stands for a browser."""
+    for source, path in ((config.GUEST_DRIVER, config.GUEST_DRIVER_PATH),
+                         (config.GUEST_FAKE_BROWSER, config.GUEST_FAKE_BROWSER_PATH)):
+        machine.ssh(ROOT, shlex.join(["install", "-d", str(Path(path).parent)]))
+        machine.copy_to(ROOT, [source], path)
+        machine.ssh(ROOT, shlex.join(["chmod", "0644", path]))
+
+
+def install_package(machine: Machine, package: Path) -> None:
+    """Installs Okapi's Debian package as its README says to, by apt."""
+    machine.copy_to(ROOT, [package], GUEST_PACKAGE)
+    machine.ssh(ROOT, shlex.join(["env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "--yes", GUEST_PACKAGE]))
+
+
+def install_binaries(machine: Machine, binaries: Path) -> None:
+    """Installs the interface, the CLI, the helper and its policy where the package puts them."""
     paths = config.helper_paths()
     entry = config.DESKTOP_ENTRY_SOURCE.read_text(encoding="utf-8")
     staged_entry = machine.directory / config.DESKTOP_ENTRY_SOURCE.name
@@ -146,7 +162,7 @@ def install_okapi(machine: Machine, binaries: Path) -> None:
     machine.copy_to(
         ROOT,
         [*(binaries / name for name in config.OKAPI_BINARIES), config.POLICY_SOURCE, staged_entry,
-         config.ICON_SOURCE, config.GUEST_DRIVER, config.GUEST_FAKE_BROWSER],
+         config.ICON_SOURCE],
         GUEST_STAGING,
     )
     staged = Path(GUEST_STAGING)
@@ -159,9 +175,6 @@ def install_okapi(machine: Machine, binaries: Path) -> None:
          f"{config.GUEST_APPLICATIONS}/{staged_entry.name}"],
         ["install", "-D", "--mode=0644", str(staged / config.ICON_SOURCE.name),
          f"{config.GUEST_ICONS}/{staged_entry.stem}.svg"],
-        ["install", "-D", "--mode=0644", str(staged / config.GUEST_DRIVER.name), config.GUEST_DRIVER_PATH],
-        ["install", "-D", "--mode=0644", str(staged / config.GUEST_FAKE_BROWSER.name),
-         config.GUEST_FAKE_BROWSER_PATH],
         ["rm", "-r", GUEST_STAGING],
     ]
     machine.ssh(ROOT, " && ".join(shlex.join(command) for command in commands))
@@ -460,13 +473,17 @@ class Bench:
             time.sleep(DESKTOP_POLL_SECONDS)
         raise MachineError(f"GNOME not up after {DESKTOP_READY_TIMEOUT_SECONDS} s")
 
-    def ready(self, binaries: Path) -> None:
-        """This checkout's Okapi installed in the machine, GNOME up."""
+    def ready(self, okapi: Path) -> None:
+        """Okapi installed in the machine, from the directory of its binaries or its package; GNOME up."""
         self.machine.wait_for_ssh(SSH_READY_TIMEOUT_SECONDS)
-        install_okapi(self.machine, binaries)
+        install_driver(self.machine)
+        if okapi.is_dir():
+            install_binaries(self.machine, okapi)
+        else:
+            install_package(self.machine, okapi)
         if self.measured:
             coverage.prepare_machine(self)
-        self.log("Okapi installed" + (", instrumented" if self.measured else ""))
+        self.log(f"Okapi installed from {okapi}" + (", instrumented" if self.measured else ""))
         self.wait_for_desktop()
 
     def collect(self) -> None:

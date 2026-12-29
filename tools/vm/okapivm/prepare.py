@@ -30,13 +30,16 @@ system-db:local
 """
 
 # Accessibility on, so that AccessKit exposes Okapi's tree on AT-SPI; no
-# blank screen, lock nor notification banner (« updates available »), which
-# would hide the window from the captures.
+# blank screen, lock, notification banner (« updates available ») nor window
+# of the update manager, which would hide Okapi's from the captures.
 DCONF_DEFAULTS = """[org/gnome/desktop/interface]
 toolkit-accessibility=true
 
 [org/gnome/desktop/notifications]
 show-banners=false
+
+[com/ubuntu/update-notifier]
+no-show-notifications=true
 
 [org/gnome/desktop/session]
 idle-delay=uint32 0
@@ -57,32 +60,32 @@ def fetch(home: config.Home) -> None:
         print(f"{home.image} is already there, checked when it was downloaded.")
         return
     home.root.mkdir(parents=True, exist_ok=True)
-    sums = home.root / config.IMAGE_SUMS_NAME
     partial = home.image.with_name(home.image.name + ".partial")
     subprocess.run(
-        ["curl", "--fail", "--location", "--output", str(sums), f"{config.IMAGE_RELEASE_URL}/{config.IMAGE_SUMS_NAME}"],
+        ["curl", "--fail", "--location", "--output", str(home.image_sums),
+         f"{home.image_url}/{config.IMAGE_SUMS_NAME}"],
         check=True,
     )
     subprocess.run(
         ["curl", "--fail", "--location", "--continue-at", "-", "--output", str(partial),
-         f"{config.IMAGE_RELEASE_URL}/{config.IMAGE_NAME}"],
+         f"{home.image_url}/{home.image.name}"],
         check=True,
     )
-    expected = expected_digest(sums)
+    expected = expected_digest(home)
     actual = digest(partial)
     if actual != expected:
         partial.unlink()
-        raise MachineError(f"{config.IMAGE_NAME}: SHA-256 {actual}, {config.IMAGE_SUMS_NAME} says {expected}")
+        raise MachineError(f"{home.image.name}: SHA-256 {actual}, {home.image_sums} says {expected}")
     partial.rename(home.image)
     print(f"{home.image} downloaded and checked.")
 
 
-def expected_digest(sums: Path) -> str:
-    for line in sums.read_text(encoding="utf-8").splitlines():
+def expected_digest(home: config.Home) -> str:
+    for line in home.image_sums.read_text(encoding="utf-8").splitlines():
         value, _, name = line.partition(" ")
-        if name.lstrip(" *") == config.IMAGE_NAME:
+        if name.lstrip(" *") == home.image.name:
             return value
-    raise MachineError(f"{sums} has no line for {config.IMAGE_NAME}")
+    raise MachineError(f"{home.image_sums} has no line for {home.image.name}")
 
 
 def digest(path: Path) -> str:
@@ -145,17 +148,17 @@ def prepare(home: config.Home, *, force: bool) -> None:
     """Provisions the base image from the cloud image; every run then starts from it."""
     check_kvm()
     if not home.image.exists():
-        raise MachineError(f"{home.image} is missing: run `okapi-vm fetch` first (it downloads {config.IMAGE_SIZE})")
+        raise MachineError(f"{home.image} is missing: run `okapi-vm fetch --ubuntu {home.ubuntu}` first")
     if home.base.exists() and not force:
-        print(f"{home.base} is already there; `prepare --force` builds it again.")
+        print(f"{home.base} is already there; `prepare --force --ubuntu {home.ubuntu}` builds it again.")
         return
     partial = home.base.with_name(home.base.name + ".partial")
     partial.unlink(missing_ok=True)
     subprocess.run(["qemu-img", "convert", "-O", "qcow2", str(home.image), str(partial)], check=True)
     subprocess.run(["qemu-img", "resize", "-q", str(partial), config.BASE_DISK_SIZE], check=True)
-    serial_log = home.root / "prepare-serial.log"
+    serial_log = home.root / f"prepare-{home.ubuntu}-serial.log"
     # Thrown away whatever happens: its user-data holds the test passwords.
-    work = home.root / "prepare"
+    work = home.root / f"prepare-{home.ubuntu}"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir()
     try:

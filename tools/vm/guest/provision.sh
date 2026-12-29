@@ -57,6 +57,15 @@ AutomaticLoginEnable=true
 AutomaticLogin=$admin
 EOF
 
+# ubuntu-settings gives the network to NetworkManager, which nothing installs
+# here: Ubuntu 24.04 then starts without any.
+cat > /etc/netplan/90-okapi-vm.yaml <<EOF
+network:
+  version: 2
+  renderer: networkd
+EOF
+chmod 0600 /etc/netplan/90-okapi-vm.yaml
+
 dconf update
 systemctl set-default graphical.target
 

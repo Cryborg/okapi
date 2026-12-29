@@ -19,10 +19,14 @@ POLICY_SOURCE = WORKSPACE / "packaging" / "linux" / "io.github.cryborg.okapi.pol
 DESKTOP_ENTRY_SOURCE = WORKSPACE / "packaging" / "linux" / "io.github.cryborg.Okapi.desktop"
 ICON_SOURCE = WORKSPACE / "crates" / "app" / "assets" / "okapi-icon.svg"
 
-IMAGE_RELEASE_URL = "https://cloud-images.ubuntu.com/releases/resolute/release-20261108"
-IMAGE_NAME = "ubuntu-26.04-server-cloudimg-amd64.img"
 IMAGE_SUMS_NAME = "SHA256SUMS"
-IMAGE_SIZE = "862 MB"
+# The Ubuntu releases the package installs on, each with its dated cloud image.
+IMAGE_RELEASE_URLS = {
+    "26.04": "https://cloud-images.ubuntu.com/releases/resolute/release-20261108",
+    "24.04": "https://cloud-images.ubuntu.com/releases/noble/release-20261213",
+}
+# The host's own: the only one its build of Okapi runs on (glibc).
+HOST_UBUNTU = "26.04"
 
 FIRMWARE_CODE = Path("/usr/share/OVMF/OVMF_CODE_4M.fd")
 FIRMWARE_VARIABLES = Path("/usr/share/OVMF/OVMF_VARS_4M.fd")
@@ -43,7 +47,7 @@ OKAPI_BINARIES = ("okapi-app", "okapi", "okapi-helper")
 
 GUEST_DRIVER_PATH = "/usr/local/lib/okapi-vm/atspi_driver.py"
 GUEST_FAKE_BROWSER_PATH = "/usr/local/lib/okapi-vm/fake_browser.py"
-GUEST_BINARIES = "/usr/local/bin"
+GUEST_BINARIES = "/usr/bin"
 GUEST_APPLICATIONS = "/usr/share/applications"
 GUEST_ICONS = "/usr/share/icons/hicolor/scalable/apps"
 GUEST_POLKIT_RULE = "/etc/polkit-1/rules.d/49-okapi-vm.rules"
@@ -71,18 +75,28 @@ def bench_home() -> Path:
 
 @dataclass(frozen=True)
 class Home:
-    """The bench's directory outside the repository: image, base and key shared
-    by every slot, each slot's machine, the runs, the coverage gathered."""
+    """The bench's directory outside the repository: image and base of each
+    Ubuntu release, here `ubuntu`'s, and key, shared by every slot, each slot's
+    machine, the runs, the coverage gathered."""
 
     root: Path
+    ubuntu: str = HOST_UBUNTU
+
+    @property
+    def image_url(self) -> str:
+        return IMAGE_RELEASE_URLS[self.ubuntu]
 
     @property
     def image(self) -> Path:
-        return self.root / IMAGE_NAME
+        return self.root / f"ubuntu-{self.ubuntu}-server-cloudimg-amd64.img"
+
+    @property
+    def image_sums(self) -> Path:
+        return self.root / f"{IMAGE_SUMS_NAME}-{self.ubuntu}"
 
     @property
     def base(self) -> Path:
-        return self.root / "base.qcow2"
+        return self.root / f"base-{self.ubuntu}.qcow2"
 
     @property
     def key(self) -> Path:

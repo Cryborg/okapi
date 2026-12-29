@@ -1,6 +1,6 @@
 # Banc d'essai en machine virtuelle
 
-Des VM Ubuntu 26.04 jetables (QEMU + KVM, sans sudo sur l'hôte) où Okapi tourne comme chez un utilisateur : session GNOME, pkexec et polkit, PackageKit, snapd, flatpak, Docker, Orca, deux comptes humains. Claude les pilote seul : commandes par SSH, interface par le bus d'accessibilité (AT-SPI, qu'AccessKit remplit pour Slint), écrans par la QMP de QEMU. Jusqu'à trois tournent en même temps, une par emplacement.
+Des VM Ubuntu 26.04 ou 24.04 jetables (QEMU + KVM, sans sudo sur l'hôte) où Okapi tourne comme chez un utilisateur : session GNOME, pkexec et polkit, PackageKit, snapd, flatpak, Docker, Orca, deux comptes humains. Claude les pilote seul : commandes par SSH, interface par le bus d'accessibilité (AT-SPI, qu'AccessKit remplit pour Slint), écrans par la QMP de QEMU. Jusqu'à trois tournent en même temps, une par emplacement.
 
 ## Mise en route (une fois)
 
@@ -12,7 +12,7 @@ tools/vm/okapi-vm fetch
 tools/vm/okapi-vm prepare
 ```
 
-`fetch` télécharge l'image cloud (862 Mo) et vérifie sa somme. `prepare` en fait l'image de base par cloud-init (quelques minutes, environ 2 Go tirés par la VM) : GNOME minimal en connexion automatique de `tester`, accessibilité active, ni veille, ni verrouillage, ni bannière de notification, timers d'apt coupés. Elle porte aussi ce dont les scénarios ont besoin sans réseau : wl-clipboard, auditd, bindfs, dosfstools, dpkg-dev et apt-utils, gnupg, le serveur NFS, libpam-tmpdir (installé mais coupé), et côté Flathub l'appli `io.mpv.Mpv` avec son runtime plus un second `org.freedesktop.Platform` que rien n'utilise. `prepare --force` la refait (refusé tant qu'un emplacement sert) ; ce qu'on y ajoute va dans `guest/provision.sh`. Les comptes et leurs mots de passe de test sont dans `test-accounts.env` : `tester` (administrateur, celui de la session) et `autre` (sans droits). Tout ce qui est lourd vit dans `~/.cache/okapi-vm/` (`OKAPI_VM_HOME` pour ailleurs), jamais dans le dépôt.
+`fetch` télécharge l'image cloud (moins de 1 Go) et vérifie sa somme. Les deux commandes prennent `--ubuntu 24.04` pour l'autre version (26.04 par défaut), qui a sa propre image de base. `prepare` en fait l'image de base par cloud-init (quelques minutes, environ 2 Go tirés par la VM) : GNOME minimal en connexion automatique de `tester`, accessibilité active, ni veille, ni verrouillage, ni bannière de notification, timers d'apt coupés. Elle porte aussi ce dont les scénarios ont besoin sans réseau : wl-clipboard, auditd, bindfs, dosfstools, dpkg-dev et apt-utils, gnupg, le serveur NFS, libpam-tmpdir (installé mais coupé), et côté Flathub l'appli `io.mpv.Mpv` avec son runtime plus un second `org.freedesktop.Platform` que rien n'utilise. `prepare --force` la refait (refusé tant qu'un emplacement sert) ; ce qu'on y ajoute va dans `guest/provision.sh`. Les comptes et leurs mots de passe de test sont dans `test-accounts.env` : `tester` (administrateur, celui de la session) et `autre` (sans droits). Tout ce qui est lourd vit dans `~/.cache/okapi-vm/` (`OKAPI_VM_HOME` pour ailleurs), jamais dans le dépôt.
 
 Pour la couverture, une fois aussi (sans sudo : `llvm-tools` de rustup et `rustfilt`) :
 
@@ -32,7 +32,13 @@ tools/vm/okapi-vm run 'cleaner_*' --tag admin
 
 `run` prend des noms ou des motifs du shell (entre apostrophes, sinon bash les développe), et `--tag` (répétable) ne garde que les scénarios qui portent tous ces tags ; sans nom ni tag, il les passe tous. Un motif qui ne nomme aucun scénario est une erreur. `okapi-vm list` affiche chaque scénario avec ses tags et sa docstring. `--repeat N` passe la sélection N fois de suite (chaque passage sur une VM neuve), pour traquer un échec au hasard des délais.
 
-Chaque scénario démarre sur une surcouche neuve de l'image de base, avec l'Okapi de cette copie (compilé sur l'hôte en debug une fois pour la série, copié à part pour qu'un autre build n'y touche pas, installé dans la VM aux chemins de `packaging/linux/install-helper.sh`), puis la surcouche est jetée : rien ne passe d'un essai à l'autre. `--keep` laisse la dernière VM allumée.
+Chaque scénario démarre sur une surcouche neuve de l'image de base, avec l'Okapi de cette copie (compilé sur l'hôte en debug une fois pour la série, copié à part pour qu'un autre build n'y touche pas, installé dans la VM aux chemins du paquet), puis la surcouche est jetée : rien ne passe d'un essai à l'autre. `--keep` laisse la dernière VM allumée.
+
+`run` et `start` prennent aussi `--deb <paquet>` : la VM installe ce paquet par apt au lieu du build de l'hôte, et les scénarios s'y jouent tels quels (sur 24.04, seul `package_install`, qui rejoue `cleaner_admin`, a été essayé). Ubuntu 24.04 l'exige, parce que le build de l'hôte demande une glibc plus récente. Les scénarios du tag `package` ne se jouent qu'avec lui :
+
+```bash
+tools/vm/okapi-vm run --ubuntu 24.04 --deb target/deb/okapi_0.1.0_amd64.deb package_install
+```
 
 Ce qui reste sur l'hôte, dans `~/.cache/okapi-vm/runs/<date>-<emplacement>-<scénario>/` :
 

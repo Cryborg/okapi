@@ -174,7 +174,7 @@ class Machine:
         """Boots a throwaway overlay over the base image; nothing it writes reaches the base."""
         check_kvm()
         if not self.home.base.exists():
-            raise MachineError(f"{self.home.base} is missing: run `okapi-vm prepare` first")
+            raise MachineError(f"{self.home.base} is missing: run `okapi-vm prepare --ubuntu {self.home.ubuntu}` first")
         if self.pid() is not None:
             raise MachineError(f"slot {self.slot} already runs a machine: `okapi-vm stop --slot {self.slot}` first")
         self.remove_files()

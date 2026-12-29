@@ -16,6 +16,10 @@ if TYPE_CHECKING:
     from .bench import Bench
 
 
+# What tries the package itself, not the host's build.
+PACKAGE_TAG = "package"
+
+
 @dataclass(frozen=True)
 class Scenario:
     name: str
@@ -46,9 +50,10 @@ def every() -> list[Scenario]:
     return [_load(path.stem) for path in sorted(config.SCENARIOS.glob("*.py")) if not path.stem.startswith("_")]
 
 
-def select(patterns: list[str], tags: list[str]) -> list[Scenario]:
+def select(patterns: list[str], tags: list[str], *, packaged: bool) -> list[Scenario]:
     """The scenarios one of `patterns` names (a name or a shell pattern, `cleaner_*`;
-    all without one) that carry every tag of `tags`. A pattern naming none is an error."""
+    all without one) that carry every tag of `tags`. A pattern naming none is an error. Those tagged
+    `PACKAGE_TAG` are left out, and named, unless Okapi is `packaged`."""
     scenarios = every()
     for pattern in patterns:
         if not any(fnmatch.fnmatchcase(scenario.name, pattern) for scenario in scenarios):
@@ -59,6 +64,12 @@ def select(patterns: list[str], tags: list[str]) -> list[Scenario]:
         if (not patterns or any(fnmatch.fnmatchcase(scenario.name, pattern) for pattern in patterns))
         and set(tags) <= set(scenario.tags)
     ]
+    left_out = [] if packaged else [scenario for scenario in chosen if PACKAGE_TAG in scenario.tags]
+    if left_out:
+        print(f"left out without --deb: {', '.join(scenario.name for scenario in left_out)}")
+        chosen = [scenario for scenario in chosen if scenario not in left_out]
+        if not chosen:
+            raise MachineError("nothing else to run: pass --deb")
     if not chosen:
         raise MachineError(f"no scenario carries the tags {', '.join(tags)} among those named")
     return chosen

@@ -10,7 +10,7 @@ Inventaire de ce qu'Okapi fait, à éprouver de bout en bout dans le banc (`READ
 - **VM** : `oui`, `partiel` (ce qui manque est dit), ou `non` (pourquoi, et quel test non-e2e la couvre).
 - **Preuve** : toujours sur le système (fichier présent ou parti, `history.jsonl`, journal `okapi-app.log`, réponse JSON du helper) en plus de l'écran. Un texte affiché seul ne prouve pas qu'un fichier est resté.
 
-Domaines : `NAV` fenêtre et barre latérale · `ACC` accueil · `CLN` nettoyeur · `ADM` droits administrateur et helper · `RGL` règles · `INV` invariants · `RGG` réglages · `HIS` historique · `DBL` doublons · `GRF` gros fichiers · `DSK` espace disque · `APP` applications · `RST` restes et copies de snapd · `OLD` anciennes versions · `MAJ` mises à jour · `DCK` Docker · `CLI` ligne de commande · `LNG` langue · `CLV` clavier et accessibilité.
+Domaines : `NAV` fenêtre et barre latérale · `ACC` accueil · `CLN` nettoyeur · `ADM` droits administrateur et helper · `RGL` règles · `INV` invariants · `RGG` réglages · `HIS` historique · `DBL` doublons · `GRF` gros fichiers · `DSK` espace disque · `APP` applications · `RST` restes et copies de snapd · `OLD` anciennes versions · `MAJ` mises à jour · `DCK` Docker · `CLI` ligne de commande · `LNG` langue · `PKG` paquet Debian · `CLV` clavier et accessibilité.
 
 ## Ce qui manque au banc (bibliothèque commune)
 
@@ -108,7 +108,7 @@ Le banc de `bdae0b3` ne sait que cliquer, attendre, lancer des commandes et avan
 | CLN-026 | « Annuler le nettoyage » : « Nettoyage annulé », ce qui n'était pas retiré reste, historique écrit | annuler au milieu de 50 000 fichiers → reçu « Nettoyage annulé », fichiers restants comptés égaux à « Gardées » | `cleaner_clean` | oui |
 | CLN-027 | Reçu : « Nettoyage terminé », chiffres « Espace libéré », « Retirées », « Déjà parties », « Gardées », « Détail par résultat » et raisons | planter un fichier qui part, un rajeuni (INV-2), un exclu → raisons « Gardées : modifiées trop récemment », « exclues par vos réglages » | `cleaner_clean` | oui |
 | CLN-028 | « Déjà parties » : un fichier retiré entre analyse et nettoyage | ssh `rm` entre les deux → compté « Déjà parties » | `cleaner_clean` | oui |
-| CLN-029 | « Le reçu est enregistré dans l'historique. » et la ligne de `history.jsonl` égale au reçu | comparer octets et comptes | `cleaner_clean` | oui |
+| CLN-029 | l'étape « Enregistrement dans l'historique » dite « Fait », et la ligne de `history.jsonl` égale au reçu | comparer octets et comptes | `cleaner_clean` | oui |
 | CLN-030 | Historique indisponible avec journal des suppressions demandé : rien supprimé, bandeau | `deletionLog:true`, `history.jsonl` remplacé par un dossier → « L'historique ne peut pas être tenu… rien n'est supprimé » ; fichiers là | `cleaner_problems` | oui |
 | CLN-031 | Historique indisponible sans journal des suppressions : nettoyage fait, « L'historique est indisponible… » | idem `deletionLog:false` → fichiers partis, texte | `cleaner_problems` | oui |
 | CLN-032 | « Terminer » revient au choix ; Accueil et Historique mis à jour | après reçu → page de choix, Récupérable « libérés » | `cleaner_clean` | oui |
@@ -131,7 +131,7 @@ Le banc de `bdae0b3` ne sait que cliquer, attendre, lancer des commandes et avan
 | ADM-005 | Polkit refuse après l'analyse : « Les droits administrateur ont été refusés… » | règle polkit `NO` posée entre l'analyse et la demande → texte | `admin_rights` | oui |
 | ADM-006 | « Annuler » avant la fenêtre et pendant : « Annulation de la demande des droits… » / « …une fois la fenêtre du système fermée. » | annuler pendant la fenêtre, puis la fermer → aucun scan root dans le journal du helper | `admin_rights` | oui |
 | ADM-007 | Helper absent : « L'assistant administrateur n'est pas installé… », pkexec pas lancé | ssh root : retirer `/usr/libexec/okapi/okapi-helper` → texte ; `journal.txt` sans pkexec | `admin_helper_install` | oui |
-| ADM-008 | Helper d'une autre version : « …n'est pas à jour : relancez packaging/linux/install-helper.sh. » | remplacer par un script root qui répond `refused: unsupportedVersion` (binaire d'un commit antérieur à la version 5 du protocole) | `admin_helper_install` | partiel : demande un helper d'une autre version, construit d'un vieux commit |
+| ADM-008 | Helper d'une autre version : « …n'est pas à jour : réinstallez Okapi. » | remplacer par un script root qui répond `refused: unsupportedVersion` (binaire d'un commit antérieur à la version 5 du protocole) | `admin_helper_install` | partiel : demande un helper d'une autre version, construit d'un vieux commit |
 | ADM-009 | Réponse illisible : « L'assistant administrateur a échoué. » | helper remplacé par un binaire qui écrit `x` (root, même chemin) → texte | `admin_helper_install` | oui |
 | ADM-010 | Réglages changés depuis les droits : rien supprimé, bandeau « Les réglages ont changé depuis l'obtention des droits… » | droits obtenus, puis ajouter une exclusion, nettoyer → rien parti en `/var/crash` | `admin_rights` | oui |
 | ADM-011 | Partie admin pendant le nettoyage : étape « Nettoyage des éléments administrateur », `admin.done` dans l'historique | `history.jsonl` : `admin:{done:true}` | `admin_rights` | oui |
@@ -506,6 +506,17 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | CLV-008 | Bandeaux lus à leur apparition (`live-region`) | Orca actif, journal d'Orca (`orca --debug`) → bandeau annoncé | `keyboard_orca` | partiel : lecture d'Orca à confirmer comme preuve fiable |
 | CLV-009 | Noms et descriptions accessibles : chaque bouton à icône a un nom, chaque case son état, l'en-tête trié dit son sens | parcourir l'arbre de chaque page → aucun nœud interactif sans nom | `keyboard_tour` | oui |
 
+### PKG : paquet Debian
+
+Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
+
+| Id | Vérifie | Montage en VM | Scénario | VM |
+|---|---|---|---|---|
+| PKG-001 | Fichiers du paquet intacts, helper, dossier et politique à root, lanceur accepté par GNOME | installé par apt → `dpkg --verify`, `stat`, `Gio.DesktopAppInfo` | `package_install` | oui |
+| PKG-002 | Okapi du paquet s'ouvre et nettoie par son helper | `cleaner_admin` rejoué en entier | `package_install` | oui |
+| PKG-003 | `apt remove` ne laisse aucun fichier du paquet | retrait → aucun chemin ne reste | `package_install` | oui |
+| PKG-004 | Okapi se désinstalle depuis son écran Applications, sans se fermer | lancé dans un scope comme par GNOME → paquet retiré, scope vivant, ligne d'historique | `package_install` | oui |
+
 ## Comptes par domaine
 
 | Domaine | Entrées | dont `non` |
@@ -530,7 +541,8 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | CLI | 17 | 0 |
 | LNG | 6 | 0 |
 | CLV | 9 | 0 |
-| **Total** | **335** | **12** |
+| PKG | 4 | 0 |
+| **Total** | **339** | **12** |
 
 INV se répartit en 8 (invariant 1), 9 (2), 10 (3), 8 (4), 6 (5), 8 (6), 18 (7).
 

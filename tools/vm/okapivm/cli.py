@@ -35,7 +35,7 @@ def booted(machine: Machine, directory: Path, measured: coverage.Build | None) -
     return bench
 
 
-def run_scenario(home: config.Home, machine: Machine, scenario: Scenario, binaries: Path,
+def run_scenario(home: config.Home, machine: Machine, scenario: Scenario, okapi: Path,
                  measured: coverage.Build | None, *, keep: bool) -> bool:
     directory = new_run(home, machine, scenario.name)
     passed = False
@@ -45,7 +45,7 @@ def run_scenario(home: config.Home, machine: Machine, scenario: Scenario, binari
         print(f"okapi-vm: {error}", file=sys.stderr)
     else:
         try:
-            bench.ready(binaries)
+            bench.ready(okapi)
             bench.log(f"scenario {scenario.name}")
             scenario.run(bench)
             passed = True
@@ -80,20 +80,35 @@ def wind_up(bench: Bench, *, passed: bool, keep: bool) -> None:
             bench.machine.destroy()
 
 
+def package(home: config.Home, arguments: argparse.Namespace) -> Path | None:
+    """The package `--deb` names, or None: this checkout is then built on the host."""
+    if arguments.deb is None:
+        if home.ubuntu != config.HOST_UBUNTU:
+            raise MachineError(f"the host's build does not run on Ubuntu {home.ubuntu}: pass --deb")
+        return None
+    if not arguments.deb.is_file():
+        raise MachineError(f"{arguments.deb} is missing: run packaging/linux/build-deb.sh")
+    return arguments.deb
+
+
 def run(home: config.Home, arguments: argparse.Namespace) -> int:
-    scenarios = catalog.select(arguments.scenarios, arguments.tag)
+    deb = package(home, arguments)
+    if deb and arguments.coverage:
+        raise MachineError("--coverage measures the host's build, not a package: leave --deb out")
+    scenarios = catalog.select(arguments.scenarios, arguments.tag, packaged=deb is not None)
     with slots.claimed(home, slots.chosen_slot(arguments.slot)) as machine:
         # Once for all: an edit during the series must not test two builds.
-        built = build_okapi(instrumented=arguments.coverage)
-        if arguments.coverage:
-            measured = coverage.keep(home, built)
-            binaries = measured.directory
+        measured = None
+        if deb:
+            okapi = deb
+        elif arguments.coverage:
+            measured = coverage.keep(home, build_okapi(instrumented=True))
+            okapi = measured.directory
         else:
-            measured = None
-            binaries = stage(built, home.slot(machine.slot) / "binaries")
+            okapi = stage(build_okapi(instrumented=False), home.slot(machine.slot) / "binaries")
         series = [scenario for _ in range(arguments.repeat) for scenario in scenarios]
         results = [
-            (scenario.name, run_scenario(home, machine, scenario, binaries, measured,
+            (scenario.name, run_scenario(home, machine, scenario, okapi, measured,
                                          keep=arguments.keep and position == len(series) - 1))
             for position, scenario in enumerate(series)
         ]
@@ -104,11 +119,12 @@ def run(home: config.Home, arguments: argparse.Namespace) -> int:
 
 
 def start(home: config.Home, arguments: argparse.Namespace) -> None:
+    deb = package(home, arguments)
     with slots.claimed(home, slots.chosen_slot(arguments.slot)) as machine:
-        binaries = stage(build_okapi(instrumented=False), home.slot(machine.slot) / "binaries")
+        okapi = deb or stage(build_okapi(instrumented=False), home.slot(machine.slot) / "binaries")
         bench = booted(machine, new_run(home, machine, "start"), None)
         try:
-            bench.ready(binaries)
+            bench.ready(okapi)
         except BaseException:
             wind_up(bench, passed=False, keep=False)
             raise
@@ -145,19 +161,24 @@ def parser() -> argparse.ArgumentParser:
     slot = argparse.ArgumentParser(add_help=False)
     slot.add_argument("--slot", help=f"{config.SLOTS.start} to {config.SLOTS.stop - 1}; default "
                                      f"${config.SLOT_VARIABLE}, else a free one (or the only one running)")
+    ubuntu = argparse.ArgumentParser(add_help=False)
+    ubuntu.add_argument("--ubuntu", choices=list(config.IMAGE_RELEASE_URLS), default=config.HOST_UBUNTU,
+                        help=f"the machine's release; default {config.HOST_UBUNTU}")
+    deb = argparse.ArgumentParser(add_help=False)
+    deb.add_argument("--deb", type=Path, help="install this package of Okapi instead of building the checkout")
     root = argparse.ArgumentParser(prog="okapi-vm", description=__doc__)
     commands = root.add_subparsers(dest="command", required=True)
-    commands.add_parser("fetch", help=f"download the Ubuntu cloud image ({config.IMAGE_SIZE}) and check it")
-    prepare_command = commands.add_parser("prepare", help="provision the base image, once")
+    commands.add_parser("fetch", parents=[ubuntu], help="download the Ubuntu cloud image and check it")
+    prepare_command = commands.add_parser("prepare", parents=[ubuntu], help="provision the base image, once")
     prepare_command.add_argument("--force", action="store_true", help="build it again")
-    run_command = commands.add_parser("run", parents=[slot], help="run scenarios, each on a fresh machine")
+    run_command = commands.add_parser("run", parents=[slot, ubuntu, deb], help="run scenarios, each on a fresh machine")
     run_command.add_argument("scenarios", nargs="*", help="names or shell patterns (quoted: 'cleaner_*'); default: all")
     run_command.add_argument("--tag", action="append", default=[], help="only those with this tag (repeatable)")
     run_command.add_argument("--keep", action="store_true", help="leave the last machine running")
     run_command.add_argument("--coverage", action="store_true", help="instrumented build, profiles gathered")
     run_command.add_argument("--repeat", type=int, default=1, metavar="N", help="run the series N times")
     commands.add_parser("list", help="the scenarios, their tags and what they try")
-    commands.add_parser("start", parents=[slot], help="start a fresh machine with Okapi, to explore it")
+    commands.add_parser("start", parents=[slot, ubuntu, deb], help="start a fresh machine with Okapi, to explore it")
     commands.add_parser("stop", parents=[slot], help="stop a machine and drop everything it wrote")
     ssh = commands.add_parser("ssh", parents=[slot], help="run a command in a running machine")
     ssh.add_argument("--root", action="store_true")
@@ -174,7 +195,7 @@ def parser() -> argparse.ArgumentParser:
 
 def main() -> int:
     arguments = parser().parse_args()
-    home = config.Home(config.bench_home())
+    home = config.Home(config.bench_home(), getattr(arguments, "ubuntu", config.HOST_UBUNTU))
     try:
         return dispatch(arguments, home)
     except (MachineError, OSError, subprocess.SubprocessError) as error:

@@ -2,7 +2,7 @@
 // (docs/design/tableau-de-bord/project/Widget.dc.html).
 import { Theme } from "theme.slint";
 import { Card, Detail, Icon, ReadIconNote, SilentDetail, SilentText, Badge, ProgressBar, ActionButton, ButtonKind, ScrolledList, FocusRing } from "widgets.slint";
-import { Cleaner, CleanerStep, RightsStep, Words } from "cleaner-model.slint";
+import { Cleaner, CleanerStep, Words } from "cleaner-model.slint";
 import {
     Dashboard, DayKind, DisksShown, FocusPart, MemoryShown, Moment, MoveCancel, ProcessorShown, ReadingState, Reclaimable,
     ReclaimableState, SpaceState, SystemShown, VolumeNaming, VolumePlace, VolumeShown, WidgetKind,
@@ -637,7 +637,7 @@ component AnalyzeButton inherits ActionButton {
     // the rights, or waits for an answer.
     enabled: (Cleaner.step == CleanerStep.idle || Cleaner.step == CleanerStep.outcome
         || Cleaner.step == CleanerStep.results || Cleaner.step == CleanerStep.receipt)
-        && Cleaner.rights-step == RightsStep.idle && !Cleaner.confirming && !Cleaner.browser-asking
+        && !Cleaner.frozen
         // Customizing, the widgets' actions wait.
         && !Dashboard.editing;
     text: @tr("Analyser");

@@ -164,6 +164,8 @@ export global OldVersions {
     in property <bool> retiring;
     // A search or a removal runs, here or elsewhere on the screen.
     in property <bool> busy;
+    // Rust changes nothing behind the confirmation.
+    out property <bool> frozen: self.confirming;
     in property <OldOutcome> outcome;
     in property <int> removed;
     in property <int> kept;
@@ -271,6 +273,8 @@ export global Leftovers {
     in property <ForgetOutcome> forgot;
     in property <string> forgot-name;
     in property <Size> forgot-size;
+    // Rust changes nothing behind either confirmation.
+    out property <bool> frozen: self.confirming || self.forget-asking;
 
     callback forget(int);
     callback confirm-forget();

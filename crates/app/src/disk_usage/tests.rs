@@ -1123,6 +1123,118 @@ fn the_pages_move_the_focus_by_what_the_list_shows() {
     assert_eq!(disk(&window).get_current(), 0, "never above the first");
 }
 
+/// Whether the line with the focus shows whole in the list.
+fn focus_in_view(window: &ui::AppWindow) -> bool {
+    let list = ElementHandle::find_by_element_type_name(window, "Lines")
+        .next()
+        .unwrap();
+    let edges = |element: &ElementHandle| {
+        let top = element.absolute_position().y;
+        (top, top + element.size().height)
+    };
+    let (top, bottom) = edges(&list);
+    let focused = usize::try_from(disk(window).get_current()).unwrap();
+    let name = names(window)[focused].clone();
+    ElementHandle::find_by_element_type_name(window, "Row")
+        .find(|line| {
+            line.accessible_label()
+                .is_some_and(|label| label.starts_with(&name))
+        })
+        .is_some_and(|line| {
+            let line = edges(&line);
+            line.0 > top - 1.0 && line.1 < bottom + 1.0
+        })
+}
+
+/// The list of a folder of `count` files, each there under two names: one of
+/// the two is counted elsewhere, said below its name.
+fn twins_shown(
+    home: &tempfile::TempDir,
+    manager: &Rc<FileManager>,
+    count: usize,
+) -> (ui::AppWindow, Sampler) {
+    let many = home.path().join("many");
+    fs::create_dir(&many).unwrap();
+    for index in 0..count {
+        let file = many.join(format!("file{index:03}"));
+        fs::write(&file, noise(8_000)).unwrap();
+        fs::hard_link(&file, many.join(format!("twin{index:03}"))).unwrap();
+    }
+    let (window, sampler) = on_disk(seams(home, manager));
+    analyzed(&window);
+    disk(&window).invoke_enter(index_of(&window, "many"));
+    read_until(&window, |window| names(window).len() == 2 * count);
+    let elsewhere = lines(&window)
+        .iter()
+        .filter(|line| line.state == ui::DiskLineState::CountedElsewhere)
+        .count();
+    assert_eq!(elsewhere, count);
+    slint::platform::update_timers_and_animations();
+    (window, sampler)
+}
+
+#[test]
+fn the_focus_stays_in_view_among_lines_of_every_state() {
+    use slint::platform::Key;
+
+    let home = home();
+    let manager = Rc::default();
+    let (window, _sampler) = twins_shown(&home, &manager, 20);
+    for (key, times, last) in [
+        (Key::DownArrow, 39, 39),
+        (Key::UpArrow, 39, 0),
+        (Key::PageDown, 4, 39),
+        (Key::PageUp, 4, 0),
+        (Key::End, 1, 39),
+        (Key::Home, 1, 0),
+    ] {
+        for _ in 0..times {
+            press(&window, key);
+            slint::platform::update_timers_and_animations();
+            let current = disk(&window).get_current();
+            assert!(focus_in_view(&window), "{key:?}, line {current}");
+        }
+        assert_eq!(disk(&window).get_current(), last, "{key:?}");
+    }
+}
+
+#[test]
+fn the_focus_comes_back_whole_to_a_list_scrolled_between_two_lines() {
+    use slint::platform::{Key, WindowEvent};
+
+    let home = home();
+    let manager = Rc::default();
+    let (window, _sampler) = twins_shown(&home, &manager, 40);
+    let list = ElementHandle::find_by_element_type_name(&window, "Lines")
+        .next()
+        .unwrap()
+        .absolute_position();
+    let scroll = |delta_y: f32| {
+        window
+            .window()
+            .dispatch_event(WindowEvent::PointerScrolled {
+                position: slint::LogicalPosition::new(list.x + 50.0, list.y + 50.0),
+                delta_x: 0.0,
+                delta_y,
+            });
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_secs(1));
+        slint::platform::update_timers_and_animations();
+        focus_in_view(&window)
+    };
+    for step in 1_u8..=20 {
+        let notch = f32::from(step) * 1.37;
+        press(&window, Key::Home);
+        assert!(!scroll(-(notch + 100.0)), "scrolled off the first line");
+        press(&window, Key::End);
+        slint::platform::update_timers_and_animations();
+        assert!(focus_in_view(&window), "End after {notch}");
+        assert!(!scroll(notch + 1500.0), "scrolled off the last line");
+        press(&window, Key::UpArrow);
+        slint::platform::update_timers_and_animations();
+        assert!(focus_in_view(&window), "Up after {notch}");
+    }
+}
+
 #[test]
 fn a_name_cut_short_is_said_whole_under_the_focus() {
     let home = home();
@@ -1153,12 +1265,15 @@ fn others_says_its_count_in_the_singular_and_the_plural() {
     let others = |count| ui::DiskLine {
         kind: ui::DiskLineKind::Others,
         has_size: true,
-        tall: true,
         count,
         ..ui::DiskLine::default()
     };
     disk(&window).set_lines(ModelRc::new(VecModel::from(vec![others(1), others(2)])));
     slint::platform::update_timers_and_animations();
+    assert_eq!(
+        ElementHandle::find_by_element_id(&window, "Row::below").count(),
+        2
+    );
     let says = |text: &str| {
         ElementHandle::find_by_element_type_name(&window, "Row")
             .filter_map(|row| row.accessible_label())
@@ -1239,17 +1354,9 @@ fn of_the_states_a_hard_link_alone_is_said_below_its_name() {
     ] {
         assert!(shown_lines.iter().any(|line| line.state == state));
     }
-    // Every other state is an icon beside the name: the line stays low
-    // (« Autres », tall for its count, none here).
-    for line in &shown_lines {
-        assert_ne!(line.kind, ui::DiskLineKind::Others);
-        assert_eq!(
-            line.tall,
-            line.state == ui::DiskLineState::CountedElsewhere,
-            "{}",
-            line.name
-        );
-    }
+    let within_rows = |id: &str| ElementHandle::find_by_element_id(&window, id).count();
+    assert_eq!(within_rows("Row::below"), 1, "the hard link");
+    assert_eq!(within_rows("Row::beside"), 1, "the folder closed");
 }
 
 #[test]

@@ -1483,8 +1483,6 @@ fn disk_line(
         percent,
         below_one: false,
         indented: false,
-        tall: state == ui::DiskLineState::CountedElsewhere,
-        talls_before: 0,
         detail: if state == ui::DiskLineState::OtherMount {
             "/media/franck/KINGSTON".into()
         } else {
@@ -1552,16 +1550,8 @@ fn disk(window: &ui::AppWindow, step: ui::DiskStep, language: Language) {
     ];
     // « Autres » says how many it holds below its name, as the screen does.
     lines[4].count = 412;
-    lines[4].tall = true;
     lines[6].reason = ui::DiskUnreadable::Denied;
     lines[7].reason = ui::DiskUnreadable::NotAnswering;
-    let mut talls = 0;
-    for line in &mut lines {
-        line.talls_before = talls;
-        if line.tall {
-            talls += 1;
-        }
-    }
     disk.set_lines(ModelRc::new(VecModel::from(lines)));
     disk.set_folder_size(size(120, 0, ui::SizeUnit::Gigabyte));
     // As `shown::grouped` writes a count in each language.

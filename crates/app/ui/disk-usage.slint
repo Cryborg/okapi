@@ -23,9 +23,8 @@ global DiskWords {
     }
 
     // A line's state in words, or nothing: always read aloud; shown below
-    // its name when the line is `tall`, else in the tooltip of its icon
-    // when `iconic`, else not shown. A new state shown takes one of the
-    // two.
+    // its name when `said-below`, else in the tooltip of its icon when
+    // `iconic`, else not shown. A new state shown takes one of the two.
     pure public function state(line: DiskLine) -> string {
         if line.kind == DiskLineKind.others {
             return @tr("{n} élément, moins de 1 % chacun" | "{n} éléments, moins de 1 % chacun" % line.count);
@@ -59,6 +58,11 @@ global DiskWords {
             return @tr("Occupé, mais Okapi n'a pas pu voir par quoi");
         }
         ""
+    }
+
+    // Whether its state is said below its name: what an icon could not say.
+    pure public function said-below(line: DiskLine) -> bool {
+        line.kind == DiskLineKind.others || line.state == DiskLineState.counted-elsewhere
     }
 
     // Whether its state is shown by an icon beside its name. Partial once
@@ -370,7 +374,9 @@ component Row inherits Rectangle {
         root.cut-short(self.focused-cut);
     }
 
-    height: line.tall ? Theme.disk-row-height-tall : Theme.disk-row-height;
+    // The same for every line: a `ListView` of several heights puts its lines
+    // by their average, elsewhere than the list scrolls to.
+    height: Theme.disk-row-height;
     background: DiskUsage.chosen == root.index ? Theme.accent-soft
         : touch.has-hover ? Theme.surface-hover
         : line.kind == DiskLineKind.unexplained ? Theme.surface-2 : transparent;
@@ -425,14 +431,13 @@ component Row inherits Rectangle {
                     color: Theme.text;
                     overflow: elide;
                 }
-                if DiskWords.iconic(line): StateIcon {
+                if DiskWords.iconic(line): beside := StateIcon {
                     icon: DiskWords.state-icon(line);
                     label: DiskWords.state(line);
                     cross-axis-self-alignment: center;
                 }
             }
-            // Tall, its state is what an icon could not say.
-            if line.tall: Text {
+            if DiskWords.said-below(line): below := Text {
                 text: DiskWords.state(line);
                 accessible-role: none;
                 color: Theme.text-2;
@@ -502,16 +507,14 @@ component Lines inherits FocusScope {
     property <int> cut: -1;
     // Where the line with the focus sits in what the list shows.
     property <length> current-top: root.top(DiskUsage.current) + view.content-y;
-    property <length> current-height: root.height-of(DiskUsage.current);
+
+    // What keeps a `ListView`, whose rounding may fall just short of a line,
+    // from starting at the one before.
+    property <length> rounding: 1px;
 
     // Where line `index` sits in the list.
     pure function top(index: int) -> length {
         index * Theme.disk-row-height
-            + DiskUsage.lines[index].talls-before * (Theme.disk-row-height-tall - Theme.disk-row-height)
-    }
-
-    pure function height-of(index: int) -> length {
-        DiskUsage.lines[index].tall ? Theme.disk-row-height-tall : Theme.disk-row-height
     }
 
     // How many lines a page moves by: as many as the list shows, one at
@@ -522,11 +525,13 @@ component Lines inherits FocusScope {
 
     function show(index: int) {
         let place = root.top(index);
-        let height = root.height-of(index);
         if place < -view.content-y {
             view.content-y = -place;
-        } else if place + height > -view.content-y + view.visible-height {
-            view.content-y = view.visible-height - place - height;
+        } else if place + Theme.disk-row-height > -view.content-y + view.visible-height {
+            // By whole lines: moved far, a `ListView` starts at the top of one,
+            // and would leave the last one cut.
+            view.content-y = -ceil((place + Theme.disk-row-height - view.visible-height) / Theme.disk-row-height)
+                * Theme.disk-row-height - root.rounding;
         }
     }
 
@@ -604,10 +609,10 @@ component Lines inherits FocusScope {
     // Under its line, or over it when there is no room below; only while
     // the line shows whole.
     if root.has-focus && root.cut == DiskUsage.current && root.current-top >= 0
-        && root.current-top + root.current-height <= view.visible-height: NameTip {
+        && root.current-top + Theme.disk-row-height <= view.visible-height: NameTip {
         x: Theme.spacing-l;
-        y: root.current-top + root.current-height + self.height <= view.visible-height
-            ? root.current-top + root.current-height : root.current-top - self.height;
+        y: root.current-top + Theme.disk-row-height + self.height <= view.visible-height
+            ? root.current-top + Theme.disk-row-height : root.current-top - self.height;
         text: DiskWords.name(DiskUsage.lines[DiskUsage.current]);
         widest: view.visible-width - 2 * Theme.spacing-l;
     }

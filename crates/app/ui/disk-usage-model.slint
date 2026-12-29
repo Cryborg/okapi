@@ -46,9 +46,7 @@ export enum DiskLineState {
 export enum DiskUnreadable { other, denied, not-answering }
 
 // One line of the list: a folder, a file, « Autres » or the space left
-// unexplained. `tall` lines carry a line of state below the name;
-// `talls-before` counts those above, for the list to know where a line
-// sits.
+// unexplained.
 export struct DiskLine {
     kind: DiskLineKind,
     state: DiskLineState,
@@ -63,8 +61,6 @@ export struct DiskLine {
     below-one: bool,
     // Within « Autres ».
     indented: bool,
-    tall: bool,
-    talls-before: int,
     // Where a name was counted, the disk a mount is, or how many lines
     // « Autres » holds.
     detail: string,

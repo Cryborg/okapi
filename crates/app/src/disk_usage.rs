@@ -1269,16 +1269,8 @@ impl DiskUsageScreen {
         };
         let mut shown_lines: Vec<Shown> = Vec::new();
         let mut rows_shown: Vec<ui::DiskLine> = Vec::new();
-        let mut talls = 0;
         let mut push = |shown_line: Shown, row: ui::DiskLine| {
-            let tall = row.tall;
-            rows_shown.push(ui::DiskLine {
-                talls_before: talls,
-                ..row
-            });
-            if tall {
-                talls += 1;
-            }
+            rows_shown.push(row);
             shown_lines.push(shown_line);
         };
         for line in &arranged.lines {
@@ -1349,10 +1341,6 @@ impl DiskUsageScreen {
             percent: shown(rows::share(line.allocated, total)),
             below_one: sized && rows::share(line.allocated, total) == 0,
             indented,
-            // The other states are an icon beside the name, or no more
-            // than the banner says (`DiskWords.iconic`).
-            tall: state == ui::DiskLineState::CountedElsewhere,
-            talls_before: 0,
             detail: detail.into(),
             count: 0,
             expanded: false,
@@ -2018,8 +2006,6 @@ fn others_row(arranged: &Arranged, total: u64, expanded: bool) -> ui::DiskLine {
         percent: shown(rows::share(size_of, total)),
         below_one: false,
         indented: false,
-        tall: true,
-        talls_before: 0,
         detail: SharedString::new(),
         count: shown(arranged.others.len()),
         expanded,
@@ -2040,9 +2026,6 @@ fn unexplained_row(unexplained: u64) -> ui::DiskLine {
         percent: 0,
         below_one: false,
         indented: false,
-        // Its state is read aloud only: its name and size say enough.
-        tall: false,
-        talls_before: 0,
         detail: SharedString::new(),
         count: 0,
         expanded: false,

@@ -3,7 +3,7 @@
 auditd records every `execve` of the machine while the interface scans,
 copies the commands the user runs by hand (uv's, pnpm's, a service's), gets the
 rights, cleans the crash reports, vacuums systemd's journal, reads the disks'
-health and has Slint's logo clicked, then while the CLI cleans. Okapi's
+health and the machine's protection and has Slint's logo clicked, then while the CLI cleans. Okapi's
 processes, followed from their own start through their children, run pkexec
 with its fixed arguments and the helper, nothing else, the window's frame and
 the logo's link included (INV-401); the helper starts nothing, the journal
@@ -31,7 +31,7 @@ AUDIT_LOG = "/var/log/audit/audit.log"
 PKEXEC = "/usr/bin/pkexec"
 PKEXEC_ARGUMENTS = [PKEXEC, "--disable-internal-agent", config.helper_paths().helper]
 OKAPI_PROGRAMS = {f"{config.GUEST_BINARIES}/okapi-app", f"{config.GUEST_BINARIES}/okapi"}
-NEVER_RUN = {"journalctl", "uv", "pnpm"}
+NEVER_RUN = {"journalctl", "uv", "pnpm", "ufw", "nft"}
 BY_HAND = {"uv cache prune", "pnpm store prune"}
 SERVICE = "okapi-vm-service"
 SERVICE_TITLE = "Serveur"
@@ -154,6 +154,8 @@ def run(bench: Bench) -> None:
                 f"INV-403: a service's command is put in the clipboard ({command!r})")
     common.open_screen(bench, disk_health.PAGE)
     disk_health.wait_said(bench, config.NVME_MODEL, disk_health.FINE)
+    common.open_screen(bench, "Protection")
+    bench.ui.wait(pattern="^Pare-feu, à regarder, ufw désactivé, ")
     common.open_screen(bench, "À propos")
     bench.click_at(*bench.ui.center(bench.ui.node("#MadeWithSlint")))
     bench.screenshot("a-propos")
@@ -185,7 +187,7 @@ def run(bench: Bench) -> None:
     named = [record for record in execs
              if {name.rsplit("/", 1)[-1] for name in [record.executable, *record.arguments[:1], *record.names]}
              & NEVER_RUN]
-    bench.check(not named, f"INV-402, INV-403: no journalctl, uv nor pnpm is run on the machine "
+    bench.check(not named, f"INV-402, INV-403: no journalctl, uv, pnpm, ufw nor nft is run on the machine "
                            f"({[str(record) for record in named]})")
 
     receipt = common.last_receipt(bench, user)

@@ -39,7 +39,7 @@ Le banc de `bdae0b3` ne sait que cliquer, attendre, lancer des commandes et avan
 | Id | Vérifie | Montage en VM | Scénario | VM |
 |---|---|---|---|---|
 | NAV-001 | La page de départ est « Accueil » | lancer → la page « Accueil » a la description « page affichée » | `nav_sidebar` | oui |
-| NAV-002 | Chaque entrée ouvre sa page : « Accueil », « Nettoyeur », « Espace disque », « Applications », « Mises à jour », « Démarrage », « Doublons », « Gros fichiers », « Santé des disques », « Historique », « Réglages », « À propos » | cliquer chacune → titre de la page affiché, description « page affichée » | `nav_sidebar` | oui |
+| NAV-002 | Chaque entrée ouvre sa page : « Accueil », « Nettoyeur », « Espace disque », « Applications », « Mises à jour », « Démarrage », « Doublons », « Gros fichiers », « Santé des disques », « Protection », « Historique », « Réglages », « À propos » | cliquer chacune → titre de la page affiché, description « page affichée » | `nav_sidebar` | oui |
 | NAV-003 | Un groupe (« Nettoyage », « Logiciels », « Performances », « Stockage ») se ferme et s'ouvre ; fermé sur la page affichée, il dit « contient la page affichée » | clic sur le titre → état `expanded` change, ses entrées disparaissent | `nav_sidebar` | oui |
 | NAV-004 | « Replier la barre latérale » / « Déplier la barre latérale » | clic → libellés absents, icônes seules | `nav_sidebar` | oui |
 | NAV-005 | Repli et groupes fermés persistent | replier, fermer « Stockage », relancer → même état ; `interface.json` dit `sidebarFolded`, `closedGroups` | `nav_sidebar` | oui |
@@ -390,6 +390,17 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | SAN-006 | Le journal ne contient ni numéro de série, ni chemin d'objet, ni identifiant d'un disque | lecture du journal | `disk_health` | oui |
 | SAN-007 | Accueil : une alerte par disque en « Panne possible » ; « Masquer » tient après relance, pour ce disque seul ; « Voir » ouvre l'écran | les deux disques en panne | `disk_health` | oui |
 
+### PRO : protection
+
+| Id | Vérifie | Montage en VM | Scénario | VM |
+|---|---|---|---|---|
+| PRO-001 | Le serveur SSH et un programme de l'utilisateur sont listés, joignables depuis le réseau, avec leur port | `python3 -m http.server` dans un scope de la session | `protection` | oui |
+| PRO-002 | Un programme qui n'écoute que sur `127.0.0.1` reste dans « Réservés à cet ordinateur », replié | idem | `protection` | oui |
+| PRO-003 | ufw désactivé : « à regarder », `sudo ufw allow ssh` puis `sudo ufw enable` à copier, jamais lancées (invariant 4) | presse-papiers, `ufw status` | `protection` | oui |
+| PRO-004 | ufw activé puis « Vérifier à nouveau » : « bon, ufw actif » | `ufw allow ssh`, `ufw --force enable` | `protection` | oui |
+| PRO-005 | Le systemd du système ne reçoit que `ListUnitsByNames` (invariant 4) | `dbus-monitor` sur le bus système | `protection` | oui |
+| PRO-006 | Le journal dit la lecture | lecture du journal | `protection` | oui |
+
 ### APP : applications installées et désinstallation
 
 | Id | Vérifie | Montage en VM | Scénario | VM |
@@ -595,5 +606,6 @@ Chaque lot est un ensemble de scénarios qu'une session écrit seule, en une jou
 | L12 `navigation-langue-clavier` | NAV, LNG, CLV | 6 : `nav_sidebar`, `nav_closing`, `lang_english`, `keyboard_modals`, `keyboard_tour`, `keyboard_orca` | NAV (sauf 011), LNG, CLV | BIB-01, 02, 04 ; le pilote doit accepter les noms anglais (il cherche par nom affiché : rien à changer) ; CLV-001 passe par les modales des autres écrans, ouvertes par ses propres préparations |
 | L13 `demarrage` | DEM | 3 : `startup_programs`, `startup_snap`, `startup_services` | DEM | le réseau pour `startup_snap` (base `core24`) et `startup_services` (`mysql-server`) |
 | L14 `sante-disques` | SAN | 1 : `disk_health` | SAN | les disques SATA et NVMe de la machine |
+| L15 `protection` | PRO | 1 : `protection` | PRO | ufw est déjà dans l'image, désactivé |
 
 Ordre conseillé : la bibliothèque (BIB-01 à 06) d'abord, car presque tous les lots en ont besoin ; puis L01 et L02, qui fixent la manière d'écrire un scénario du nettoyeur ; les autres en parallèle. L07 et L08 attendent la même image de base (flatpak) : la préparer une seule fois avant de les lancer. Chaque scénario se lance seul (`okapi-vm run <nom>`) ; les entrées d'un même scénario se suivent sur la même VM, donc une entrée qui casse l'état d'une autre (`chmod 000`, démon arrêté) passe en dernier ou rétablit l'état.

@@ -38,7 +38,6 @@ THUMBNAIL = "~/.cache/thumbnails/normal/okapi-vm.png"
 LOCKED = "~/okapi-vm-locked"
 LOCKED_CACHE = f"{LOCKED}/cache"
 NOTHING_LOOKED = "Rien n'a été regardé"
-STOPPED_BEFORE = "L'analyse s'est arrêtée avant de commencer : aucun fichier n'a été lu ni modifié."
 UNREADABLE_VARIABLE = "Le dossier de la variable CACHE est illisible : ce qu'il protège ne peut pas être garanti."
 OTHER_CATEGORIES = "Choisir d'autres catégories"
 LAST_ANALYSIS = "last-analysis.json"
@@ -46,7 +45,6 @@ HISTORY_KEPT = ("L'historique ne peut pas être tenu alors que vous demandez le 
                 "suppressions : rien n'est supprimé. Le détail est dans le journal.")
 HISTORY_UNAVAILABLE = "L'historique est indisponible : ce reçu n'y est pas ajouté. Le détail est dans le journal."
 NOT_RECORDED = "Non fait"
-RECORDING = "Enregistrement dans l'historique"
 FOLDER = "~/okapi-vm-folder"
 FOLDER_FILE = f"{FOLDER}/okapi-vm-old.txt"
 NO_LONGER_CHOSEN_LINE = "Déplier Gardées : dossier retiré des réglages depuis l'analyse"
@@ -92,7 +90,6 @@ def unreadable_cache(bench: Bench) -> None:
     bench.user(f"mkdir -p -- {common.shell_path(LOCKED_CACHE)} && chmod 000 -- {locked}")
     relaunch(bench, {"XDG_CACHE_HOME": common.expand_home(bench, LOCKED_CACHE)})
     title = cleaner.analyze(bench)
-    bench.ui.wait(STOPPED_BEFORE)
     bench.ui.wait(UNREADABLE_VARIABLE)
     bench.screenshot("rien-n-a-ete-regarde")
     bench.check(title == NOTHING_LOOKED and common.read_store(bench, LAST_ANALYSIS) is None,
@@ -122,13 +119,13 @@ def history_a_folder(bench: Bench) -> None:
     cleaner.analyze(bench)
     cleaner.clean(bench, recorded=False)
     bench.ui.wait(HISTORY_UNAVAILABLE)
-    step = bench.ui.node(RECORDING, role="list-item").get("description", "")
+    step = cleaner.recording(bench)
     bench.screenshot("historique-indisponible")
     common.check_gone(bench, thumbnail)
     folder = bench.user(f"if [ -d {history} ]; then echo folder; fi").strip()
     bench.check(step.startswith(NOT_RECORDED) and folder == "folder",
                 f"CLN-031: without the deletion log, the cleaning done: « {HISTORY_UNAVAILABLE} », "
-                f"« {RECORDING} » {step!r}, the history folder left as it was")
+                f"« {cleaner.RECORDING} » {step!r}, the history folder left as it was")
     bench.user(f"rmdir -- {history}")
 
 

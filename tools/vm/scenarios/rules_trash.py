@@ -123,7 +123,7 @@ def clean_trash_alone(bench: Bench) -> None:
     bench.ui.click(cleaner.UNDERSTOOD, role=cleaner.CHECK_BOX)
     bench.ui.click(cleaner.DELETE, role=cleaner.BUTTON)
     bench.ui.wait(cleaner.DONE, timeout=cleaner.CLEAN_TIMEOUT_SECONDS)
-    bench.ui.wait(cleaner.RECORDED)
+    cleaner.check_recorded(bench)
 
 
 def stricter_age_at_the_cleaning(bench: Bench) -> None:

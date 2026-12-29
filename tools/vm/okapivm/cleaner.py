@@ -23,7 +23,8 @@ CONFIRMATION = "Supprimer définitivement ?"
 UNDERSTOOD = "J'ai compris que c'est définitif"
 DELETE = "Supprimer définitivement"
 DONE = "Nettoyage terminé"
-RECORDED = "Le reçu est enregistré dans l'historique."
+RECORDING = "Enregistrement dans l'historique"
+RECORDED = "Fait"
 CRASH_REPORTS = "Rapports de plantage"
 APT_LOGS = "Journaux d'APT"
 APT_CACHE = "Cache des paquets APT"
@@ -188,7 +189,18 @@ def clean(bench: Bench, *, recorded: bool = True) -> None:
     confirm(bench)
     bench.ui.wait(DONE, timeout=CLEAN_TIMEOUT_SECONDS)
     if recorded:
-        bench.ui.wait(RECORDED)
+        check_recorded(bench)
+
+
+def recording(bench: Bench) -> str:
+    """What the receipt says of its step that writes the history."""
+    return bench.ui.node(RECORDING, role="list-item").get("description", "")
+
+
+def check_recorded(bench: Bench) -> None:
+    step = recording(bench)
+    if step != RECORDED:
+        raise ScenarioFailure(f"« {RECORDING} » says {step!r}, not {RECORDED!r}")
 
 
 def last_scan(bench: Bench) -> dict:

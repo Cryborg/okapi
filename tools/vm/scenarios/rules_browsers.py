@@ -229,7 +229,7 @@ def run(bench: Bench) -> None:
     bench.log(f"ok: RGL-013: the cleaning asks « {OPEN.format(FIREFOX)} »")
     bench.ui.click(IGNORE.format(FIREFOX), role=cleaner.BUTTON)
     bench.ui.wait(cleaner.DONE, timeout=cleaner.CLEAN_TIMEOUT_SECONDS)
-    bench.ui.wait(cleaner.RECORDED)
+    cleaner.check_recorded(bench)
     bench.screenshot("recu")
     common.close_fake_browser(bench)
 

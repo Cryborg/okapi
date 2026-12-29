@@ -31,7 +31,7 @@ RECENT = f"{THUMBNAILS}/okapi-vm-recent.png"
 EXCLUDED = f"{THUMBNAILS}/okapi-vm-excluded.png"
 CLEANING = "Nettoyage en cours"
 STEPS = "Étapes du nettoyage"
-STEP_NAMES = ["Vérification de chaque élément", "Suppression des éléments vérifiés", "Enregistrement dans l'historique"]
+STEP_NAMES = ["Vérification de chaque élément", "Suppression des éléments vérifiés", cleaner.RECORDING]
 IN_PROGRESS = "En cours"
 FREED_SO_FAR = "Libéré jusqu'ici"
 CANCEL_CLEANING = "Annuler le nettoyage"
@@ -140,9 +140,10 @@ def receipt(bench: Bench) -> None:
     bench.check(shown["gone"] >= 1 and lines[GONE_LINE] >= 1,
                 f"CLN-028: the thumbnail removed by hand since the analysis counted « {GONE_LINE} » ({shown})")
     written = common.last_receipt(bench)
-    bench.check(bool(bench.ui.find(cleaner.RECORDED)) and all(written[key] == value for key, value in shown.items())
+    bench.check(cleaner.recording(bench) == cleaner.RECORDED
+                and all(written[key] == value for key, value in shown.items())
                 and written["removedBytes"] >= FILE_SIZE,
-                f"CLN-029: « {cleaner.RECORDED} », its line of the history says what the receipt shows "
+                f"CLN-029: « {cleaner.RECORDING} » {cleaner.RECORDED!r}, its line of the history says what the receipt shows "
                 f"({shown}, {written})")
     common.check_kept(bench, common.Files(bench.accounts.admin.name, [RECENT, EXCLUDED]))
 

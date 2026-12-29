@@ -10,7 +10,7 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::rc::Rc;
 
-use okapi_rules::{Effect, Language};
+use okapi_rules::{AppCacheRule, Effect, Language};
 use slint::platform::software_renderer::{
     MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType,
 };
@@ -97,8 +97,12 @@ fn description_of(label: &str, language: Language) -> slint::SharedString {
         .flatten()
         .unwrap();
     // A maintenance's description shows its limits, a deletion's the age of
-    // its rule, the only one the made-up content has.
-    let rule_age = system
+    // its rule: no age of the user's is set here.
+    let app_age = |rule: &AppCacheRule| match rule.effect() {
+        Effect::Delete(deletion) => deletion.min_age(),
+        Effect::Maintenance { .. } => None,
+    };
+    let system_age = system
         .clean_targets()
         .iter()
         .find(|target| target.subcategory().as_str() == label)
@@ -106,6 +110,15 @@ fn description_of(label: &str, language: Language) -> slint::SharedString {
             Effect::Delete(deletion) => deletion.min_age(),
             Effect::Maintenance { .. } => None,
         });
+    let rule_age = system_age.or_else(|| {
+        rules
+            .apps()
+            .iter()
+            .chain(rules.gaming())
+            .chain(rules.gpu_cache())
+            .find(|rule| rule.name().as_str() == label)
+            .and_then(app_age)
+    });
     let age_values;
     let values = if label == "Docker Build Cache" {
         okapi_tools::docker::DESCRIPTION_VALUES

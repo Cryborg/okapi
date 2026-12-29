@@ -46,7 +46,8 @@ duplicates = ["dep:okapi-platform", "dep:okapi-engine", "dep:blake3", "dep:jiff"
 # The largest files in the user's folders, read on a thread of its own.
 large-files = ["dep:okapi-platform", "dep:okapi-engine", "dep:jiff", "dep:thiserror", "dep:tracing"]
 # The package managers' daemons, asked and never run: PackageKit and
-# flatpak's system helper on the system bus, snapd on its socket.
+# flatpak's system helper on the system bus, snapd on its socket; and polkit
+# on the system bus.
 packages = [
     "dep:async-io",
     "dep:futures-lite",

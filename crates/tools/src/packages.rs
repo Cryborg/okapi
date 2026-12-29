@@ -1,7 +1,8 @@
 //! The package managers' daemons, asked and never run (invariant 4):
 //! PackageKit on the system bus ([`packagekit`]), flatpak's system helper
 //! there too ([`flatpak`]), snapd on its socket ([`snapd`]), the session's
-//! systemd on the session bus ([`systemd_session`]); when apt last
+//! systemd on the session bus ([`systemd_session`]), polkit on the system
+//! bus ([`polkit`]); when apt last
 //! downloaded its lists ([`apt`]), whether dpkg is writing ([`dpkg`]) and
 //! whether a restart is awaited ([`reboot`]), from the files they leave.
 //! Linux only: elsewhere the module is empty, and a tool built on it has no
@@ -17,6 +18,8 @@ pub mod dpkg;
 pub mod flatpak;
 #[cfg(target_os = "linux")]
 pub mod packagekit;
+#[cfg(target_os = "linux")]
+pub mod polkit;
 #[cfg(target_os = "linux")]
 pub mod reboot;
 #[cfg(target_os = "linux")]

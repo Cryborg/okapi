@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 
 use okapi_engine::Cancel;
 use okapi_helper::{Operation, Reply, ReplyError, read_reply};
+#[cfg(target_os = "linux")]
+use okapi_tools::packages::polkit::{self, Authorization, PolkitError};
 
 /// How often the run looks at the cancel token and at the helper.
 const LOOK_EVERY: Duration = Duration::from_millis(50);
@@ -44,6 +46,37 @@ pub enum ElevationFailure {
     Unwatched { kind: io::ErrorKind },
     /// It ran, and gave nothing to act on.
     Reply(ReplyError),
+}
+
+/// Whether polkit refuses the helper's rights whatever the user does: only
+/// then is there nothing to offer. It waits for polkit, a bounded time: call
+/// it from a task's thread, not the window's.
+#[cfg(target_os = "linux")]
+pub fn rights_refused() -> bool {
+    let started = Instant::now();
+    let answer = polkit::helper_authorization();
+    match &answer {
+        Ok(authorization) => {
+            tracing::info!(?authorization, elapsed = ?started.elapsed(), "polkit asked about the helper's rights");
+        }
+        Err(error) => {
+            tracing::warn!(%error, elapsed = ?started.elapsed(), "polkit does not say whether the rights may be given: offered all the same");
+        }
+    }
+    refuses(&answer)
+}
+
+/// Anything but a refusal no authentication changes leaves the rights
+/// offered, an answer missing included.
+#[cfg(target_os = "linux")]
+const fn refuses(answer: &Result<Authorization, PolkitError>) -> bool {
+    matches!(answer, Ok(Authorization::Refused))
+}
+
+/// No polkit to ask elsewhere.
+#[cfg(not(target_os = "linux"))]
+pub fn rights_refused() -> bool {
+    false
 }
 
 /// How the helper is run: pkexec and the helper's path, or, in a test, a
@@ -310,6 +343,20 @@ mod tests {
         let (sender, steps) = mpsc::channel();
         let reply = Launcher::fake(script).run(Operation::Scan, b"{}".to_vec(), cancel, &sender);
         (reply, steps.try_iter().collect())
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn only_a_refusal_no_authentication_changes_refuses_the_rights() {
+        assert!(refuses(&Ok(Authorization::Refused)));
+        for offered in [
+            Ok(Authorization::Granted),
+            Ok(Authorization::Challenge),
+            Err(PolkitError::Unanswered(Duration::from_secs(1))),
+            Err(PolkitError::Unnamed),
+        ] {
+            assert!(!refuses(&offered), "{offered:?}");
+        }
     }
 
     #[test]

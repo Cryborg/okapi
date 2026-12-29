@@ -1,5 +1,6 @@
 //! Okapi desktop application (Slint).
 
+use std::cell::RefCell;
 use std::io::{self, Write as _};
 use std::process::ExitCode;
 use std::rc::Rc;
@@ -39,6 +40,7 @@ mod sorting;
 mod startup;
 mod updates;
 mod user_files;
+mod visits;
 
 use apps::AppsScreen;
 use cleaner::{CleanerEvent, CleanerScreen, Seams};
@@ -53,6 +55,7 @@ use protection::ProtectionScreen;
 use settings::SettingsScreen;
 use startup::StartupScreen;
 use updates::UpdatesScreen;
+use visits::Visits;
 
 /// The interface, as Slint generates it from `ui/`.
 mod ui {
@@ -224,7 +227,7 @@ fn window(
     close_when_done(&window, screen.clone(), apps.clone());
     tracing::debug!(page = ?window.get_page(), "page shown");
     trace_sidebar(&window);
-    tell_when_back(&window, startup.clone());
+    hear_window_events(&window, startup.clone());
     let followers = Followers {
         disk,
         duplicates: duplicates.clone(),
@@ -262,14 +265,58 @@ fn say_okapi(window: &AppWindow) {
 }
 
 /// Tells `startup` each time `window` comes back to the front, which Slint
-/// says to the element with the focus alone.
-fn tell_when_back(window: &AppWindow, startup: StartupScreen) {
+/// says to the element with the focus alone; and tells `window` a side
+/// button of the mouse is held, before Slint hears of it. One function for
+/// both: winit's events have a single listener.
+fn hear_window_events(window: &AppWindow, startup: StartupScreen) {
+    let shown = window.as_weak();
     window.window().on_winit_window_event(move |_, event| {
-        if matches!(event, winit::event::WindowEvent::Focused(true)) {
-            startup.window_back();
+        match event {
+            winit::event::WindowEvent::Focused(true) => startup.window_back(),
+            winit::event::WindowEvent::MouseInput { state, button, .. } => {
+                if let Some(window) = shown.upgrade() {
+                    window.set_side_button_held(state.is_pressed() && is_side_button(*button));
+                }
+            }
+            _ => {}
         }
         EventResult::Propagate
     });
+}
+
+fn is_side_button(button: winit::event::MouseButton) -> bool {
+    matches!(
+        button,
+        winit::event::MouseButton::Back | winit::event::MouseButton::Forward
+    )
+}
+
+/// Binds « Back » and « Forward » of `window`: through the folders of
+/// `disk` while it is shown, then through the screens shown, returned for
+/// each new one to be noted.
+fn follow_visits(window: &AppWindow, disk: &DiskUsageScreen) -> Rc<RefCell<Visits<Page>>> {
+    let visits = Rc::new(RefCell::new(Visits::new(window.get_page())));
+    let travel = |in_folders: fn(&DiskUsageScreen) -> bool,
+                  step: fn(&mut Visits<Page>) -> Option<Page>| {
+        let shown = window.as_weak();
+        let disk = disk.clone();
+        let visits = Rc::clone(&visits);
+        move || {
+            let Some(window) = shown.upgrade() else {
+                return;
+            };
+            if window.get_page() == Page::DiskUsage && in_folders(&disk) {
+                return;
+            }
+            let page = step(&mut visits.borrow_mut());
+            if let Some(page) = page {
+                window.set_page(page);
+            }
+        }
+    };
+    window.on_back(travel(DiskUsageScreen::back, Visits::back));
+    window.on_forward(travel(DiskUsageScreen::forward, Visits::forward));
+    visits
 }
 
 /// Slint's own texts in the language of the rules' labels: the French source
@@ -342,8 +389,10 @@ fn attach_home(
     let heard = dashboard.clone();
     let cleaner = screen.clone();
     let shown_home = dashboard.clone();
+    let visits = follow_visits(window, &disk);
     window.on_page_shown(move |page| {
         tracing::debug!(?page, "page shown");
+        visits.borrow_mut().visit(page);
         // The settings may have changed since the screen was last shown.
         if page == Page::Cleaner {
             cleaner.refresh();
@@ -1100,6 +1149,69 @@ mod tests {
             window.window().dispatch_event(event);
         }
         settle();
+    }
+
+    /// Presses and releases a side button of the mouse over the page, as
+    /// winit's events do.
+    fn press_side(window: &AppWindow, button: slint::platform::PointerEventButton) {
+        use slint::platform::WindowEvent;
+
+        let position = slint::LogicalPosition::new(600.0, 300.0);
+        window.set_side_button_held(true);
+        window
+            .window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.set_side_button_held(false);
+        window
+            .window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+        settle();
+    }
+
+    #[test]
+    fn the_side_buttons_of_the_mouse_go_through_the_screens_shown() {
+        use slint::platform::PointerEventButton::{Back, Forward};
+
+        let window = test_window();
+        for label in ["Nettoyeur", "À propos"] {
+            button(&window, label).invoke_accessible_default_action();
+            settle();
+        }
+        for (side, expected) in [
+            (Back, Page::Cleaner),
+            (Back, Page::Home),
+            (Back, Page::Home),
+            (Forward, Page::Cleaner),
+            (Forward, Page::About),
+            (Forward, Page::About),
+        ] {
+            press_side(&window, side);
+            assert_eq!(window.get_page(), expected, "{side:?}");
+        }
+        // The page is clicked as before once the button is let go.
+        click(&window, middle(&window, "Accueil"));
+        assert_eq!(window.get_page(), Page::Home);
+    }
+
+    #[test]
+    fn a_dialog_open_keeps_the_side_buttons_from_leaving_its_screen() {
+        use slint::platform::PointerEventButton::Back;
+
+        let window = test_window();
+        for page in [Page::About, Page::Home] {
+            window.set_page(page);
+            settle();
+        }
+        button(&window, "Personnaliser").invoke_accessible_default_action();
+        settle();
+        button(&window, "Rétablir la disposition par défaut").invoke_accessible_default_action();
+        settle();
+        press_side(&window, Back);
+        assert_eq!(window.get_page(), Page::Home);
+        button(&window, "Annuler").invoke_accessible_default_action();
+        settle();
+        press_side(&window, Back);
+        assert_eq!(window.get_page(), Page::About);
     }
 
     /// The middle of the button `label`.

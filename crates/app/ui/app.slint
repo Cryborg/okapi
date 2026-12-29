@@ -113,6 +113,11 @@ export component AppWindow inherits Window {
         }
     }
 
+    // Set by Rust while a side button of the mouse (Back, Forward) is held.
+    in property <bool> side-button-held;
+    callback back();
+    callback forward();
+
     title: Brand.name;
     icon: @image-url("../assets/okapi-icon.svg");
     preferred-width: Theme.window-width;
@@ -201,6 +206,22 @@ export component AppWindow inherits Window {
                 license-name: root.license-name;
                 license-paragraphs: root.license-paragraphs;
                 repository: root.repository;
+            }
+        }
+    }
+
+    // Over the page, whose own areas would keep the side buttons to
+    // themselves; enabled for these alone, it lets all the rest through. A
+    // dialog open is above it, and nothing moves behind.
+    TouchArea {
+        enabled: root.side-button-held;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                if event.button == PointerEventButton.back {
+                    root.back();
+                } else if event.button == PointerEventButton.forward {
+                    root.forward();
+                }
             }
         }
     }

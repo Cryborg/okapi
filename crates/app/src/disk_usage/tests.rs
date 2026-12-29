@@ -390,6 +390,48 @@ fn folders_are_entered_and_left_with_their_files_and_the_trail() {
     assert_eq!(disk(&window).get_trail().row_count(), 1);
 }
 
+#[test]
+fn back_and_forward_go_through_the_folders_then_the_screens() {
+    let home = home();
+    let manager = Rc::default();
+    let (window, _sampler) = on_disk(seams(&home, &manager));
+    inner_shown(&window);
+    window.invoke_back();
+    assert_eq!(trail(&window), ["", "large"]);
+    window.invoke_back();
+    assert_eq!(trail(&window), [""]);
+    let current = usize::try_from(disk(&window).get_current()).unwrap();
+    assert_eq!(names(&window)[current], "large", "on the folder left");
+    window.invoke_forward();
+    window.invoke_forward();
+    assert_eq!(trail(&window), ["", "large", "inner"]);
+    // Up is a move as another: back returns below.
+    disk(&window).invoke_up();
+    window.invoke_back();
+    assert_eq!(trail(&window), ["", "large", "inner"]);
+    for _ in 0..3 {
+        window.invoke_back();
+    }
+    assert_eq!(window.get_page(), ui::Page::Home);
+}
+
+#[test]
+fn back_goes_through_folders_analyzed_again_and_past_one_gone() {
+    let home = home();
+    let manager = Rc::default();
+    let (window, _sampler) = on_disk(seams(&home, &manager));
+    inner_shown(&window);
+    disk(&window).invoke_go_to(1);
+    fs::remove_dir_all(home.path().join("large/inner")).unwrap();
+    fs::write(home.path().join("large/left"), noise(10_000)).unwrap();
+    disk(&window).invoke_refresh();
+    read_until(&window, |window| names(window) == ["left"]);
+    window.invoke_back();
+    assert_eq!(trail(&window), [""], "past the folder gone");
+    window.invoke_forward();
+    assert_eq!(trail(&window), ["", "large"]);
+}
+
 fn long_folder(level: usize) -> String {
     format!("un dossier au nom vraiment très long, niveau {level}")
 }

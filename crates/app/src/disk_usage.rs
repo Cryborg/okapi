@@ -31,6 +31,7 @@ use crate::dates::MINUTES_EVERY;
 use crate::file_manager::{Calls, Open, OpenRequest, open_in_file_manager};
 use crate::shown::{grouped, shown, size};
 use crate::ui;
+use crate::visits::Visits;
 use rows::{Arranged, Held, Key, Line, LineKind, LineState, Navigation, Order};
 use trail::Trail;
 
@@ -201,6 +202,8 @@ struct State {
     ended_at: Option<Timestamp>,
     settle_readings: u32,
     navigation: Navigation,
+    /// The folders « Back » and « Forward » go through in this analysis.
+    visits: Visits<Navigation>,
     /// The folder shown before the same analysis was asked again, to show
     /// once read, unless the user moves first.
     reopening: Option<PathBuf>,
@@ -286,6 +289,7 @@ impl DiskUsageScreen {
             ended_at: None,
             settle_readings: 0,
             navigation: Navigation::default(),
+            visits: Visits::new(Navigation::default()),
             reopening: None,
             trail: Trail::default(),
             order: Order::default(),
@@ -642,6 +646,7 @@ impl DiskUsageScreen {
             state.opening = Some(receiver);
             state.phase = Phase::Opening;
             state.navigation = Navigation::default();
+            state.visits = Visits::new(Navigation::default());
             state.reopening = None;
             state.order.reset();
             state.last_view = None;
@@ -1077,12 +1082,6 @@ impl DiskUsageScreen {
     /// shown, its lines, the one chosen and the one with the focus stay
     /// where they were, whatever their folders are now.
     fn renew(&self, scan: &UsageScan, space: Option<Space>) {
-        let readable = |id| {
-            scan.successor(id).filter(|now| {
-                scan.view(*now)
-                    .is_some_and(|view| view.directory.state == NodeState::Read)
-            })
-        };
         let same = {
             let mut state = self.0.borrow_mut();
             let state = &mut *state;
@@ -1104,7 +1103,7 @@ impl DiskUsageScreen {
                 *of = now;
             }
             state.files_reading = None;
-            let same = state.navigation.renew(readable);
+            let same = state.navigation.renew(|id| read_now(scan, id));
             if !same {
                 Self::forget_folder(state);
             }
@@ -1592,7 +1591,7 @@ impl DiskUsageScreen {
         {
             let mut state = self.0.borrow_mut();
             state.navigation.descend(folder);
-            Self::forget_folder(&mut state);
+            Self::moved(&mut state);
         }
         // Its files are read as it shows.
         self.after_move(focus);
@@ -1617,10 +1616,54 @@ impl DiskUsageScreen {
             tracing::info!(wanted = %path.display(), reached = %reached.display(), "folder shown before reopened");
             for folder in folders {
                 state.navigation.descend(folder);
+                let way = state.navigation.clone();
+                state.visits.visit(way);
             }
             Self::forget_folder(&mut state);
         }
         self.after_move(Some(0));
+    }
+
+    /// The user moved to another folder.
+    fn moved(state: &mut State) {
+        state.visits.visit(state.navigation.clone());
+        Self::forget_folder(state);
+    }
+
+    /// Shows the folder shown before this one; `false` when there is none.
+    pub fn back(&self) -> bool {
+        self.travel(Visits::back)
+    }
+
+    /// Shows the folder « Back » left; `false` when there is none.
+    pub fn forward(&self) -> bool {
+        self.travel(Visits::forward)
+    }
+
+    /// Shows the next folder `step` leads to that is not the one shown: of
+    /// one gone since, the nearest above it still there.
+    fn travel(&self, step: fn(&mut Visits<Navigation>) -> Option<Navigation>) -> bool {
+        let Some(scan) = self.0.borrow().scan.clone() else {
+            return false;
+        };
+        let left = {
+            let mut state = self.0.borrow_mut();
+            let way = loop {
+                let Some(mut way) = step(&mut state.visits) else {
+                    return false;
+                };
+                way.renew(|id| read_now(&scan, id));
+                if way != state.navigation {
+                    break way;
+                }
+            };
+            let left = std::mem::replace(&mut state.navigation, way).current();
+            Self::forget_folder(&mut state);
+            left
+        };
+        self.after_move(None);
+        self.focus_folder(left);
+        true
     }
 
     fn forget_folder(state: &mut State) {
@@ -1637,7 +1680,7 @@ impl DiskUsageScreen {
             let mut state = self.0.borrow_mut();
             let left = state.navigation.up();
             if left.is_some() {
-                Self::forget_folder(&mut state);
+                Self::moved(&mut state);
             }
             left
         };
@@ -1645,9 +1688,13 @@ impl DiskUsageScreen {
             return;
         };
         self.after_move(None);
-        // The focus back on the folder left.
+        self.focus_folder(left);
+    }
+
+    /// The focus on the line of `folder`, on the first when it has none.
+    fn focus_folder(&self, folder: NodeId) {
         let index = self.0.borrow().shown.iter().position(
-            |shown| matches!(shown, Shown::Line(line) if line.kind == LineKind::Folder(left)),
+            |shown| matches!(shown, Shown::Line(line) if line.kind == LineKind::Folder(folder)),
         );
         self.with_window(|window| {
             window
@@ -1661,7 +1708,7 @@ impl DiskUsageScreen {
             let mut state = self.0.borrow_mut();
             let moved = index + 1 < state.navigation.trail().len() && state.navigation.go_to(index);
             if moved {
-                Self::forget_folder(&mut state);
+                Self::moved(&mut state);
             }
             moved
         };
@@ -1889,6 +1936,14 @@ fn space_of(root: &Path) -> Option<Space> {
     okapi_platform::space(root)
         .inspect_err(|error| tracing::warn!(root = %root.display(), %error, "space of the volume not read again"))
         .ok()
+}
+
+/// The folder now in the place of `id`, when it was read.
+fn read_now(scan: &UsageScan, id: NodeId) -> Option<NodeId> {
+    scan.successor(id).filter(|now| {
+        scan.view(*now)
+            .is_some_and(|view| view.directory.state == NodeState::Read)
+    })
 }
 
 /// What the page says of the files of `folder`, as last read.

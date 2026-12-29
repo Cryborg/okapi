@@ -1,9 +1,9 @@
 //! The packages dpkg keeps (`/var/lib/dpkg`), read as files: which are
 //! installed, their size, whether the system needs them, which came as
-//! dependencies, and which install a launcher. Read only once
+//! dependencies, and which install a file. Read only once
 //! [`pending_updates`] says dpkg is not writing (its caller checks).
 //!
-//! [`pending_updates`]: crate::packages::dpkg::pending_updates
+//! [`pending_updates`]: super::pending_updates
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -36,11 +36,24 @@ pub struct DebPackage {
     pub installed_bytes: Option<u64>,
     /// Essential, protected or required: the system needs it.
     pub system: bool,
-    /// A package that only gathers others (`Section: metapackages`).
-    pub metapackage: bool,
+    pub priority: String,
+    /// Without its archive area (`universe/metapackages`).
+    pub section: String,
+    /// What it asks for (`Pre-Depends`, `Depends`), by name: every choice of
+    /// an alternative, no version.
+    pub depends: Vec<String>,
+    pub recommends: Vec<String>,
+    /// The other names it answers to.
+    pub provides: Vec<String>,
 }
 
 impl DebPackage {
+    /// Whether it only gathers others.
+    #[must_use]
+    pub fn metapackage(&self) -> bool {
+        self.section == "metapackages"
+    }
+
     /// Whether `key` (a `.list` file's name: `name` or `name:arch`) is its.
     #[must_use]
     pub fn is_listed_as(&self, key: &str) -> bool {
@@ -79,6 +92,17 @@ fn fields(paragraph: &str) -> HashMap<&str, &str> {
 fn paragraphs(text: &str) -> impl Iterator<Item = &str> {
     text.split("\n\n")
         .filter(|paragraph| !paragraph.trim().is_empty())
+}
+
+/// The names in a field that lists packages (`a (>= 1) | b:any, c`).
+fn names(field: Option<&&str>) -> impl Iterator<Item = String> {
+    field
+        .copied()
+        .unwrap_or_default()
+        .split([',', '|'])
+        .filter_map(|package| package.trim().split([' ', '(', ':']).next())
+        .filter(|name| !name.is_empty())
+        .map(str::to_owned)
 }
 
 /// The packages `text` (a dpkg `status` file) says are installed.
@@ -122,6 +146,8 @@ pub fn parse_status(text: &str) -> Status {
             bytes
         });
         let yes = |field| fields.get(field) == Some(&"yes");
+        let priority = fields.get("Priority").copied().unwrap_or_default();
+        let section = fields.get("Section").copied().unwrap_or_default();
         status.installed.push(DebPackage {
             name: (*name).to_owned(),
             architecture: (*architecture).to_owned(),
@@ -131,13 +157,17 @@ pub fn parse_status(text: &str) -> Status {
                 .unwrap_or_default()
                 .to_owned(),
             installed_bytes,
-            system: yes("Essential")
-                || yes("Protected")
-                || fields.get("Priority") == Some(&"required"),
-            // An archive area may come first (`universe/metapackages`).
-            metapackage: fields
-                .get("Section")
-                .is_some_and(|section| section.rsplit('/').next() == Some("metapackages")),
+            system: yes("Essential") || yes("Protected") || priority == "required",
+            priority: priority.to_owned(),
+            section: section
+                .rsplit_once('/')
+                .map_or(section, |(_, section)| section)
+                .to_owned(),
+            depends: names(fields.get("Pre-Depends"))
+                .chain(names(fields.get("Depends")))
+                .collect(),
+            recommends: names(fields.get("Recommends")).collect(),
+            provides: names(fields.get("Provides")).collect(),
         });
     }
     status
@@ -209,14 +239,28 @@ pub fn parse_automatic(text: &str) -> Automatic {
     automatic
 }
 
-/// The launchers each package installs, by the name of its `.list` file
+/// The launchers of the menu each package installs, as [`installed_files`].
+///
+/// # Errors
+///
+/// The system's error listing `info/`.
+pub fn launchers(dpkg: &Path) -> io::Result<(Vec<(String, PathBuf)>, usize)> {
+    installed_files(dpkg, |file| {
+        file.starts_with(LAUNCHERS) && file.ends_with(LAUNCHER_SUFFIX)
+    })
+}
+
+/// The files `wanted` each package installs, by the name of its `.list` file
 /// (`name` or `name:arch`), from the lists of `dpkg`'s `info/`; and how
 /// many lists could not be read.
 ///
 /// # Errors
 ///
 /// The system's error listing `info/`.
-pub fn launchers(dpkg: &Path) -> io::Result<(Vec<(String, PathBuf)>, usize)> {
+pub fn installed_files(
+    dpkg: &Path,
+    wanted: impl Fn(&str) -> bool,
+) -> io::Result<(Vec<(String, PathBuf)>, usize)> {
     let mut found = Vec::new();
     let mut unreadable = 0;
     for entry in fs::read_dir(dpkg.join("info"))? {
@@ -235,8 +279,8 @@ pub fn launchers(dpkg: &Path) -> io::Result<(Vec<(String, PathBuf)>, usize)> {
         else {
             continue;
         };
-        match listed_launchers(&path) {
-            Ok(paths) => found.extend(paths.into_iter().map(|launcher| (key.to_owned(), launcher))),
+        match listed(&path, &wanted) {
+            Ok(files) => found.extend(files.into_iter().map(|file| (key.to_owned(), file))),
             Err(error) => {
                 tracing::debug!(path = %path.display(), %error, "dpkg list unreadable");
                 unreadable += 1;
@@ -246,20 +290,19 @@ pub fn launchers(dpkg: &Path) -> io::Result<(Vec<(String, PathBuf)>, usize)> {
     Ok((found, unreadable))
 }
 
-/// The launchers of the menu among the files `list` names, read as bytes:
-/// a name of another file that is not UTF-8 loses nothing.
-fn listed_launchers(list: &Path) -> io::Result<Vec<PathBuf>> {
-    let mut launchers = Vec::new();
+/// The files `wanted` among those `list` names, read as bytes: a name of
+/// another file that is not UTF-8 loses nothing.
+fn listed(list: &Path, wanted: impl Fn(&str) -> bool) -> io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
     for line in BufReader::new(fs::File::open(list)?).split(b'\n') {
         let line = line?;
         if let Ok(line) = std::str::from_utf8(&line)
-            && line.starts_with(LAUNCHERS)
-            && line.ends_with(LAUNCHER_SUFFIX)
+            && wanted(line)
         {
-            launchers.push(PathBuf::from(line));
+            files.push(PathBuf::from(line));
         }
     }
-    Ok(launchers)
+    Ok(files)
 }
 
 #[cfg(test)]
@@ -348,7 +391,7 @@ Installed-Size: 1
         let gimp = &status.installed[0];
         assert_eq!(gimp.installed_bytes, Some(3 * 1024));
         assert_eq!(gimp.version, "3.0.4-1");
-        assert!(!gimp.system && !gimp.metapackage);
+        assert!(!gimp.system && !gimp.metapackage());
         assert!(status.installed[1].system, "essential and required");
         assert_eq!(status.installed[1].installed_bytes, Some(1024));
         assert_eq!(
@@ -360,11 +403,24 @@ Installed-Size: 1
             (libfoo.installed_bytes, libfoo.architecture.as_str()),
             (None, "i386")
         );
-        assert!(status.installed[4].metapackage, "in an archive area");
+        assert!(status.installed[4].metapackage(), "in an archive area");
         // Catches an `rc` package counted installed, or not counted, and
         // one half there taken for gone (its files may be there).
         assert_eq!(status.residual, ["removed-app"]);
         assert_eq!(status.unsettled, ["half"]);
+    }
+
+    #[test]
+    fn what_a_package_asks_for_and_answers_to_is_read_by_name() {
+        let status = parse_status(
+            "Package: a\nStatus: install ok installed\nArchitecture: all\n\
+             Pre-Depends: init (>= 1.2)\nDepends: b (>= 2) | c:any, d(= 1),\n\
+             Recommends: e\nSuggests: f\nProvides: g (= 3), h\n",
+        );
+        let package = &status.installed[0];
+        assert_eq!(package.depends, ["init", "b", "c", "d"]);
+        assert_eq!(package.recommends, ["e"]);
+        assert_eq!(package.provides, ["g", "h"]);
     }
 
     #[test]
@@ -405,7 +461,11 @@ truncated
             version: String::new(),
             installed_bytes: None,
             system: false,
-            metapackage: false,
+            priority: String::new(),
+            section: String::new(),
+            depends: Vec::new(),
+            recommends: Vec::new(),
+            provides: Vec::new(),
         };
         assert!(automatic.brought(&package("libfoo", "i386")));
         assert!(

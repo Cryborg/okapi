@@ -12,12 +12,12 @@ use std::time::{Duration, Instant};
 
 use okapi_rules::Language;
 
-use super::dpkg::{self, Status};
 use super::flatpak::{FlatpakRef, SYSTEM_INSTALLATION, related};
 use super::measure::{Measured, measure};
 use super::snap::read_snaps;
 use super::uninstall::{Ended, Going, Gone, Step, Target, Uninstaller, Why, same_architecture};
 use super::{Reading, SourceReading};
+use crate::dpkg::{self, database, database::Status};
 use crate::packages::flatpak::{FlatpakError, SystemHelper};
 use crate::packages::packagekit::{
     self, PackageId, PackageKit, PackageKitError, Removing, error_code,
@@ -56,7 +56,7 @@ impl Services {
     pub fn new(language: Language) -> Self {
         Self {
             locale: crate::packagekit_locale(language),
-            dpkg: PathBuf::from(crate::packages::dpkg::DPKG_DIRECTORY),
+            dpkg: PathBuf::from(dpkg::DPKG_DIRECTORY),
             snapd: Snapd::system(),
             flatpak: PathBuf::from(SYSTEM_INSTALLATION),
             removal_wait: SNAP_REMOVAL_WAIT,
@@ -200,7 +200,7 @@ impl Uninstaller for Services {
     }
 
     fn status(&self) -> Result<Status, Why> {
-        match crate::packages::dpkg::pending_updates(&self.dpkg) {
+        match dpkg::pending_updates(&self.dpkg) {
             Ok(0) => {}
             Ok(pending) => {
                 tracing::info!(pending, "dpkg is writing: its state read later");
@@ -212,7 +212,7 @@ impl Uninstaller for Services {
             }
         }
         std::fs::read_to_string(self.dpkg.join("status"))
-            .map(|text| dpkg::parse_status(&text))
+            .map(|text| database::parse_status(&text))
             .map_err(|error| {
                 tracing::warn!(%error, "dpkg's status unreadable");
                 Why::Unclear

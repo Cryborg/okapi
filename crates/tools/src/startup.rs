@@ -2,15 +2,18 @@
 //! freedesktop's specification, the user's and the system's, and from those
 //! the snaps keep in their own folders, and turned off or on by the key
 //! `Hidden` of the user's file. Nothing is run, nothing is deleted, and a
-//! file of the system is never written: the user's copy wins over it.
+//! file of the system is never written: the user's copy wins over it. The
+//! services started with the computer are only listed ([`services`]).
 
 mod edit;
 mod files;
 mod judgement;
+pub mod services;
 mod session;
 mod snaps;
 #[cfg(test)]
 mod tests;
+mod unit;
 
 use std::collections::BTreeMap;
 use std::io;
@@ -22,6 +25,7 @@ use okapi_rules::Language;
 use thiserror::Error;
 
 use judgement::Refusal;
+use services::ServicePlaces;
 pub use snaps::SnapPlaces;
 
 /// How an `autostart` file ends.
@@ -42,6 +46,7 @@ pub struct Places {
     /// The folders of `PATH`, where a program named without one is.
     pub programs: Vec<PathBuf>,
     pub language: Language,
+    pub services: ServicePlaces,
 }
 
 impl Places {
@@ -58,6 +63,7 @@ impl Places {
                 .map(|path| std::env::split_paths(&path).collect())
                 .unwrap_or_default(),
             language,
+            services: ServicePlaces::system(),
         })
     }
 }

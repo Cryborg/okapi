@@ -7,10 +7,10 @@ use std::sync::atomic::AtomicUsize;
 use std::time::Instant;
 
 use i_slint_backend_testing::ElementHandle;
-use okapi_tools::apps::dpkg::{Status, parse_status};
 use okapi_tools::apps::flatpak::FlatpakRef;
 use okapi_tools::apps::measure::Measured;
 use okapi_tools::apps::{App, AppSize, Origin};
+use okapi_tools::dpkg::database::{Status, parse_status};
 use slint::Model as _;
 
 use super::*;

@@ -9,8 +9,8 @@ use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
 
 use super::Source;
-use super::dpkg::Status;
 use super::flatpak::FlatpakRef;
+use crate::dpkg::database::Status;
 
 /// What is to be uninstalled.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -260,7 +260,7 @@ pub fn refused(going: &[Going], status: &Status) -> Vec<String> {
                     installed.name == package.name
                         && same_architecture(&installed.architecture, &package.architecture)
                 })
-                .is_none_or(|installed| installed.system || installed.metapackage)
+                .is_none_or(|installed| installed.system || installed.metapackage())
         })
         .map(|package| package.name.clone())
         .collect()
@@ -273,7 +273,7 @@ mod tests {
     use std::sync::mpsc;
 
     use super::*;
-    use crate::apps::dpkg::parse_status;
+    use crate::dpkg::database::parse_status;
 
     const STATUS: &str = "Package: gimp\nStatus: install ok installed\nArchitecture: amd64\n\n\
          Package: help\nStatus: install ok installed\nArchitecture: amd64\n\n\

@@ -1,0 +1,273 @@
+use std::os::unix::fs::symlink;
+
+use super::*;
+
+const DESKTOP: &str = "\
+Package: ubuntu-desktop-minimal
+Status: install ok installed
+Architecture: amd64
+Section: metapackages
+Depends: network-manager, wpasupplicant
+";
+const RUNNING: &str = "[Unit]\nDescription=A server\n[Service]\nType=notify\n\
+                       [Install]\nWantedBy=multi-user.target\n";
+
+/// An Ubuntu of its own in a temporary folder: `NetworkManager` came with it,
+/// MySQL was added and is enabled.
+struct Machine {
+    root: tempfile::TempDir,
+    places: ServicePlaces,
+}
+
+impl Machine {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let below = |name: &str| root.path().join(name);
+        let machine = Self {
+            places: ServicePlaces {
+                configured: below("etc"),
+                given: below("usr"),
+                dpkg: below("dpkg"),
+                running: below("cgroup"),
+                distribution: Some("ubuntu".to_owned()),
+            },
+            root,
+        };
+        fs::create_dir_all(machine.path("dpkg/updates")).unwrap();
+        machine.write("dpkg/status", DESKTOP);
+        machine.package(
+            "network-manager",
+            "/usr/lib/systemd/system/NetworkManager.service",
+        );
+        machine.package(
+            "wpasupplicant",
+            "/usr/lib/systemd/system/wpa_supplicant.service",
+        );
+        machine.package("mysql-server", "/usr/lib/systemd/system/mysql.service");
+        for name in ["NetworkManager", "wpa_supplicant", "mysql"] {
+            machine.write(&format!("usr/{name}.service"), RUNNING);
+        }
+        machine.enable("mysql.service");
+        machine
+    }
+
+    fn path(&self, below: &str) -> PathBuf {
+        self.root.path().join(below)
+    }
+
+    fn write(&self, below: &str, text: &str) {
+        let path = self.path(below);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    fn status(&self, more: &str) {
+        let path = self.path("dpkg/status");
+        let status = fs::read_to_string(&path).unwrap();
+        fs::write(path, format!("{status}\n{more}")).unwrap();
+    }
+
+    /// Installs a package that nothing asks for but the desktop's.
+    fn package(&self, name: &str, file: &str) {
+        self.status(&format!(
+            "Package: {name}\nStatus: install ok installed\nArchitecture: amd64\n"
+        ));
+        self.write(&format!("dpkg/info/{name}.list"), &format!("/.\n{file}\n"));
+    }
+
+    fn enable(&self, unit: &str) {
+        let folder = self.path("etc/multi-user.target.wants");
+        fs::create_dir_all(&folder).unwrap();
+        symlink(format!("/usr/lib/systemd/system/{unit}"), folder.join(unit)).unwrap();
+    }
+
+    fn list(&self) -> Vec<Service> {
+        list(&self.places).unwrap()
+    }
+
+    /// The names listed besides MySQL's.
+    fn others(&self) -> Vec<String> {
+        self.list()
+            .into_iter()
+            .map(|service| service.name.short().to_owned())
+            .filter(|name| name != "mysql")
+            .collect()
+    }
+}
+
+#[test]
+fn a_service_added_is_listed_with_its_package_and_its_memory() {
+    let machine = Machine::new();
+    machine.write(
+        "cgroup/mysql.service/memory.stat",
+        "anon 1000\nfile 5000\nanon_thp 7\n",
+    );
+    machine.write("cgroup/mysql.service/memory.swap.current", "300\n");
+    let expected = Service {
+        name: ServiceName("mysql.service".to_owned()),
+        title: "A server".to_owned(),
+        package: Some("mysql-server".to_owned()),
+        memory: Some(1300),
+        enabled: true,
+    };
+    assert_eq!(machine.list(), [expected]);
+}
+
+#[test]
+fn a_service_turned_off_stays_listed_and_one_not_running_has_no_memory() {
+    let machine = Machine::new();
+    fs::remove_file(machine.path("etc/multi-user.target.wants/mysql.service")).unwrap();
+    let services = machine.list();
+    assert_eq!(services.len(), 1);
+    assert!(!services[0].enabled);
+    assert_eq!(services[0].memory, None);
+}
+
+#[test]
+fn a_service_no_package_gave_is_listed_under_its_own_name() {
+    let machine = Machine::new();
+    machine.write(
+        "etc/ollama.service",
+        "[Service]\nExecStart=/x\n[Install]\nWantedBy=default.target\n",
+    );
+    fs::create_dir_all(machine.path("etc/default.target.requires")).unwrap();
+    symlink(
+        "../ollama.service",
+        machine.path("etc/default.target.requires/ollama.service"),
+    )
+    .unwrap();
+    let services = machine.list();
+    let ollama = &services[1];
+    assert_eq!(
+        (ollama.title.as_str(), &ollama.package, ollama.enabled),
+        ("ollama", &None, true)
+    );
+}
+
+#[test]
+fn each_reason_leaves_a_service_out() {
+    let machine = Machine::new();
+    // Alone, so that nothing else leaves it out.
+    machine.write("etc/listed.service", RUNNING);
+    // A link: an alias, a service kept elsewhere.
+    machine.write("opt/linked.service", RUNNING);
+    symlink(
+        machine.path("opt/linked.service"),
+        machine.path("etc/linked.service"),
+    )
+    .unwrap();
+    machine.write("etc/static.service", "[Service]\nType=simple\n");
+    machine.write(
+        "etc/once.service",
+        "[Service]\nType=oneshot\n[Install]\nWantedBy=a.target\n",
+    );
+    machine.write("etc/ssh.service", RUNNING);
+    machine.write("etc/ssh.socket", "");
+    machine.enable("ssh.socket");
+    // Its socket is there, but starts nothing.
+    machine.write("etc/idle.service", RUNNING);
+    machine.write("etc/idle.socket", "");
+    machine.write("etc/syncthing@.service", RUNNING);
+    machine.write("etc/syncthing@franck.service", RUNNING);
+    machine.write("etc/snap.cups.cupsd.service", RUNNING);
+    machine.write("etc/timer.timer", RUNNING);
+    assert_eq!(machine.others(), ["idle", "listed"]);
+}
+
+#[test]
+fn a_file_of_the_administrator_over_one_of_the_distribution_is_not_listed() {
+    let machine = Machine::new();
+    machine.write("etc/NetworkManager.service", RUNNING);
+    assert_eq!(machine.others(), Vec::<String>::new());
+}
+
+#[test]
+fn the_administrator_s_file_decides_of_a_name_both_have() {
+    let machine = Machine::new();
+    machine.write("etc/mysql.service", &RUNNING.replace("A server", "Mine"));
+    assert_eq!(machine.list()[0].title, "Mine");
+    fs::remove_file(machine.path("etc/mysql.service")).unwrap();
+    symlink("/dev/null", machine.path("etc/mysql.service")).unwrap();
+    assert_eq!(machine.list(), [], "masked");
+}
+
+#[test]
+fn a_package_that_names_the_former_folder_still_gives_its_service() {
+    let machine = Machine::new();
+    machine.write(
+        "dpkg/info/wpasupplicant.list",
+        "/lib/systemd/system/wpa_supplicant.service\n",
+    );
+    machine.write(
+        "dpkg/info/mysql-server.list",
+        "/lib/systemd/system/mysql.service\n",
+    );
+    assert_eq!(machine.others(), Vec::<String>::new());
+    assert_eq!(machine.list()[0].package.as_deref(), Some("mysql-server"));
+}
+
+#[test]
+fn a_name_unsafe_in_a_command_is_never_listed() {
+    let machine = Machine::new();
+    for name in [
+        "a;b", "a$b", "a b", "a\nb", "a\\x2db", "-a", "é", "a'b", "a`b",
+    ] {
+        machine.write(&format!("etc/{name}.service"), RUNNING);
+        assert_eq!(
+            ServiceName::checked(&format!("{name}.service")),
+            Err(Left::UnsafeName),
+            "{name:?}"
+        );
+    }
+    assert_eq!(ServiceName::checked("a/b.service"), Err(Left::UnsafeName));
+    machine.write("etc/a_b-c.1.service", RUNNING);
+    assert_eq!(machine.others(), ["a_b-c.1"]);
+}
+
+#[test]
+fn nothing_is_listed_when_the_distribution_s_own_cannot_be_told() {
+    let hidden = |change: fn(&mut Machine)| {
+        let mut machine = Machine::new();
+        change(&mut machine);
+        list(&machine.places).unwrap_err()
+    };
+    // The desktop's own package gone.
+    assert!(matches!(
+        hidden(|machine| {
+            let path = machine.path("dpkg/status");
+            let status = fs::read_to_string(&path).unwrap();
+            fs::write(path, status.strip_prefix(DESKTOP).unwrap()).unwrap();
+        }),
+        Untold::WrongBase("network-manager")
+    ));
+    assert!(matches!(
+        hidden(|machine| machine.status(
+            "Package: half\nStatus: install ok half-configured\nArchitecture: amd64\n"
+        )),
+        Untold::Unsettled(packages) if packages == ["half"]
+    ));
+    assert!(matches!(
+        hidden(|machine| machine.status("Status: install ok installed\n")),
+        Untold::UnreadableParagraphs(1)
+    ));
+    assert!(matches!(
+        hidden(|machine| machine.write("dpkg/updates/0001", "")),
+        Untold::Busy(1)
+    ));
+    assert!(matches!(
+        hidden(|machine| fs::create_dir(machine.path("dpkg/info/x.list")).unwrap()),
+        Untold::UnreadableLists(1)
+    ));
+    assert!(matches!(
+        hidden(|machine| fs::remove_dir_all(machine.path("dpkg")).unwrap()),
+        Untold::Unreadable { .. }
+    ));
+    for other in [None, Some("fedora".to_owned())] {
+        let mut machine = Machine::new();
+        machine.places.distribution = other;
+        assert!(matches!(
+            list(&machine.places),
+            Err(Untold::OtherDistribution(_))
+        ));
+    }
+}

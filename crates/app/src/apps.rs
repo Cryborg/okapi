@@ -237,7 +237,7 @@ fn system_uninstaller() -> Arc<dyn Uninstaller> {
         fn simulate(&self, _target: &Target) -> Result<Vec<Going>, Why> {
             Err(Why::Absent)
         }
-        fn status(&self) -> Result<okapi_tools::apps::dpkg::Status, Why> {
+        fn status(&self) -> Result<okapi_tools::dpkg::database::Status, Why> {
             Err(Why::Absent)
         }
         fn remove(

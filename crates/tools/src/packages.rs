@@ -3,9 +3,9 @@
 //! there too ([`flatpak`]), snapd on its socket ([`snapd`]), the session's
 //! systemd on the session bus ([`systemd_session`]), polkit on the system
 //! bus ([`polkit`]); when apt last downloaded its lists ([`apt`]), the
-//! security fixes they offer ([`apt_lists`]), whether dpkg is writing
-//! ([`dpkg`]) and whether a restart is awaited ([`reboot`]), from the files
-//! they leave; and the order of Debian versions ([`deb_version`]).
+//! security fixes they offer ([`apt_lists`]) and whether a restart is awaited
+//! ([`reboot`]), from the files they leave; and the order of Debian versions
+//! ([`deb_version`]).
 //! Linux only: elsewhere the module is empty, and a tool built on it has no
 //! source.
 
@@ -17,8 +17,6 @@ pub mod apt_lists;
 pub mod bus;
 #[cfg(target_os = "linux")]
 pub mod deb_version;
-#[cfg(target_os = "linux")]
-pub mod dpkg;
 #[cfg(target_os = "linux")]
 pub mod flatpak;
 #[cfg(target_os = "linux")]

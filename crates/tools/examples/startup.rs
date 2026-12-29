@@ -1,5 +1,5 @@
-//! Prints the programs started with this session, as the Startup screen
-//! would show them: `cargo run -p okapi-tools --features startup --example
+//! Prints the programs started with this session, then the services started
+//! with the computer, as the Startup screen would show them: `cargo run -p okapi-tools --features startup --example
 //! startup`. A development tool: it reads, it never writes.
 #![expect(
     clippy::print_stdout,
@@ -23,5 +23,8 @@ fn main() {
             entry.name,
             entry.editable,
         );
+    }
+    for service in okapi_tools::startup::services::list(&places.services).unwrap() {
+        println!("{service:?}");
     }
 }

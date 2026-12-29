@@ -5,6 +5,7 @@ use std::sync::Mutex;
 use std::sync::mpsc::Sender;
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
+use okapi_tools::startup::services::ServicePlaces;
 use slint::Model as _;
 use slint::platform::{Key, PointerEventButton, WindowEvent};
 
@@ -72,6 +73,13 @@ impl Session {
             desktops: vec!["GNOME".to_owned()],
             programs: vec![self.path("bin")],
             language: Language::French,
+            services: ServicePlaces {
+                configured: self.path("etc"),
+                given: self.path("usr"),
+                dpkg: self.path("dpkg"),
+                running: self.path("cgroup"),
+                distribution: Some("ubuntu".to_owned()),
+            },
         }
     }
 

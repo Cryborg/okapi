@@ -105,6 +105,74 @@ fn the_trash_or_a_folder_in_it_is_refused_by_identity() {
     assert_eq!(refusals(&run.scan()), []);
 }
 
+#[test]
+fn the_trash_of_a_volume_is_left_to_itself_below_a_folder() {
+    let fixture = Fixture::new();
+    let volume = folder(&fixture.directory("volume"));
+    for trashed in [
+        "volume/.Trash-1000/files/photo",
+        "volume/.Trash-1000/info/photo.trashinfo",
+        "volume/.Trash/1000/files/photo",
+        "volume/$RECYCLE.BIN/S-1-5-21/$R1.jpg",
+        "volume/windows/$Recycle.Bin/S-1-5-21/$R1.jpg",
+        "volume/copied/disk/.Trash-1000/files/photo",
+    ] {
+        fixture.file(trashed, 1, HOUR);
+    }
+    // A file so named is no trash, and `Trash` may be a folder of the user's.
+    fixture.file("volume/.Trashrc", 1, HOUR);
+    fixture.file("volume/Trash/old", 1, HOUR);
+    fixture.file("volume/copied/old", 1, HOUR);
+    let report = run_later(&fixture, vec![RuleEntry::Custom(&volume)]).scan();
+    assert_eq!(
+        offered_paths(&report),
+        ["volume/.Trashrc", "volume/Trash", "volume/copied/old"].map(|path| fixture.path(path))
+    );
+}
+
+#[test]
+fn the_trash_of_a_volume_appearing_in_an_entry_keeps_it_whole_at_the_cleaning() {
+    let fixture = Fixture::new();
+    let volume = folder(&fixture.directory("volume"));
+    let old = fixture.file("volume/disk/old", 1, HOUR);
+    let mut run = run_later(&fixture, vec![RuleEntry::Custom(&volume)]);
+    run.options = run.options.with_custom_folders(vec![volume.clone()]);
+    let report = run.scan();
+    assert_eq!(offered_paths(&report), [fixture.path("volume/disk")]);
+    let trashed = fixture.file("volume/disk/.Trash-1000/files/photo", 1, HOUR);
+    let receipt = clean(&run, &report, &ids(&report));
+    assert_eq!(
+        receipt.outcomes()[0].result(),
+        CleanResult::Kept(KeepReason::Changed)
+    );
+    assert!(old.exists());
+    assert!(trashed.exists());
+}
+
+#[test]
+fn the_trash_of_a_volume_or_a_folder_in_it_is_refused() {
+    let fixture = Fixture::new();
+    let refused = [
+        "volume/.Trash-1000",
+        "volume/.Trash-1000/files/project",
+        "volume/.Trash/1000/files",
+        "volume/$Recycle.Bin/S-1-5-21",
+    ]
+    .map(|path| folder(&fixture.directory(path)));
+    symlink(fixture.path("volume/.Trash-1000"), fixture.path("alias")).unwrap();
+    // Through a link above it: its real place is judged.
+    let aliased = folder(&fixture.path("alias/files"));
+    let own = folder(&fixture.directory("volume/Trash"));
+    let mut folders: Vec<&CustomFolder> = refused.iter().collect();
+    folders.push(&aliased);
+    let expected: Vec<_> = folders
+        .iter()
+        .map(|folder| (folder.path().to_path_buf(), CustomFolderRefusal::Trash))
+        .collect();
+    folders.push(&own);
+    assert_eq!(refusals(&scan_of(&fixture, &folders)), expected);
+}
+
 /// The refusals of the custom folders in `report`, by the path written.
 fn refusals(report: &ScanReport) -> Vec<(PathBuf, CustomFolderRefusal)> {
     report

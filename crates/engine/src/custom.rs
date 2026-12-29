@@ -6,22 +6,26 @@
 //! of the user's personal folders (Documents, Pictures...) nor one of their
 //! ancestors, never the trash of the home folder, a folder in it nor one
 //! holding it on its real path (a bind mount of the trash, or of a folder in
-//! it, seen elsewhere is not told), never a folder a browser keeps its data
-//! in nor one below it, all compared by identity, so an alias or a
-//! bind mount of the folder itself changes nothing; and it lies on a
-//! filesystem whose dates and identities can be
+//! it, seen elsewhere is not told), never the trash of a volume nor a folder
+//! in it, never a folder a browser keeps its data in nor one below it. All
+//! are compared by identity, so an alias or a bind mount of the folder itself
+//! changes nothing, but the trash of a volume, told by the names on the real
+//! path; and it lies on a filesystem whose dates and identities can be
 //! trusted (not FAT, FUSE, a network share, a virtual machine's host or a
 //! stacked one), since its files' age is all that keeps the recent ones
 //! (invariant 2). What it holds is offered as any rule's root offers it,
 //! but a directory changed lately keeps all it holds (moved there, its old
-//! files keep the dates they had elsewhere); the folder itself never is.
+//! files keep the dates they had elsewhere) and the trash of a volume is
+//! never entered; the folder itself never is offered.
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use okapi_platform::{FileIdentity, ROOT_USER, filesystem_may_alias, filesystem_undated};
+use okapi_platform::{
+    FileIdentity, ROOT_USER, filesystem_may_alias, filesystem_undated, is_volume_trash_name,
+};
 use okapi_rules::{RuleSet, TemplateVariables, Variable};
 use thiserror::Error;
 
@@ -65,8 +69,9 @@ pub enum CustomFolderRefusal {
     Protected(Variable),
     /// It is one of the user's personal folders, or one of their ancestors.
     Personal,
-    /// It is the trash of the user's home folder, holds it, or lies in it: its
-    /// entries go by the dates their `.trashinfo` say, through its own rule.
+    /// It is the trash of the user's home folder, holds it, or lies in it; or
+    /// it is the trash of a volume, or lies in it: the entries of a trash go
+    /// by the dates their `.trashinfo` say, never by their own.
     Trash,
     /// The trash cannot be read: no folder may be told out of it.
     TrashUnknown(io::ErrorKind),
@@ -192,6 +197,10 @@ impl CustomFolder {
         let up: Vec<FileIdentity> = up.into_iter().map(|(_, identity)| identity).collect();
         if let Some(refusal) = guard.trash.refusal(identity, &up) {
             return Err(refusal);
+        }
+        if real.iter().any(is_volume_trash_name) {
+            tracing::debug!(folder = %self.0.display(), real = %real.display(), "custom folder in the trash of a volume");
+            return Err(CustomFolderRefusal::Trash);
         }
         if let Some(browser_data) = up
             .iter()

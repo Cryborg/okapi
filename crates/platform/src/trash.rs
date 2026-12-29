@@ -19,6 +19,13 @@ use crate::{Directory, EntryStatus};
 
 /// The trash folder of the freedesktop specification, in the data folder.
 pub const TRASH_FOLDER: &str = "Trash";
+/// What the trash of another volume is named, at its top: `.Trash`, which
+/// the accounts share, or `.Trash-<uid>`.
+const SHARED_TRASH: &str = ".Trash";
+/// What Windows names the trash at the top of each of its disks, since
+/// Vista. The `RECYCLER` of XP is left out: it is also a common name of a
+/// folder of the user's (« Recycler »).
+const WINDOWS_TRASH: &str = "$RECYCLE.BIN";
 const FILES: &str = "files";
 const INFO: &str = "info";
 const INFO_EXTENSION: &str = ".trashinfo";
@@ -270,6 +277,18 @@ fn restoring(original: &Path, deleted_at: &str) -> String {
 #[must_use]
 pub fn home_trash(data: &Path) -> PathBuf {
     data.join(TRASH_FOLDER)
+}
+
+/// Whether a folder named `name` is named as the trash of a volume is,
+/// wherever it lies: freedesktop's (`.Trash`, `.Trash-<uid>`) or Windows' on
+/// a disk it shares, whatever its letters' case (Windows writes
+/// `$Recycle.Bin` on its own disk, `$RECYCLE.BIN` on the others). The trash
+/// of the home folder, `Trash`, is not told by its name: a folder of the
+/// user's may bear it.
+#[must_use]
+pub fn is_volume_trash_name(name: &OsStr) -> bool {
+    let name = name.as_encoded_bytes();
+    name.starts_with(SHARED_TRASH.as_bytes()) || name.eq_ignore_ascii_case(WINDOWS_TRASH.as_bytes())
 }
 
 /// Where the trash whose entries are in `files` keeps what restores them:
@@ -593,6 +612,23 @@ mod tests {
         assert_eq!(fs::read(data.join("Trash/files/same.2")).unwrap(), b"other");
         assert!(data.join("Trash/info/same.2.trashinfo").exists());
         assert_eq!(fs::read(data.join("Trash/files/kept")).unwrap(), b"kept");
+    }
+
+    #[test]
+    fn the_trash_of_a_volume_is_told_by_its_name() {
+        for name in [".Trash", ".Trash-1000", "$RECYCLE.BIN", "$Recycle.Bin"] {
+            assert!(is_volume_trash_name(OsStr::new(name)), "{name}");
+        }
+        for name in [
+            "Trash",
+            "trash",
+            ".trash-1000",
+            "RECYCLE.BIN",
+            "$RECYCLE.BIN.old",
+            "",
+        ] {
+            assert!(!is_volume_trash_name(OsStr::new(name)), "{name}");
+        }
     }
 
     #[test]

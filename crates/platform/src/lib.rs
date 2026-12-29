@@ -49,7 +49,7 @@ pub use session::{
 };
 pub use trash::{
     Deletion, InformationRefusal, InformationRemoval, TRASH_FOLDER, Trash, TrashError, home_trash,
-    information_folder, read_deletion, remove_information,
+    information_folder, is_volume_trash_name, read_deletion, remove_information,
 };
 #[cfg(target_os = "linux")]
 pub use user_dirs::guarded_personal_folders;

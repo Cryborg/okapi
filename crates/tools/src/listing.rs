@@ -14,7 +14,9 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::time::SystemTime;
 
-use okapi_platform::{Directory, EntryStatus, FileIdentity, Unreached, reach_with};
+use okapi_platform::{
+    Directory, EntryStatus, FileIdentity, TRASH_FOLDER, Unreached, is_volume_trash_name, reach_with,
+};
 
 pub(crate) use roots::{Mounts, Opened, list, open_roots};
 // The comparison of the duplicates stops on it too.
@@ -147,25 +149,11 @@ pub enum SearchError {
 }
 
 /// Whether a folder named `name` is named as a trash is, wherever it lies:
-/// freedesktop's (`Trash`, in the data folder; `.Trash` or `.Trash-<uid>`,
-/// at the top of another disk) or Windows' on a disk it shares, whatever its
-/// letters' case (Windows writes `$Recycle.Bin` on its own disk,
-/// `$RECYCLE.BIN` on the others).
+/// the home folder's (`Trash`, in the data folder) or a volume's
+/// ([`is_volume_trash_name`]).
 pub(crate) fn trash_folder(name: &OsStr) -> bool {
-    name.to_str().is_some_and(|name| {
-        name == okapi_platform::TRASH_FOLDER
-            || name.starts_with(HIDDEN_TRASH)
-            || name.eq_ignore_ascii_case(WINDOWS_TRASH)
-    })
+    name == TRASH_FOLDER || is_volume_trash_name(name)
 }
-
-/// What the trash of another disk is named, at its top (`.Trash`,
-/// `.Trash-1000`).
-const HIDDEN_TRASH: &str = ".Trash";
-/// What Windows names the trash at the top of each of its disks, since
-/// Vista. The `RECYCLER` of XP is left out: it is also a common name of a
-/// folder of the user's (« Recycler »).
-const WINDOWS_TRASH: &str = "$RECYCLE.BIN";
 
 /// The folder holding the file at `path`, below `root`, reached from the
 /// filesystem root without a link (invariant 3), and the file's name in it;

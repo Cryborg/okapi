@@ -29,7 +29,7 @@
 </p>
 
 > [!WARNING]
-> Okapi est en début de développement (version 0.1.0). Il n'y a pas encore de paquet à installer : on le compile depuis les sources, et il ne tourne que sous Linux pour l'instant. C'est un outil qui supprime des fichiers : lisez ce qu'il vous montre avant de confirmer.
+> Okapi est en début de développement (version 0.1.0). Il ne tourne que sous Linux pour l'instant. C'est un outil qui supprime des fichiers : lisez ce qu'il vous montre avant de confirmer.
 
 ## Ce qu'il fait
 
@@ -84,7 +84,29 @@ Un nettoyeur n'a d'intérêt que si on peut lui faire confiance. Ces règles son
 
 Côté code, `unsafe` est refusé dans tout le workspace et les lints pedantic de Clippy sont la norme.
 
-## Pour commencer
+## Installer
+
+Okapi n'est publié que sur [github.com/Cryborg/okapi](https://github.com/Cryborg/okapi). Si vous l'avez trouvé ailleurs, il ne vient pas de nous.
+
+Le paquet marche sur Ubuntu 24.04 et 26.04 (amd64). Téléchargez le fichier `.deb` depuis la [page des versions](https://github.com/Cryborg/okapi/releases), puis lancez cette commande dans le dossier où vous l'avez enregistré :
+
+```bash
+sudo apt install ./okapi_0.1.0_amd64.deb
+```
+
+Il apporte l'interface, la ligne de commande, le programme d'aide administrateur et le lanceur. Okapi ne se met pas encore à jour tout seul : pour passer à une nouvelle version, téléchargez son paquet et installez-le de la même façon.
+
+Si vous aviez compilé Okapi depuis les sources et lancé `install-helper.sh` ou `install-desktop-entry.sh`, défaites-le avant d'installer le paquet. Dans le dossier des sources, lancez `packaging/linux/uninstall-helper.sh`, puis supprimez le lanceur et l'icône restés dans votre dossier personnel, qui cacheraient ceux du paquet : `~/.local/share/applications/io.github.cryborg.Okapi.desktop` et `~/.local/share/icons/hicolor/scalable/apps/io.github.cryborg.Okapi.svg`.
+
+### En option : vérifier d'où vient le paquet
+
+GitHub construit chaque paquet depuis ce dépôt et l'inscrit dans une attestation publique. Pour vérifier que GitHub a bien construit votre fichier depuis ce dépôt, il faut [la ligne de commande de GitHub](https://cli.github.com), version 2.67 ou plus récente (celle d'Ubuntu est plus ancienne), connectée à un compte GitHub :
+
+```bash
+gh attestation verify okapi_0.1.0_amd64.deb -R Cryborg/okapi
+```
+
+## Compiler depuis les sources
 
 ### Prérequis
 
@@ -112,9 +134,9 @@ cd okapi
 cargo run --release -p okapi-app
 ```
 
-### Construire et installer le paquet Debian
+### Construire le paquet Debian
 
-Le paquet apporte l'interface, la ligne de commande, le programme d'aide administrateur et le lanceur. Il marche sur Ubuntu 24.04 et 26.04 (amd64). Il se construit dans un conteneur : il lui faut [podman](https://podman.io) au lieu des outils ci-dessus, et environ 12 Go de mémoire.
+Le paquet se construit dans un conteneur : il lui faut [podman](https://podman.io) au lieu des outils ci-dessus, et environ 12 Go de mémoire.
 
 ```bash
 sudo apt install podman
@@ -123,8 +145,6 @@ sudo apt install podman
 ```bash
 packaging/linux/build-deb.sh
 ```
-
-Si vous aviez utilisé les deux scripts ci-dessous, défaites-les avant d'installer le paquet. Lancez `packaging/linux/uninstall-helper.sh`, puis supprimez le lanceur et l'icône restés dans votre dossier personnel, qui cacheraient ceux du paquet : `~/.local/share/applications/io.github.cryborg.Okapi.desktop` et `~/.local/share/icons/hicolor/scalable/apps/io.github.cryborg.Okapi.svg`.
 
 ```bash
 sudo apt install ./target/deb/okapi_0.1.0_amd64.deb

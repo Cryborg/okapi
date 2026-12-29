@@ -29,7 +29,7 @@
 </p>
 
 > [!WARNING]
-> Okapi is in early development (version 0.1.0). There is no packaged release yet: you build it from source, and it runs on Linux only for now. It is a tool that deletes files, so read what it shows you before you confirm.
+> Okapi is in early development (version 0.1.0). It runs on Linux only for now. It is a tool that deletes files, so read what it shows you before you confirm.
 
 ## What it does
 
@@ -84,7 +84,29 @@ A cleaner is only useful if you can trust it. These rules are enforced in the co
 
 On the code side, `unsafe` is denied across the whole workspace and Clippy's pedantic lints are the norm.
 
-## Getting started
+## Installing
+
+Okapi is only published at [github.com/Cryborg/okapi](https://github.com/Cryborg/okapi). If you found it anywhere else, it does not come from us.
+
+The package runs on Ubuntu 24.04 and 26.04 (amd64). Download the `.deb` file from the [releases page](https://github.com/Cryborg/okapi/releases), then run this command in the folder where you saved it:
+
+```bash
+sudo apt install ./okapi_0.1.0_amd64.deb
+```
+
+It brings the interface, the command line, the administrator's helper and the launcher. Okapi does not update itself yet: to get a new version, download its package and install it the same way.
+
+If you built Okapi from source before and ran `install-helper.sh` or `install-desktop-entry.sh`, undo that before installing the package. In the folder of the sources, run `packaging/linux/uninstall-helper.sh`, then delete the launcher and the icon they left in your home, which would hide the package's: `~/.local/share/applications/io.github.cryborg.Okapi.desktop` and `~/.local/share/icons/hicolor/scalable/apps/io.github.cryborg.Okapi.svg`.
+
+### Optional: checking where the package comes from
+
+GitHub builds each package from this repository and records it in a public attestation. To check that GitHub built your file from this repository, use [GitHub's command line](https://cli.github.com), version 2.67 or newer (Ubuntu's own is older), signed in to a GitHub account:
+
+```bash
+gh attestation verify okapi_0.1.0_amd64.deb -R Cryborg/okapi
+```
+
+## Building from source
 
 ### Requirements
 
@@ -112,9 +134,9 @@ cd okapi
 cargo run --release -p okapi-app
 ```
 
-### Build and install the Debian package
+### Build the Debian package
 
-The package brings the interface, the command line, the administrator's helper and the launcher. It runs on Ubuntu 24.04 and 26.04 (amd64). It is built in a container, so it needs [podman](https://podman.io) instead of the tools above, and about 12 GB of memory:
+The package is built in a container, so it needs [podman](https://podman.io) instead of the tools above, and about 12 GB of memory:
 
 ```bash
 sudo apt install podman
@@ -123,8 +145,6 @@ sudo apt install podman
 ```bash
 packaging/linux/build-deb.sh
 ```
-
-If you used the two scripts below before, undo them before installing the package. Run `packaging/linux/uninstall-helper.sh`, then delete the launcher and the icon they left in your home, which would hide the package's: `~/.local/share/applications/io.github.cryborg.Okapi.desktop` and `~/.local/share/icons/hicolor/scalable/apps/io.github.cryborg.Okapi.svg`.
 
 ```bash
 sudo apt install ./target/deb/okapi_0.1.0_amd64.deb

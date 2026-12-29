@@ -391,10 +391,14 @@ fn two_snaps() -> Result<Vec<Refresh>, SnapdError> {
 
 /// The window, its updates read through `fake`, on the updates page.
 fn on_updates(fake: &Arc<Fake>) -> ui::AppWindow {
-    let seams = Seams {
+    on_updates_with(Seams {
         updates: seams_of(fake),
         ..seams_never_scanning()
-    };
+    })
+}
+
+/// The window on the updates page, everything through `seams`.
+fn on_updates_with(seams: Seams) -> ui::AppWindow {
     let crate::Screens { window, .. } =
         crate::wide_window(seams, crate::dashboard::tests::inert(), Language::French);
     button(&window, "Mises à jour").invoke_accessible_default_action();
@@ -1172,6 +1176,47 @@ fn each_installation_writes_one_line_in_the_history_once_read_again() {
     assert_eq!(line.packages[0].reason.as_deref(), Some("waiting"));
     assert_eq!(line.packages[1].version, "32.0.2");
     assert!(!updates(&window).get_result_unrecorded());
+}
+
+#[test]
+fn the_history_open_shows_an_installation_once_its_line_is_written() {
+    // Catches a history read again before the line is written, or never.
+    let directory = tempfile::tempdir().unwrap();
+    let state = directory.path().to_owned();
+    let (go, hold) = mpsc::channel();
+    let hold = Mutex::new(hold);
+    let fake = Arc::new(Fake {
+        snaps: two_snaps,
+        ..Fake::default()
+    });
+    let seams = Seams {
+        updates: UpdatesSeams {
+            record: Arc::new(move |entry: &UpdateEntry| {
+                hold.lock().unwrap().recv().unwrap();
+                okapi_store::History::open(&state)?.record_update(entry)?;
+                Ok(())
+            }),
+            ..seams_of(&fake)
+        },
+        history: crate::history::HistorySeams {
+            directory: Some(directory.path().to_owned()),
+            now,
+            zone: TimeZone::UTC,
+        },
+        ..seams_never_scanning()
+    };
+    let window = on_updates_with(seams);
+    read(&window);
+    updates(&window).invoke_update_snaps();
+    installed(&window);
+    button(&window, "Historique").invoke_accessible_default_action();
+    let history = window.global::<ui::History>();
+    read_until(&window, |_| {
+        history.get_reading() == ui::HistoryReading::Read
+    });
+    assert_eq!(history.get_rows().row_count(), 0, "not written yet");
+    go.send(()).unwrap();
+    read_until(&window, |_| history.get_rows().row_count() == 1);
 }
 
 #[test]

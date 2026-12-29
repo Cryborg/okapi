@@ -227,7 +227,7 @@ fn the_chosen_operation_stays_chosen_when_the_history_is_read_again() {
     let history = window.global::<ui::History>();
     history.invoke_choose(1);
     record(directory.path(), &cleaning(before(1), 1, None));
-    screen.cleaning_done();
+    screen.line_written();
     watch_until(&window, |window| rows(window).len() == 4);
     assert_eq!(
         history.get_chosen(),
@@ -237,7 +237,7 @@ fn the_chosen_operation_stays_chosen_when_the_history_is_read_again() {
     // Not on the page: never read.
     screen.page_shown(ui::Page::Home);
     record(directory.path(), &cleaning(before(0), 1, None));
-    screen.cleaning_done();
+    screen.line_written();
     assert_eq!(
         window.global::<ui::History>().get_reading(),
         ui::HistoryReading::Read
@@ -583,7 +583,7 @@ fn a_reading_asked_for_while_one_runs_is_done_when_it_ends() {
     screen.page_shown(ui::Page::History);
     assert!(screen.0.borrow().reading.is_some(), "a reading under way");
     record(directory.path(), &cleaning(before(1), 1, None));
-    screen.cleaning_done();
+    screen.line_written();
     assert!(screen.0.borrow().again, "asked again, not started");
     watch_until(&window, |window| rows(window).len() == 4);
     watch_until(&window, |_| screen.0.borrow().reading.is_none());

@@ -754,6 +754,7 @@ impl UpdatesScreen {
         }
         if recorded {
             tracing::info!("installation recorded");
+            self.0.borrow().history.line_written();
         } else {
             tracing::warn!("installation not recorded: said");
         }

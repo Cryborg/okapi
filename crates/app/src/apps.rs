@@ -31,6 +31,7 @@ use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
 use crate::dashboard::TOAST_SHOWN_FOR;
 use crate::dates::MINUTES_EVERY;
+use crate::history::HistoryScreen;
 use crate::shown::{shown, size};
 use crate::ui;
 use rows::Entry;
@@ -435,6 +436,8 @@ impl Operation {
 struct State {
     window: slint::Weak<ui::AppWindow>,
     seams: AppsSeams,
+    /// Told once a line is written in it.
+    history: HistoryScreen,
     language: Language,
     entries: HashMap<AppKey, Entry>,
     icons: HashMap<AppKey, slint::Image>,
@@ -489,10 +492,12 @@ impl AppsScreen {
         window: &ui::AppWindow,
         seams: AppsSeams,
         exclusions: ReadExclusions,
+        history: HistoryScreen,
         language: Language,
     ) -> Self {
         let state = State {
             exclusions,
+            history,
             leftovers: leftovers::LeftoversState::default(),
             old_versions: old_versions::OldVersionsState::default(),
             window: window.as_weak(),
@@ -1568,6 +1573,9 @@ impl AppsScreen {
             }
             Some((Ended::Cancelled, _)) => self.0.borrow_mut().operation = None,
             Some((Ended::Failed(_), _)) | None => {}
+        }
+        if matches!(ending, Some((_, true))) {
+            self.0.borrow().history.line_written();
         }
         self.show_operation();
         let gone_or_unknown = matches!(

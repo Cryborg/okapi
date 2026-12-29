@@ -27,7 +27,7 @@ use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
 use crate::dates::MINUTES_EVERY;
 use crate::disk_usage::READ_EVERY;
-use crate::history::Record;
+use crate::history::{HistoryScreen, Record};
 use crate::shown::{show, shown, size};
 use crate::sorting;
 use crate::ui;
@@ -111,6 +111,8 @@ impl Search {
 struct State {
     window: slint::Weak<ui::AppWindow>,
     seams: UpdatesSeams,
+    /// Told once an installation's line is written.
+    history: HistoryScreen,
     search: Option<Search>,
     /// Whether the last search downloaded the lists: « Réessayer » asks the
     /// same.
@@ -159,7 +161,7 @@ impl std::fmt::Debug for UpdatesScreen {
 }
 
 impl UpdatesScreen {
-    pub fn attach(window: &ui::AppWindow, seams: UpdatesSeams) -> Self {
+    pub fn attach(window: &ui::AppWindow, seams: UpdatesSeams, history: HistoryScreen) -> Self {
         let state = State {
             window: window.as_weak(),
             search: None,
@@ -184,6 +186,7 @@ impl UpdatesScreen {
             install_timer: slint::Timer::default(),
             record_timer: slint::Timer::default(),
             seams,
+            history,
         };
         let updates = window.global::<ui::Updates>();
         updates.set_system_lines(ModelRc::from(Rc::clone(&state.system_model)));

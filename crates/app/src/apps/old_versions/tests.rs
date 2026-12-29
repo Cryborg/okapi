@@ -485,6 +485,32 @@ fn closing_waits_a_little_for_a_removal_under_way() {
     later.join().unwrap();
 }
 
+#[test]
+fn the_history_open_is_read_again_once_old_versions_are_gone() {
+    if confined() {
+        return;
+    }
+    let files = snap_files();
+    let (release, waiting) = mpsc::channel();
+    let fake = Fake {
+        held: Some(Arc::new(Mutex::new(waiting))),
+        ..Fake::new(files.path(), Retired::Removed)
+    };
+    let (window, _screen) = on_page(fake.seams(), writable());
+    tab(&window).invoke_toggle(0);
+    tab(&window).invoke_retire();
+    tab(&window).invoke_confirm();
+    button(&window, "Historique").invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    // These seams know no history: each reading says it unreadable.
+    let history = window.global::<ui::History>();
+    assert_eq!(history.get_reading(), ui::HistoryReading::Unreadable);
+    history.set_reading(ui::HistoryReading::Read);
+    release.send(()).unwrap();
+    read_until(&window, |window| !tab(window).get_retiring());
+    assert_eq!(history.get_reading(), ui::HistoryReading::Unreadable);
+}
+
 /// The rank of `name` among the applications listed.
 fn line_of_app(window: &ui::AppWindow, name: &str) -> i32 {
     let rank = window

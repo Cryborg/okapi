@@ -2,7 +2,7 @@
 //! updates the history keeps (`okapi_store::History::read_all`), newest
 //! first, and the one chosen in detail, with its entries by result when its
 //! deletion log was kept. The history is read on a thread of its own each
-//! time the page is shown, and when a cleaning ends while it is; the window
+//! time the page is shown, and when a line is written while it is; the window
 //! looks for what it read every [`READ_EVERY`]. A reading asked for while
 //! one runs is done once it ends, never two at once. Also how the other
 //! screens add their lines ([`open_to_record`]).
@@ -167,8 +167,8 @@ impl HistoryScreen {
         }
     }
 
-    /// A cleaning ended: its line is shown if the page is.
-    pub fn cleaning_done(&self) {
+    /// An operation ended, its line written: shown if the page is.
+    pub fn line_written(&self) {
         if self.0.borrow().on_page {
             self.read();
         }

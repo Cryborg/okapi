@@ -1131,6 +1131,41 @@ fn an_ending_away_from_the_page_is_seen_on_return() {
     assert!(!apps(&window).get_toast(), "seen, then gone");
 }
 
+/// Whether the History page, open while an application goes, is read again
+/// once it has gone, its line written when `writable`.
+fn history_read_again(writable: bool) -> bool {
+    let (release, released) = mpsc::channel::<()>();
+    let held = Arc::new(Held {
+        fake: Fake::new(
+            vec![Ok(vec![going("gimp", 1)])],
+            Ended::Done(Gone::default()),
+        ),
+        released: Mutex::new(released),
+    });
+    let (window, ..) = on_apps_recording(held, writable);
+    ask(&window, "GIMP");
+    apps(&window).invoke_confirm();
+    button(&window, "Historique").invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    // These seams know no history: each reading says it unreadable.
+    let history = window.global::<ui::History>();
+    assert_eq!(history.get_reading(), ui::HistoryReading::Unreadable);
+    history.set_reading(ui::HistoryReading::Read);
+    drop(release);
+    read_until(&window, |window| apps(window).get_toast());
+    history.get_reading() == ui::HistoryReading::Unreadable
+}
+
+#[test]
+fn the_history_open_is_read_again_once_an_uninstallation_is_recorded() {
+    assert!(history_read_again(true));
+}
+
+#[test]
+fn the_history_open_is_not_read_again_for_a_line_never_written() {
+    assert!(!history_read_again(false));
+}
+
 /// An uninstaller whose removal may be cancelled until it is asked to.
 struct Cancellable;
 

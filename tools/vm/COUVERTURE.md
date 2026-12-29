@@ -293,6 +293,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | INV-716 | Une seule mise à la corbeille à la fois, tous outils confondus | lancer doublons et restes en même temps → le second attend (journal) | `inv_large_files` | partiel : course ; `a_move_waits_for_another_tool_s` |
 | INV-717 | Un fichier mis à sa place par nom entre la vérification et le déplacement est remis en place | — | — | non : course ; `a_file_swapped_in_before_the_move_is_put_back` |
 | INV-718 | Après déplacement, le fichier relu dans la corbeille est restaurable (`gio trash --list`, `.trashinfo` juste) | après un retrait de doublon → restaurer par `gio trash --restore` → contenu identique | `inv_duplicates` | oui |
+| INV-719 | Un doublon d'un dossier à toujours garder ne part jamais, même vu ailleurs par un montage bind, et garde les autres copies | `Archives` gardé, un de ses dossiers monté par bind dans `Documents`, deux copies ailleurs → seules ces deux-là partent | `duplicates_references` | oui |
 
 ### RGG : réglages
 
@@ -348,6 +349,8 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | DBL-011 | « Montrer dans le dossier » ouvre Fichiers par le portail ; échec dit | nautilus présent → fenêtre ; portail arrêté → « Le gestionnaire de fichiers n'a pas pu montrer ce fichier » | `duplicates_trash` | oui |
 | DBL-012 | Corbeille impossible à ouvrir : « La corbeille n'a pas pu être ouverte… », rien déplacé | `~/.local/share/Trash` fichier ordinaire | `duplicates_trash` | oui |
 | DBL-013 | « Aucun dossier Documents, Images… connu » quand `user-dirs.dirs` n'en dit aucun | vider `~/.config/user-dirs.dirs` | `duplicates_search` | oui |
+| DBL-014 | « Dossiers à toujours garder » : un dossier sur FAT empêche la recherche et sa ligne dit pourquoi ; le retirer l'ôte des réglages | clé FAT montée → « Okapi ne peut pas vérifier les copies sur ce disque. » | `duplicates_references` | oui |
+| DBL-015 | La copie d'un dossier à toujours garder a sa case grisée, les autres sont cochées d'avance | une copie dans `Archives`, deux ailleurs → cases | `duplicates_references` | oui |
 
 ### GRF : gros fichiers
 
@@ -565,7 +568,7 @@ Chaque lot est un ensemble de scénarios qu'une session écrit seule, en une jou
 | L03 `regles` | RGL | 7 : `rules_system`, `rules_system_admin`, `rules_trash`, `rules_volume_trash`, `rules_browsers`, `rules_apps`, `rules_gaming_gpu` | RGL-001 à 031, INV-208, 505, 506, 609 | BIB-06, 13 ; `wl-clipboard` dans l'image (RGL-018) |
 | L04 `invariants-chemins` | INV 1, 3, 6 | 4 : `inv_root_owners`, `inv_links`, `inv_variables`, `inv_no_command` | INV-101 à 103, 301 à 309, 401 à 403, 601 à 605 | BIB-04, 08, 09, 11 ; `libpam-tmpdir` et `auditd` dans l'image (ou installés par le scénario), `bindfs` |
 | L05 `invariants-temps` | INV 2, 5 | 2 : `inv_age`, `inv_preselection` | INV-201 à 207, 501 à 504 | BIB-06 ; utilise L02 pour INV-207 (archives du journal) : l'entrée va dans `admin_journal`, écrite par L02 |
-| L06 `corbeille-fichiers` | DBL, GRF, INV 7 (doublons, gros fichiers) | 6 : `duplicates_search`, `duplicates_choose`, `duplicates_trash`, `large_files_list`, `inv_duplicates`, `inv_large_files` | DBL, GRF, INV-701 à 710, 716, 718 | BIB-08, 11 ; `dosfstools` et `bindfs` dans l'image |
+| L06 `corbeille-fichiers` | DBL, GRF, INV 7 (doublons, gros fichiers) | 7 : `duplicates_search`, `duplicates_choose`, `duplicates_trash`, `duplicates_references`, `large_files_list`, `inv_duplicates`, `inv_large_files` | DBL, GRF, INV-701 à 710, 716, 718, 719 | BIB-08, 11 ; `dosfstools` et `bindfs` dans l'image |
 | L07 `applis` | APP, INV 4 (scopes) | 5 : `apps_list`, `apps_uninstall_deb`, `apps_uninstall_snap`, `apps_uninstall_flatpak`, `apps_close_scopes` | APP-001 à 018, NAV-011, INV-405, 406 | BIB-03, 07, 10 ; un runtime et une appli flatpak dans l'image de base (Flathub, réseau à la préparation, environ 1 Go) ; `dbus-monitor` (présent) |
 | L08 `restes-et-versions` | RST, OLD, INV 7 (restes), INV 4 (snapd, flatpak) | 4 : `apps_leftovers`, `apps_snap_copies`, `apps_old_versions`, `inv_leftovers` | RST, OLD, INV-408, 711 à 714 | BIB-07, 10 ; même runtime flatpak que L07 (plus un second runtime orphelin) ; partage la fabrique de snap local avec L07 : dans la bibliothèque |
 | L09 `mises-a-jour` | MAJ | 4 : `updates_check`, `updates_install`, `updates_security`, `updates_snaps` | MAJ-001 à 012, ACC-018 | BIB-07, 10 (dépôt apt local signé) ; `dpkg-dev` et `gnupg` dans l'image ; MAJ-011 seulement si la VM a le réseau au moment du scénario |

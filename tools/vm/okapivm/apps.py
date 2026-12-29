@@ -53,6 +53,8 @@ FAILED = "{} n'a pas été désinstallée"
 DONE = "{} désinstallée"
 # What crates/app/src/apps.rs traces once a reading ends.
 READ_TO_END = "applications read to their end"
+# What crates/store/src/seen_apps.rs traces once the applications seen are written, just after a reading.
+SEEN_KEPT = "applications seen kept"
 # What crates/app/src/apps/{leftovers,old_versions}.rs trace once a tab shows what was found.
 LEFTOVERS_SHOWN = ("leftovers shown", "no leftover shown")
 OLD_VERSIONS_SHOWN = ("old versions shown",)
@@ -76,13 +78,18 @@ def readings(bench: Bench) -> int:
     return len(common.traced(bench, READ_TO_END))
 
 
+def wait_traced(bench: Bench, message: str, count: int = 1) -> None:
+    """Waits for the interface's journal to tell `message` `count` times."""
+    deadline = time.monotonic() + READ_TIMEOUT_SECONDS
+    while len(common.traced(bench, message)) < count:
+        if time.monotonic() > deadline:
+            raise ScenarioFailure(f"« {message} » not traced {count} times in {READ_TIMEOUT_SECONDS} s")
+        time.sleep(POLL_SECONDS)
+
+
 def wait_read(bench: Bench, count: int) -> None:
     """Waits for the interface's journal to tell `count` readings ended."""
-    deadline = time.monotonic() + READ_TIMEOUT_SECONDS
-    while readings(bench) < count:
-        if time.monotonic() > deadline:
-            raise ScenarioFailure(f"the applications were not read {count} times in {READ_TIMEOUT_SECONDS} s")
-        time.sleep(POLL_SECONDS)
+    wait_traced(bench, READ_TO_END, count)
 
 
 def refresh(bench: Bench) -> None:

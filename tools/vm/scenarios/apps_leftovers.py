@@ -69,6 +69,7 @@ def plant(bench: Bench) -> None:
     common.install_deb(bench, SETTINGS_LEFT)
     bench.launch_app()
     apps.open_page(bench)
+    apps.wait_traced(bench, apps.SEEN_KEPT)
     bench.stop_app()
     bench.root(" && ".join([
         shlex.join(["snap", "remove", "--purge", SEEN.name]),

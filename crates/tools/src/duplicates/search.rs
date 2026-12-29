@@ -323,7 +323,7 @@ fn search(
 
 /// Groups `found` by size, then by the key of their ends, then of their
 /// whole content. A class whose every file is of reference is dropped before
-/// each pass: nothing could go, so nothing of it is read.
+/// each pass: nothing could go, so nothing more of it is read.
 fn compare(
     counts: &Counts,
     found: Vec<Found>,

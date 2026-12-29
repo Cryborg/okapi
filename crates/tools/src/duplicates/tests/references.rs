@@ -185,6 +185,11 @@ fn a_reference_inside_a_folder_searched_around_one_or_inside_another_holds() {
             ("else/a", None),
         ])
     );
+    let reversed = searched_with(
+        &[base.join("else"), albums.join("old")],
+        with(vec![reference(&albums), reference(&home)]),
+    );
+    assert_eq!(copies(&reversed, &base)["home/albums/old/a"], Some(0));
 }
 
 #[test]
@@ -352,6 +357,21 @@ fn a_reference_must_be_a_readable_folder_on_a_sure_filesystem() {
             Err(ReferenceRefusal::UnsureFilesystem)
         );
     }
+    // Judged where a link leads.
+    let link = base.join("link");
+    symlink(base.join("mount"), &link).unwrap();
+    fs::create_dir(base.join("mount")).unwrap();
+    assert_eq!(
+        Reference::read_with(&link, |path| Ok(Some(
+            if path.ends_with("mount") {
+                "nfs4"
+            } else {
+                "ext4"
+            }
+            .to_owned()
+        ))),
+        Err(ReferenceRefusal::UnsureFilesystem)
+    );
     // The root of a second disk is often root's: only its files count.
     assert_eq!(read(Path::new("/usr")), Ok(()));
     let closed = base.join("closed");
@@ -530,6 +550,18 @@ fn a_copy_of_a_folder_put_in_the_reference_s_place_stays_by_its_path() {
     assert_eq!(copy.reference(), None, "searched as an ordinary folder");
     assert_eq!(moved(&search, &sandbox, &["albums/new"]), [OF_REFERENCE]);
     assert!(sandbox.root.join("albums/new").exists());
+}
+
+#[test]
+fn an_absent_reference_that_comes_back_still_keeps_its_copies() {
+    let sandbox = sandbox();
+    let albums = Reference::read(&sandbox.root.join("albums")).unwrap();
+    assert_eq!(albums.real(), None);
+    sandbox.copies(&["a", "albums/b"], 84);
+    let search =
+        DuplicateSearch::start(std::slice::from_ref(&sandbox.root), with(vec![albums])).unwrap();
+    assert_eq!(search.wait(WAIT), Some(Outcome::Complete));
+    assert_eq!(moved(&search, &sandbox, &["albums/b"]), [OF_REFERENCE]);
 }
 
 #[test]

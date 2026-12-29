@@ -98,9 +98,9 @@ pub(crate) fn list(
     }
     let roots: &[Root] = roots;
     let every: HashSet<FileIdentity> = roots.iter().map(|root| root.identity).collect();
-    // A reference is read down to the folders searched too: one may be a
-    // folder of its own shown elsewhere (a bind mount), whose files are the
-    // reference's.
+    // The walk of a reference does not leave out the ordinary roots it
+    // meets: one may be a folder of its own shown elsewhere (a bind mount),
+    // whose files are the reference's.
     let references: HashSet<FileIdentity> = roots
         .iter()
         .filter(|root| root.reference.is_some())

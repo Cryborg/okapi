@@ -211,8 +211,7 @@ impl DuplicateReport {
     }
 
     /// How many copies lie in a folder of reference.
-    #[must_use]
-    pub fn copies_of_reference(&self) -> usize {
+    pub(super) fn copies_of_reference(&self) -> usize {
         self.groups
             .iter()
             .flat_map(Group::copies)
@@ -221,8 +220,7 @@ impl DuplicateReport {
     }
 
     /// How many groups have a copy in a folder of reference.
-    #[must_use]
-    pub fn groups_with_reference(&self) -> usize {
+    pub(super) fn groups_with_reference(&self) -> usize {
         self.groups
             .iter()
             .filter(|group| group.copies.iter().any(|copy| copy.reference.is_some()))

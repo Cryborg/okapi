@@ -1654,7 +1654,8 @@ fn an_exclusion_refused_says_nothing_in_the_field_of_the_folders() {
 fn a_field_to_add_a_path_is_never_squeezed_by_what_the_screen_says() {
     // Catches the two columns sharing the window by the length of their
     // texts: the fields left a few pixels wide beside their buttons, and
-    // wider or narrower as a refusal shows.
+    // wider or narrower as a refusal shows; or a column pushed out of a
+    // window too narrow for both.
     const READABLE: f32 = 120.0;
     let sandbox = Sandbox::new();
     let (window, _screens) = sandbox.window();
@@ -1664,14 +1665,19 @@ fn a_field_to_add_a_path_is_never_squeezed_by_what_the_screen_says() {
             .collect()
     };
     assert_eq!(fields().len(), 2, "one for each list");
-    for width in [1920, 1280, 960, 800] {
-        resize(&window, width);
+    for width in [1920_u16, 1280, 960, 800] {
+        resize(&window, width.into());
         preferences(&window).set_folder_entry_error(ui::EntryError::None);
         let quiet = fields();
         assert!(
             quiet.iter().all(|field| *field >= READABLE),
             "{width}: {quiet:?}"
         );
+        let general = ElementHandle::find_by_element_type_name(&window, "General")
+            .next()
+            .unwrap();
+        let end = general.absolute_position().x + general.size().width;
+        assert!(end <= f32::from(width), "{width}: ends at {end}");
         preferences(&window).set_folder_entry_error(ui::EntryError::Unsure);
         assert_eq!(fields(), quiet, "{width}: a refusal shown");
     }

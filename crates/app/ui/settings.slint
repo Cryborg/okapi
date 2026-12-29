@@ -168,7 +168,6 @@ component EntryField inherits Rectangle {
     callback accepted(string);
     callback edited;
 
-    min-width: Theme.entry-width-at-least;
     height: Theme.control-height;
     border-radius: Theme.radius-medium;
     border-width: input.has-focus || refused ? Theme.focus-width : Theme.border-width;
@@ -726,7 +725,8 @@ export component SettingsPage inherits VerticalLayout {
                     : @tr("Ce réglage n'a pas pu être enregistré (le détail est dans le journal).");
             }
 
-            HorizontalLayout {
+            // One under the other when the window has no room for both.
+            FlexboxLayout {
                 vertical-stretch: 1;
                 spacing: Theme.spacing-l;
                 alignment: stretch;

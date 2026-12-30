@@ -437,6 +437,119 @@ fn closing_during_the_first_reading_keeps_the_consent() {
     assert!(sandbox.history().is_empty());
 }
 
+/// Okapi started at `now`, in `zone`, over the readings of `sandbox`.
+fn launched(sandbox: &Sandbox, now: fn() -> Timestamp, zone: TimeZone) -> Screens {
+    let screens = shown_with(
+        StorageHistorySeams {
+            now,
+            zone,
+            ..sandbox.seams()
+        },
+        Language::French,
+    );
+    screens.storage_history.read_if_due();
+    settle();
+    screens
+}
+
+fn a_week_later() -> Timestamp {
+    "2027-01-06T15:00:00Z".parse().unwrap()
+}
+
+#[test]
+fn a_reading_is_taken_at_launch_from_seven_days_on() {
+    type Clock = fn() -> Timestamp;
+    let six_days_later = || "2027-01-05T15:00:00Z".parse().unwrap();
+    // The night of the seventh day, by the clock on the wall.
+    let east = TimeZone::fixed(jiff::tz::offset(10));
+    let launches: [(Clock, TimeZone, usize); 3] = [
+        (six_days_later, TimeZone::UTC, 0),
+        (a_week_later, TimeZone::UTC, 1),
+        (six_days_later, east, 1),
+    ];
+    for (now, zone, taken) in launches {
+        // A thread holds a single window.
+        let launch = thread::spawn(move || {
+            let sandbox = Sandbox::new();
+            sandbox.kept(0, 50, &[("large", 1)]);
+            let screens = launched(&sandbox, now, zone);
+            look_until(|| rests(&screens));
+            threads_gone(&screens);
+            assert_eq!(sandbox.gate.reached(), taken, "at {}", now());
+            assert_eq!(sandbox.history().len(), 1 + taken, "at {}", now());
+        });
+        launch.join().unwrap();
+    }
+}
+
+#[test]
+fn the_launch_takes_one_reading_only() {
+    let sandbox = Sandbox::new();
+    sandbox.kept(7, 50, &[("large", 1)]);
+    let screens = launched(&sandbox, now, TimeZone::UTC);
+    look_until(|| rests(&screens));
+    assert_eq!(sandbox.history().len(), 2);
+    screens.storage_history.0.borrow_mut().seams.now = a_week_later;
+    for page in [ui::Page::Home, ui::Page::StorageHistory] {
+        screens.window.set_page(page);
+        settle();
+    }
+    threads_gone(&screens);
+    assert_eq!(sandbox.gate.reached(), 1);
+}
+
+#[test]
+fn without_consent_the_launch_reads_nothing() {
+    let sandbox = Sandbox::new();
+    let screens = launched(&sandbox, now, TimeZone::UTC);
+    assert_eq!(page(&screens).get_step(), ui::StorageStep::Start);
+    threads_gone(&screens);
+    assert_eq!(sandbox.gate.reached(), 0);
+    assert_eq!(fs::read_dir(sandbox.state.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn an_unreadable_file_is_left_alone_at_launch() {
+    let sandbox = Sandbox::new();
+    fs::write(StorageHistory::path(sandbox.state.path()), "{").unwrap();
+    let screens = launched(&sandbox, now, TimeZone::UTC);
+    threads_gone(&screens);
+    assert_eq!(sandbox.gate.reached(), 0);
+    assert_eq!(sandbox.file().unwrap(), b"{");
+}
+
+#[test]
+fn a_first_reading_cut_short_starts_again_at_launch() {
+    let sandbox = Sandbox::new();
+    // What closing during the first reading leaves.
+    StorageHistory::start(sandbox.state.path()).unwrap();
+    let screens = launched(&sandbox, now, TimeZone::UTC);
+    look_until(|| page(&screens).get_step() == ui::StorageStep::Followed);
+    assert_eq!(sandbox.history().len(), 1);
+}
+
+#[test]
+fn closing_during_the_weekly_reading_leaves_the_file_as_it_was() {
+    let sandbox = Sandbox::new();
+    sandbox.kept(7, 50, &[("large", 1)]);
+    let before = sandbox.file();
+    sandbox.gate.hold();
+    let screens = launched(&sandbox, now, TimeZone::UTC);
+    look_until(|| sandbox.gate.reached() == 1);
+    assert!(shows(&screens.window, "Relevé en cours"));
+    screens.storage_history.shut_down();
+    sandbox.gate.release();
+    threads_gone(&screens);
+    assert_eq!(sandbox.file(), before);
+}
+
+#[test]
+fn the_weekly_reading_uses_two_threads() {
+    let most = NonZeroUsize::new(8).unwrap();
+    assert_eq!(Trigger::Launch.threads(most).get(), 2);
+    assert_eq!(Trigger::Asked.threads(most), most);
+}
+
 #[test]
 fn started_without_a_reading_yet_the_page_offers_to_start() {
     let sandbox = Sandbox::new();

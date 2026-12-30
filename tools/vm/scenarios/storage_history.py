@@ -1,11 +1,13 @@
-"""Disk history: nothing kept before the user starts it, a folder read again is no reading, stopping erases all.
+"""Disk history: nothing kept before the user starts it, a folder read again is no reading, one a week at launch.
 
 A first reading asked from the screen writes the file, which nothing wrote
 before, not even a whole analysis of the home folder (EVO-001). A file laid
 down beforehand shows its list: the disk, then what grew, then what shrank
 (EVO-002). A folder analyzed again on its own in the disk usage screen leaves
 that file as it is, to the byte (EVO-003). Stopping asks, then erases it
-(EVO-004).
+(EVO-004). Nothing followed, a launch reads nothing (EVO-007); followed again,
+it reads nothing six days after the last reading (EVO-006), and takes one a day
+later (EVO-005), its time only noted, the disk cache dropped (EVO-008).
 """
 
 from __future__ import annotations
@@ -34,7 +36,13 @@ ANALYZED = "disk usage ended"
 # crates/tools/src/disk_usage/scan.rs
 ANALYZED_AGAIN = "folder replaced as read again"
 # crates/app/src/storage_history.rs
+READING_STARTED = "storage reading started"
 READING_ENDED = "storage reading ended"
+DECIDED = "weekly reading decided"
+NOT_FOLLOWED = "no weekly reading without readings to follow"
+WEEKLY_THREADS = 2
+# crates/store/src/storage_history.rs
+READING_INTERVAL_DAYS = 7
 
 GIGABYTE = 1_000_000_000
 TOTAL = 100 * GIGABYTE
@@ -64,6 +72,7 @@ def analyze_home(bench: Bench) -> None:
 
 def starts(bench: Bench) -> None:
     """EVO-001."""
+    bench.launch_app()
     analyze_home(bench)
     bench.check(content(bench) == "", "EVO-001: an analysis writes nothing before the user starts")
     common.open_screen(bench, PAGE)
@@ -136,8 +145,57 @@ def stops(bench: Bench) -> None:
     bench.check(content(bench) == "", "EVO-004: the file is gone")
 
 
+def launch(bench: Bench, decision: str) -> None:
+    before = len(common.traced(bench, decision))
+    bench.launch_app()
+    wait_traced(bench, decision, before, f"the launch traces: {decision}")
+
+
+def launches_unfollowed(bench: Bench) -> None:
+    """EVO-007."""
+    started = len(common.traced(bench, READING_STARTED))
+    launch(bench, NOT_FOLLOWED)
+    bench.check(len(common.traced(bench, READING_STARTED)) == started, "EVO-007: nothing is read")
+    bench.check(content(bench) == "", "EVO-007: nothing is written")
+
+
+def launches_before_a_week(bench: Bench) -> None:
+    """EVO-006."""
+    common.open_screen(bench, PAGE)
+    bench.ui.click(START, role="button")
+    bench.ui.wait(READ, role="button", timeout=READING_TIMEOUT_SECONDS)
+    before = content(bench)
+    started = len(common.traced(bench, READING_STARTED))
+    bench.advance_clock((READING_INTERVAL_DAYS - 1) * SECONDS_PER_DAY)
+    launch(bench, DECIDED)
+    bench.check(not common.traced(bench, DECIDED)[-1]["due"], "EVO-006: no reading is due after six days")
+    bench.check(len(common.traced(bench, READING_STARTED)) == started, "EVO-006: nothing is read")
+    bench.check(content(bench) == before, "EVO-006: the file stays as it is")
+
+
+def launches_after_a_week(bench: Bench) -> None:
+    """EVO-005, EVO-008."""
+    bench.stop_app()
+    bench.advance_clock(SECONDS_PER_DAY)
+    bench.root("sync; echo 3 > /proc/sys/vm/drop_caches")
+    ended = len(common.traced(bench, READING_ENDED))
+    launch(bench, DECIDED)
+    wait_traced(bench, READING_ENDED, ended, "the launch takes a reading")
+    end = [event for event in common.journal(bench) if event["fields"].get("message") == READING_ENDED][-1]
+    span = end["span"]
+    bench.check(
+        (span["trigger"], span["threads"]) == ("Launch", WEEKLY_THREADS),
+        "EVO-005: the launch takes the reading, on two threads",
+    )
+    bench.check(len(common.read_store(bench, FILE)["readings"]) == 2, "EVO-005: two readings are kept")
+    bench.log(f"EVO-008: disk cache dropped, the reading takes {end['fields']['elapsed']}")
+
+
 def run(bench: Bench) -> None:
     starts(bench)
     lists(bench)
     reads_a_folder_again(bench)
     stops(bench)
+    launches_unfollowed(bench)
+    launches_before_a_week(bench)
+    launches_after_a_week(bench)

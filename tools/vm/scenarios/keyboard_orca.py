@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from okapivm import apps, common
 from okapivm.bench import WAYLAND_DISPLAY, Bench, ScenarioFailure
 from scenarios import _user_files as files
+from scenarios import storage_history
 
 TAGS = ["keyboard", "orca", "duplicates", "large-files", "downloads", "apps", "leftovers", "disk-usage", "history"]
 
@@ -52,10 +53,6 @@ DOWNLOADS_AGE_SECONDS = 40 * 24 * 3600
 PACKAGES = [common.Package(f"okapi-vm-app-{rank:02}") for rank in range(12)]
 INSTALLED_TAB = "Installées"
 LEFTOVER_FOLDERS = [f"~/snap/okapi-vm-gone-{rank:02}" for rank in range(20)]
-DISK_USAGE = "Espace disque"
-ANALYZE = "Analyser"
-# crates/app/src/disk_usage.rs
-ANALYZED = "disk usage ended"
 # The folder of the large files: as many lines, each a fair share of it.
 LARGE_FOLDER = "^Vidéos, "
 LARGE_FILE = "^long-"
@@ -110,18 +107,20 @@ class Screen:
     boxes: bool = False
 
 
-def current(bench: Bench) -> str | None:
+def current(bench: Bench, roles: tuple[str, ...] = LINE_ROLES) -> str | None:
     """The words of the line that has the focus, in the list of the screen."""
-    focused = [node["name"] for node in bench.ui.find(state="focused") if node["role"] in LINE_ROLES]
+    focused = [node["name"] for node in bench.ui.find(state="focused") if node["role"] in roles]
     return focused[0] if focused else None
 
 
-def reach_list(bench: Bench) -> None:
+def reach_list(bench: Bench, *, boxes: bool) -> None:
     """Tab until a line has the focus; none needed where the list takes it by itself."""
+    # The box that checks them all, above the leftovers, is no line.
+    roles = LINE_ROLES if boxes else ("list-item",)
     for _ in range(TAB_STOPS):
         # A screen just shown gives it a moment later.
         time.sleep(POLL_SECONDS)
-        if current(bench) is not None:
+        if current(bench, roles) is not None:
             return
         bench.key("Tab")
     raise ScenarioFailure(f"no line reached in {TAB_STOPS} Tab")
@@ -141,7 +140,7 @@ def move(bench: Bench, orca: Orca, key: str, where: str) -> str:
 
 
 def walk(bench: Bench, orca: Orca, where: str, *, boxes: bool) -> None:
-    reach_list(bench)
+    reach_list(bench, boxes=boxes)
     for key in ["Down"] * DOWN + ["Up"] * UP + ["End", "Up", "Home", "Down", "Down"]:
         move(bench, orca, key, where)
     if not boxes:
@@ -198,6 +197,7 @@ def open_downloads(bench: Bench) -> None:
 
 
 def open_applications(bench: Bench) -> None:
+    """Back from the leftovers: a click on the tab already shown changes nothing, which the driver refuses."""
     apps.open_page(bench)
     bench.ui.click(INSTALLED_TAB, role=apps.TAB)
 
@@ -207,16 +207,14 @@ def open_leftovers(bench: Bench) -> None:
 
 
 def analyze_disk(bench: Bench) -> None:
-    common.open_screen(bench, DISK_USAGE)
-    bench.ui.click(ANALYZE, role="button")
-    apps.wait_traced(bench, ANALYZED)
+    storage_history.analyze_home(bench)
     bench.ui.wait(pattern=LARGE_FOLDER, role="list-item")
     bench.ui.click(pattern=LARGE_FOLDER, role="list-item")
     bench.ui.wait(pattern=LARGE_FILE, role="list-item")
 
 
 def open_disk(bench: Bench) -> None:
-    common.open_screen(bench, DISK_USAGE)
+    common.open_screen(bench, storage_history.DISK_USAGE)
     bench.ui.wait(pattern=LARGE_FILE, role="list-item")
 
 
@@ -229,9 +227,9 @@ SCREENS = (
              lambda bench, name=name: common.open_screen(bench, name), boxes=True)
       for name in (files.DUPLICATES, files.LARGE_FILES)),
     Screen(DOWNLOADS, open_downloads, open_downloads, boxes=True),
-    Screen(apps.PAGE, open_applications, open_applications),
+    Screen(apps.PAGE, apps.open_page, open_applications),
     Screen(apps.LEFTOVERS, open_leftovers, open_leftovers),
-    Screen(DISK_USAGE, analyze_disk, open_disk),
+    Screen(storage_history.DISK_USAGE, analyze_disk, open_disk),
     Screen(ACTIVITY, open_activity, open_activity),
 )
 

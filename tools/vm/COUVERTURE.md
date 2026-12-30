@@ -603,7 +603,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | CLV-007 | Listes défilantes : flèches, Page préc./suiv., Début, Fin | Historique, Licences | `keyboard_tour` | oui |
 | CLV-008 | Bandeaux lus à leur apparition (`live-region`) | Orca actif, journal d'Orca (`orca --debug`) → bandeau annoncé | `keyboard_orca` | oui |
 | CLV-009 | Noms et descriptions accessibles : chaque bouton à icône a un nom, chaque case son état, l'en-tête trié dit son sens | parcourir l'arbre de chaque page → aucun nœud interactif sans nom | `keyboard_tour` | oui |
-| CLV-010 | Doublons, Gros fichiers, Téléchargements, Applications, Restes, Espace disque, Activité : la ligne où mène le clavier est lue, au premier passage et au retour sur l'écran ; les choix d'un filtre aussi | Orca actif, listes plus longues que l'écran, flèches, Début, Fin, Espace → une ligne `SPEECH OUTPUT` du journal d'Orca porte le nom de la ligne | `keyboard_orca` | oui |
+| CLV-010 | Doublons, Gros fichiers, Téléchargements, Applications, Restes, Espace disque, Activité : la ligne où mène le clavier est lue, au premier passage et au retour sur l'écran ; les choix d'un filtre aussi | Orca actif, listes plus longues que l'écran, flèches, Début, Fin, et Espace dans les trois premiers → une ligne `SPEECH OUTPUT` du journal d'Orca porte le nom de la ligne | `keyboard_orca` | oui |
 
 ### PKG : paquet Debian
 

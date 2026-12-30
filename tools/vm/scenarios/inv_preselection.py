@@ -174,14 +174,31 @@ def toggle(bench: Bench, line: str) -> tuple[bool, bool]:
     it then says. A partial one reads « unchecked » to AT-SPI and stays so once
     clicked, which the driver's click takes for a click lost."""
     cleaner.to_top(bench)
-    before = selection(cleaner.row(bench, line))
-    bench.click_at(*bench.ui.center(bench.ui.node(line, role=cleaner.CHECK_BOX)))
+    box = shown_whole(bench, line)
+    before = selection(box)
+    bench.click_at(*bench.ui.center(box))
     deadline = time.monotonic() + TOGGLE_TIMEOUT_SECONDS
     while (now := selection(bench.ui.node(line, role=cleaner.CHECK_BOX))) == before:
         if time.monotonic() > deadline:
             raise ScenarioFailure(f"« {line} » still says {before} once clicked")
         time.sleep(TOGGLE_POLL_SECONDS)
     return now
+
+
+def shown_whole(bench: Bench, line: str) -> dict:
+    """The box of `line` wholly inside the list. `cleaner.row` stops at one drawn
+    across its bottom edge, whose middle a click at its pixels would miss."""
+    cleaner.row(bench, line)
+    results = bench.ui.node(cleaner.RESULTS_LIST, role="list-box")
+    place = bench.ui.center(results)
+    bottom = results["extents"][1] + results["extents"][3]
+    for _ in range(cleaner.LIST_PAGES):
+        box = bench.ui.node(line, role=cleaner.CHECK_BOX)
+        if box["extents"][1] + box["extents"][3] <= bottom:
+            return box
+        bench.scroll_at(*place, 1)
+        time.sleep(cleaner.LIST_SETTLE_SECONDS)
+    raise ScenarioFailure(f"« {line} » never came wholly into view")
 
 
 def toggle_twice(bench: Bench, line: str) -> None:

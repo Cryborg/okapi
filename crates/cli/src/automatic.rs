@@ -57,6 +57,9 @@ pub enum Refusal {
     },
     /// The consent was given with the settings of this file.
     OtherSettings(PathBuf),
+    /// The settings the consent was given with, once at this path, are gone,
+    /// and the user's exclusions with them (D-77).
+    NoSettings(PathBuf),
     /// The consent was withdrawn since [`is_off`].
     Withdrawn,
 }
@@ -72,13 +75,18 @@ pub struct Agreement {
 
 impl Agreement {
     /// The agreement of the user whose `settings` were just read in
-    /// `config`, their consent and choices being kept in `state`.
+    /// `config` (`None` when there are none), their consent and choices
+    /// being kept in `state`.
     ///
     /// # Errors
     ///
-    /// [`Refusal`], when the consent is not for these settings or something
-    /// cannot be read.
-    pub fn read(config: &Path, state: Option<&Path>, settings: Settings) -> Result<Self, Refusal> {
+    /// [`Refusal`], when the consent is not for these settings, when they
+    /// are gone or when something cannot be read.
+    pub fn read(
+        config: &Path,
+        state: Option<&Path>,
+        settings: Option<Settings>,
+    ) -> Result<Self, Refusal> {
         let state = state.ok_or(Refusal::NoStateDirectory)?;
         let consent = AutomaticConsent::load(state).map_err(|error| Refusal::Unreadable {
             path: AutomaticConsent::path(state),
@@ -89,6 +97,7 @@ impl Agreement {
                 .settings_file
                 .map_or(Refusal::Withdrawn, Refusal::OtherSettings));
         }
+        let settings = settings.ok_or_else(|| Refusal::NoSettings(Settings::path(config)))?;
         let selections = Selections::load(state).map_err(|error| Refusal::Unreadable {
             path: Selections::path(state),
             error,
@@ -112,19 +121,27 @@ impl Agreement {
 
     /// Whether the consent, the settings and the choices, read again just
     /// before the cleaning, are still those the analysis was made with.
-    pub fn still_holds(&self) -> bool {
-        let now = match Settings::load(&self.config) {
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::NoSettings`], when the settings are gone since: unlike a
+    /// change, the next run would not take it into account by itself.
+    pub fn still_holds(&self) -> Result<bool, Refusal> {
+        let now = match Settings::load_if_any(&self.config) {
             Ok(settings) => Self::read(&self.config, Some(&self.state), settings),
             Err(error) => Err(Refusal::Unreadable {
                 path: Settings::path(&self.config),
                 error,
             }),
         };
-        let holds = now.as_ref().is_ok_and(|now| now == self);
-        if !holds {
-            tracing::warn!(before = ?self, ?now, "changed during the analysis: nothing is cleaned");
+        match now {
+            Ok(now) if now == *self => Ok(true),
+            Err(gone @ Refusal::NoSettings(_)) => Err(gone),
+            now => {
+                tracing::warn!(before = ?self, ?now, "changed during the analysis: nothing is cleaned");
+                Ok(false)
+            }
         }
-        holds
     }
 }
 
@@ -133,8 +150,10 @@ pub(crate) mod tests {
     use std::fs;
 
     use okapi_engine::KeepReason;
+    use okapi_platform::AUTOMATIC_TIMER_PATH;
 
     use super::*;
+    use crate::exit;
 
     /// The directories of a user who gave their consent, with settings and
     /// choices of their own.
@@ -169,6 +188,10 @@ pub(crate) mod tests {
                 .unwrap();
         }
 
+        pub(crate) fn lose_settings(&self) {
+            fs::remove_file(Settings::path(&self.config)).unwrap();
+        }
+
         pub(crate) fn uncheck(&self, applications: &[&str]) {
             let unchecked = applications
                 .iter()
@@ -178,7 +201,7 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn agreement(&self) -> Result<Agreement, Refusal> {
-            let settings = Settings::load(&self.config).unwrap();
+            let settings = Settings::load_if_any(&self.config).unwrap();
             Agreement::read(&self.config, Some(&self.state), settings)
         }
     }
@@ -222,10 +245,34 @@ pub(crate) mod tests {
         for (name, change) in changes {
             let user = User::new();
             let agreement = user.agreement().unwrap();
-            assert!(agreement.still_holds(), "nothing changed yet: {name}");
+            assert!(
+                agreement.still_holds().unwrap(),
+                "nothing changed yet: {name}"
+            );
             change(&user);
-            assert!(!agreement.still_holds(), "{name}");
+            assert!(!agreement.still_holds().unwrap(), "{name}");
         }
+    }
+
+    #[test]
+    fn nothing_is_agreed_to_once_the_settings_are_gone() {
+        let user = User::new();
+        let agreement = user.agreement().unwrap();
+        user.lose_settings();
+        let gone = Settings::path(&user.config);
+        assert!(
+            matches!(user.agreement(), Err(Refusal::NoSettings(path)) if path == gone),
+            "before the analysis"
+        );
+        assert!(
+            matches!(agreement.still_holds(), Err(Refusal::NoSettings(path)) if path == gone),
+            "just before the cleaning"
+        );
+        user.consent(None);
+        assert!(
+            matches!(user.agreement(), Err(Refusal::Withdrawn)),
+            "turned off: no settings are needed"
+        );
     }
 
     #[test]
@@ -237,7 +284,7 @@ pub(crate) mod tests {
             BTreeSet::from([vec!["app".to_owned(), "pip".to_owned()]])
         );
         assert!(matches!(
-            Agreement::read(&user.config, None, Settings::default()),
+            Agreement::read(&user.config, None, Some(Settings::default())),
             Err(Refusal::NoStateDirectory)
         ));
         fs::write(Selections::path(&user.state), "{").unwrap();
@@ -258,5 +305,35 @@ pub(crate) mod tests {
             user.agreement(),
             Err(Refusal::Unreadable { path, .. }) if path == AutomaticConsent::path(&user.state)
         ));
+    }
+
+    /// The values `unit` gives `key`.
+    fn values<'a>(unit: &'a str, key: &str) -> Vec<&'a str> {
+        unit.lines()
+            .filter_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+            .collect()
+    }
+
+    /// The package installs the timer where Okapi looks for it, and its
+    /// service runs this command line, ends it as [`crate::interrupt`]
+    /// expects and takes its exit codes for what they say.
+    #[test]
+    fn the_packaged_units_run_the_automatic_cleaning() {
+        let package = include_str!("../../../packaging/linux/deb/assemble.sh");
+        assert!(package.contains(&format!("\nreadonly TIMER={AUTOMATIC_TIMER_PATH}\n")));
+
+        let service = include_str!("../../../packaging/linux/okapi-automatic.service");
+        assert_eq!(values(service, "ExecStart"), ["/usr/bin/okapi automatic"]);
+        assert!(package.contains("\"$built/okapi\" \"$root/usr/bin/okapi\"\n"));
+        assert_eq!(values(service, "KillSignal"), ["SIGINT"]);
+        let no_failure = [
+            exit::PERMISSION_DENIED,
+            exit::PARTIAL,
+            exit::NOTHING_FOUND,
+            exit::INTERRUPTED,
+        ]
+        .map(|code| code.to_string())
+        .join(" ");
+        assert_eq!(values(service, "SuccessExitStatus"), [no_failure]);
     }
 }

@@ -34,7 +34,7 @@ tools/vm/okapi-vm run 'cleaner_*' --tag admin
 
 Chaque scénario démarre sur une surcouche neuve de l'image de base, avec l'Okapi de cette copie (compilé sur l'hôte en debug une fois pour la série, copié à part pour qu'un autre build n'y touche pas, installé dans la VM aux chemins du paquet), puis la surcouche est jetée : rien ne passe d'un essai à l'autre. `--keep` laisse la dernière VM allumée.
 
-`run` et `start` prennent aussi `--deb <paquet>` : la VM installe ce paquet par apt au lieu du build de l'hôte, et les scénarios s'y jouent tels quels (sur 24.04, seul `package_install`, qui rejoue `cleaner_admin`, a été essayé). Ubuntu 24.04 l'exige, parce que le build de l'hôte demande une glibc plus récente. Les scénarios du tag `package` ne se jouent qu'avec lui :
+`run` et `start` prennent aussi `--deb <paquet>` : la VM installe ce paquet par apt au lieu du build de l'hôte, et les scénarios s'y jouent tels quels (sur 24.04, seuls `package_install`, qui rejoue `cleaner_admin`, et `package_automatic` ont été essayés). Ubuntu 24.04 l'exige, parce que le build de l'hôte demande une glibc plus récente. Les scénarios du tag `package` ne se jouent qu'avec lui :
 
 ```bash
 tools/vm/okapi-vm run --ubuntu 24.04 --deb target/deb/okapi_0.1.0_amd64.deb package_install
@@ -105,7 +105,7 @@ Un fichier `scenarios/<nom>.py` (le nom est celui de `run`), dont la première l
 - `bench.set_elevation(Elevation.WITHOUT_PASSWORD | REFUSED | PASSWORD)` : une règle polkit propre à la VM dit ce que pkexec répond au helper (`PASSWORD` : la fenêtre de GNOME, à remplir ou annuler par `bench.shell`) ; `bench.allow_elevation_without_password()` en est le raccourci ; `bench.elevation_by_policy()` retire cette règle : la politique d'Okapi répond seule (`auth_admin_keep`, mot de passe demandé une fois puis gardé quelques minutes) ;
 - `bench.advance_clock(secondes)` : avance l'horloge de la VM (NTP coupé), ce qui vieillit d'un coup tout ce qui existe ;
 - `bench.launch_app(environnement, window=...)` : l'interface avec des variables en plus (`LANG`, `TMPDIR`...), sans attendre sa fenêtre si `window=False` ; `bench.app_exit_code()` attend qu'elle se termine seule et rend son code ; `bench.stop_app()` ;
-- `bench.restart_session()` : redémarre gdm, qui ferme la session de `tester` et le reconnecte ; ce qui ne vaut qu'à l'ouverture de session (un groupe, un module PAM) s'applique ;
+- `bench.restart_session()` : redémarre gdm, qui ferme la session de `tester` et le reconnecte ; ce qui ne vaut qu'à l'ouverture de session (un groupe, un module PAM) s'applique ; `manager=True` arrête aussi le systemd de `tester`, qui sinon survit (la connexion SSH du banc le retient) avec les unités déjà chargées ;
 - `bench.check(condition, "ce qui doit être vrai")`, `bench.log("...")`.
 
 Et `okapivm.common`, pour ce qui revient partout :

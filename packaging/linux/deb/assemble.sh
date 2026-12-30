@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # Run by build-deb.sh, inside its container: builds Okapi's three binaries and
 # puts them, with the files of packaging/linux, in a package under /output.
-# HELPER and POLICY are the paths install-helper.sh installs too, and APP_ID
-# the interface's; tests check they agree.
+# HELPER and POLICY are the paths install-helper.sh installs too, APP_ID the
+# interface's and TIMER the one Okapi looks for; tests check they agree.
 set -euo pipefail
 
 readonly HELPER=/usr/libexec/okapi/okapi-helper
 readonly POLICY=/usr/share/polkit-1/actions/io.github.cryborg.okapi.policy
 readonly APP_ID=io.github.cryborg.Okapi
+readonly TIMER=/usr/lib/systemd/user/okapi-automatic.timer
 # What winit, glutin and wayland-sys open at run time, which dpkg-shlibdeps
 # cannot see in the binary.
 readonly OPENED_AT_RUN_TIME="libegl1, libgl1, libwayland-client0, libwayland-egl1, libx11-6, libx11-xcb1, libxcursor1, libxi6, libxkbcommon0, libxkbcommon-x11-0"
@@ -49,6 +50,12 @@ install -D --mode=0644 "$linux/${POLICY##*/}" "$root$POLICY"
 install -D --mode=0644 "$linux/$APP_ID.desktop" "$root/usr/share/applications/$APP_ID.desktop"
 install -D --mode=0644 "$sources/crates/app/assets/okapi-icon.svg" \
     "$root/usr/share/icons/hicolor/scalable/apps/$APP_ID.svg"
+readonly units=${TIMER%/*}
+readonly timer=${TIMER##*/}
+install -D --mode=0644 --target-directory="$root$units" "$linux/$timer" "$linux/${timer%.timer}.service"
+# This link alone turns the timer on, in every session opened from then on.
+install -d "$root$units/timers.target.wants"
+ln --symbolic "../$timer" "$root$units/timers.target.wants/$timer"
 install -d "$root/usr/share/doc/okapi"
 cat "$sources/LICENSE" "$sources/THIRD_PARTY_NOTICES" \
     "$sources/crates/app/THIRD_PARTY_NOTICES" \

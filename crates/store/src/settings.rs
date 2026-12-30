@@ -183,16 +183,24 @@ impl Settings {
     ///
     /// # Errors
     ///
+    /// Those of [`Self::load_if_any`]. Never the defaults instead.
+    pub fn load(directory: &Path) -> Result<Self, StoreError> {
+        Ok(Self::load_if_any(directory)?.unwrap_or_default())
+    }
+
+    /// Reads the settings in `directory`; `None` when there are none.
+    ///
+    /// # Errors
+    ///
     /// [`StoreError::Unreadable`], [`StoreError::BrokenLink`],
     /// [`StoreError::NotAFile`], [`StoreError::TooLarge`],
     /// [`StoreError::Invalid`] (an unknown field included: a typing mistake
-    /// must not be ignored) or [`StoreError::UnsupportedVersion`]. Never the
-    /// defaults instead.
-    pub fn load(directory: &Path) -> Result<Self, StoreError> {
+    /// must not be ignored) or [`StoreError::UnsupportedVersion`].
+    pub fn load_if_any(directory: &Path) -> Result<Option<Self>, StoreError> {
         let path = Self::path(directory);
         let Some(raw) = file::read_versioned::<RawSettings>(&path, SETTINGS_VERSION)? else {
-            tracing::info!(path = %path.display(), "no settings, defaults used");
-            return Ok(Self::default());
+            tracing::info!(path = %path.display(), "no settings");
+            return Ok(None);
         };
         let settings = Self {
             exclusions: raw.exclusions,
@@ -205,7 +213,7 @@ impl Settings {
             theme: raw.theme,
         };
         tracing::info!(path = %path.display(), ?settings, "settings loaded");
-        Ok(settings)
+        Ok(Some(settings))
     }
 
     /// The language of both interfaces: the one chosen in the settings of

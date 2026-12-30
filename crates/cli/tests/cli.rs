@@ -117,7 +117,9 @@ impl Sandbox {
 /// exclude what [`Sandbox::run`] excludes, proven by an analysis without
 /// `--exclude` before a consent can be given. Its age is then
 /// [`SAFE_AGE_MINUTES`]: even with the exclusions broken for the automatic
-/// cleaning alone, no file of the machine is old enough to go.
+/// cleaning alone, no file of the machine is old enough to go. A run whose
+/// settings are gone is therefore never tried here, but in the virtual
+/// machine (`cli_automatic`).
 struct AutomaticSandbox(Sandbox);
 
 /// Ten years.

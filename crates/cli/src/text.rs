@@ -64,6 +64,8 @@ pub enum Message<'a> {
     /// The automatic cleaning was turned on with the settings of this file,
     /// not those in use.
     AutomaticOtherSettings(&'a Path),
+    /// The settings file the automatic cleaning was turned on with is gone.
+    AutomaticNoSettings(&'a Path),
     SettingsDirectoryUnknown,
     HistoryDirectoryUnknown,
     HistoryContinues,
@@ -171,6 +173,16 @@ pub fn text(language: Language, message: &Message<'_>) -> String {
         Message::AutomaticUnreadable(path) => pick(
             format!("Rien n'a été nettoyé : {} ne se lit pas.", shown(path)),
             format!("Nothing was cleaned: {} cannot be read.", shown(path)),
+        ),
+        Message::AutomaticNoSettings(path) => pick(
+            format!(
+                "Rien n'a été nettoyé : le fichier de réglages {} n'existe plus.",
+                shown(path)
+            ),
+            format!(
+                "Nothing was cleaned: the settings file {} no longer exists.",
+                shown(path)
+            ),
         ),
         Message::AutomaticOtherSettings(path) => pick(
             format!(
@@ -1406,6 +1418,7 @@ mod tests {
             Message::AutomaticHistoryUnavailable,
             Message::AutomaticUnreadable(&path),
             Message::AutomaticOtherSettings(&path),
+            Message::AutomaticNoSettings(&path),
             Message::SettingsDirectoryUnknown,
             Message::HistoryDirectoryUnknown,
             Message::HistoryContinues,

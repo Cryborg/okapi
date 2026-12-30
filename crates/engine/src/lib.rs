@@ -32,8 +32,8 @@ pub use clean::{
 pub use custom::{CustomFolder, CustomFolderError, CustomFolderRefusal};
 pub use maintenance::MaintenanceFound;
 pub use options::{
-    DEFAULT_MIN_AGE, DEFAULT_MIN_AGE_MINUTES, ExclusionError, Exclusions, ScanOptions,
-    duration_of_minutes, settings_min_age,
+    AUTOMATIC_MIN_AGE, AUTOMATIC_MIN_AGE_DAYS, DEFAULT_MIN_AGE, DEFAULT_MIN_AGE_MINUTES,
+    ExclusionError, Exclusions, ScanOptions, duration_of_minutes, settings_min_age,
 };
 pub use preconditions::Stop;
 pub use protection::{ProtectedRoots, UnreadableVariable};

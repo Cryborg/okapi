@@ -1,14 +1,17 @@
 //! Okapi command line interface: scans what the cleaning rules can remove,
 //! and with `--clean` removes the preselected groups, in the same process
 //! (identifiers never outlive the report that gave them, invariant 1).
+//! `okapi automatic` is the cleaning nobody watches ([`automatic`]).
 
 mod args;
+mod automatic;
 mod exit;
 mod interrupt;
 mod output;
 mod selection;
 mod text;
 
+use std::collections::BTreeSet;
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,6 +28,7 @@ use okapi_rules::{
 use okapi_store::{History, HistoryUnavailable, Opened, Settings, StoreError, journal};
 
 use crate::args::{Command, Run, Verbosity};
+use crate::automatic::{Agreement, Refusal};
 use crate::interrupt::Interrupt;
 use crate::output::{Output, Shown, error_line, summaries};
 use crate::selection::Decision;
@@ -68,6 +72,9 @@ fn main() -> ExitCode {
         Ok(Command::Run(run)) => Ok(run),
         Err(error) => Err(error),
     };
+    if matches!(&run, Ok(run) if run.automatic) && automatic::is_off() {
+        return ExitCode::from(exit::SUCCESS);
+    }
     // Never as root: its journal would belong to root in the user's directory,
     // so this refusal is deliberately said on standard error only.
     if okapi_platform::running_as_root() {
@@ -155,10 +162,13 @@ struct Prepared {
     rules: RuleSet,
     options: ScanOptions,
     deletion_log: bool,
+    /// For the automatic cleaning only.
+    agreement: Option<Agreement>,
 }
 
-/// The settings, or the exit code of what keeps them from being read, said
-/// and traced: never the defaults instead of settings that cannot be read.
+/// The settings and their directory, or the exit code of what keeps them from
+/// being read, said and traced: never the defaults instead of settings that
+/// cannot be read.
 fn load_settings(language: Language) -> Result<(Settings, PathBuf), u8> {
     let Some(directory) = okapi_platform::config_directory() else {
         tracing::error!("no settings directory");
@@ -166,7 +176,7 @@ fn load_settings(language: Language) -> Result<(Settings, PathBuf), u8> {
         return Err(exit::FAILURE);
     };
     match Settings::load(&directory) {
-        Ok(settings) => Ok((settings, Settings::path(&directory))),
+        Ok(settings) => Ok((settings, directory)),
         Err(error) => {
             tracing::error!(%error, "settings unusable");
             error_line(&text(language, &Message::Store(&error)));
@@ -183,6 +193,27 @@ fn load_settings(language: Language) -> Result<(Settings, PathBuf), u8> {
     }
 }
 
+/// What the user agreed the automatic cleaning may remove, or the exit code
+/// of what keeps it from removing anything, said and traced.
+fn agree(config: &Path, settings: &Settings, language: Language) -> Result<Agreement, u8> {
+    let state = okapi_platform::state_directory();
+    Agreement::read(config, state.as_deref(), settings.clone()).map_err(|refusal| {
+        tracing::error!(?refusal, "automatic cleaning refused: nothing is analysed");
+        let message = match &refusal {
+            // Turned off in this very instant: as if it always was.
+            Refusal::Withdrawn => return exit::SUCCESS,
+            Refusal::NoStateDirectory => {
+                error_line(&text(language, &Message::HistoryDirectoryUnknown));
+                Message::AutomaticHistoryUnavailable
+            }
+            Refusal::Unreadable { path, .. } => Message::AutomaticUnreadable(path),
+            Refusal::OtherSettings(path) => Message::AutomaticOtherSettings(path),
+        };
+        error_line(&text(language, &message));
+        exit::FAILURE
+    })
+}
+
 /// The session's variables, the rules and the options; or the exit code of
 /// what keeps the scan from starting, said and traced.
 fn prepare(run: &Run, language: Language) -> Result<Prepared, u8> {
@@ -197,7 +228,13 @@ fn prepare(run: &Run, language: Language) -> Result<Prepared, u8> {
         error_line(&say(&Message::RulesUnavailable));
         exit::FAILURE
     })?;
-    let (settings, settings_path) = load_settings(language)?;
+    let (settings, config) = load_settings(language)?;
+    let settings_path = Settings::path(&config);
+    let agreement = if run.automatic {
+        Some(agree(&config, &settings, language)?)
+    } else {
+        None
+    };
     let from_settings: Vec<PathBuf> = settings.exclusions.iter().map(PathBuf::from).collect();
     // Checked alone first, to say which file holds a broken exclusion.
     if let Err(error) = Exclusions::new(from_settings.iter().cloned()) {
@@ -245,6 +282,12 @@ fn prepare(run: &Run, language: Language) -> Result<Prepared, u8> {
             })?,
         (None, None) => DEFAULT_MIN_AGE,
     };
+    let min_age = if run.automatic {
+        automatic::min_age(min_age)
+    } else {
+        min_age
+    };
+    let admin_operations = settings.admin_operations && !run.automatic;
     let custom_folders = settings
         .custom_folders
         .iter()
@@ -265,14 +308,15 @@ fn prepare(run: &Run, language: Language) -> Result<Prepared, u8> {
     } else {
         Vec::new()
     };
-    tracing::info!(?min_age, exclusions = ?written, ?custom_folders, deletion_log = settings.deletion_log, admin_operations = settings.admin_operations, "effective options");
+    tracing::info!(?min_age, exclusions = ?written, ?custom_folders, deletion_log = settings.deletion_log, admin_operations, automatic = run.automatic, "effective options");
     Ok(Prepared {
         variables,
         rules,
         options: ScanOptions::new(now, min_age, exclusions)
             .with_custom_folders(custom_folders)
-            .with_admin(settings.admin_operations),
+            .with_admin(admin_operations),
         deletion_log: settings.deletion_log,
+        agreement,
     })
 }
 
@@ -293,26 +337,40 @@ fn trace_groups(groups: &[output::GroupSummary]) {
     }
 }
 
-/// Adds the cleaning to the history; `false` when it could not, said and
-/// traced.
-fn record_history(
+/// Whether the cleaning must have its history line: for the deletion log
+/// asked for, or as nobody watches it.
+const fn requires_line(run: &Run, deletion_log: bool) -> bool {
+    deletion_log || run.automatic
+}
+
+/// Adds the cleaning to the history, an automatic one only if it removed
+/// something; whether a line it requires is lost, said and traced.
+fn loses_required_line(
     history: &mut History,
     receipt: &CleanReceipt,
+    run: &Run,
     deletion_log: bool,
     language: Language,
 ) -> bool {
-    match history.record_cleaning(receipt, deletion_log) {
-        Ok(()) => true,
+    if run.automatic && !automatic::removed_any(receipt) {
+        return false;
+    }
+    match history.record_cleaning(receipt, deletion_log, run.automatic) {
+        Ok(()) => false,
         Err(error) => {
             error_line(&text(language, &Message::HistoryNotRecorded(&error)));
-            false
+            requires_line(run, deletion_log)
         }
     }
 }
 
-/// The history, opened before a cleaning: with a deletion log asked for, a
-/// history that cannot be kept stops the run before anything is removed.
-fn open_history(deletion_log: bool, language: Language) -> Result<Option<History>, u8> {
+/// The history, opened before a cleaning (none for a scan alone): with a
+/// deletion log asked for, or for an automatic cleaning, a history that
+/// cannot be kept stops the run before anything is removed.
+fn open_history(run: &Run, deletion_log: bool, language: Language) -> Result<Option<History>, u8> {
+    if !run.clean {
+        return Ok(None);
+    }
     let directory = okapi_platform::state_directory();
     let say = |unavailable: &HistoryUnavailable| match unavailable {
         HistoryUnavailable::NoDirectory => {
@@ -320,7 +378,7 @@ fn open_history(deletion_log: bool, language: Language) -> Result<Option<History
         }
         HistoryUnavailable::Store(error) => error_line(&text(language, &Message::Store(error))),
     };
-    match History::open_for_cleaning(directory.as_deref(), deletion_log) {
+    match History::open_for_cleaning(directory.as_deref(), requires_line(run, deletion_log)) {
         Ok(Opened::Open(history)) => Ok(Some(history)),
         Ok(Opened::Unavailable(unavailable)) => {
             say(&unavailable);
@@ -329,7 +387,14 @@ fn open_history(deletion_log: bool, language: Language) -> Result<Option<History
         }
         Err(unavailable) => {
             say(&unavailable);
-            error_line(&text(language, &Message::DeletionLogUnavailable));
+            error_line(&text(
+                language,
+                &if run.automatic {
+                    Message::AutomaticHistoryUnavailable
+                } else {
+                    Message::DeletionLogUnavailable
+                },
+            ));
             Err(exit::FAILURE)
         }
     }
@@ -347,6 +412,14 @@ fn stops_of(report: &ScanReport) -> Vec<&Stop> {
         .collect()
 }
 
+/// Whether the run may clean once its analysis is done: an automatic one,
+/// only if what the user agreed to has not changed meanwhile.
+fn may_clean(run: &Run, scan_stops: &[&Stop], agreement: Option<&Agreement>) -> bool {
+    run.clean
+        && scan_stops.is_empty()
+        && (!run.automatic || agreement.is_some_and(Agreement::still_holds))
+}
+
 /// Scans, cleans with `--clean`, writes what happened; gives the exit code.
 /// Ctrl-C cancels what runs, which still ends cleanly ([`interrupt`]).
 fn run_scan(run: &Run, language: Language, journal: Option<&Path>, output: &mut Output) -> u8 {
@@ -358,23 +431,25 @@ fn run_scan(run: &Run, language: Language, journal: Option<&Path>, output: &mut 
         rules,
         options,
         deletion_log,
+        agreement,
     } = match prepare(run, language) {
         Ok(prepared) => prepared,
         Err(code) => return code,
     };
-    let mut history = if run.clean {
-        match open_history(deletion_log, language) {
-            Ok(history) => history,
-            Err(code) => return code,
-        }
-    } else {
-        None
+    let mut history = match open_history(run, deletion_log, language) {
+        Ok(history) => history,
+        Err(code) => return code,
     };
     let report = scan_watched(&rules, &variables, &options, &watch);
-    let groups = summaries(&report, &run.categories);
+    let unchecked = agreement.as_ref().map(Agreement::unchecked);
+    let groups = summaries(
+        &report,
+        &run.categories,
+        unchecked.unwrap_or(&BTreeSet::new()),
+    );
     trace_groups(&groups);
     let scan_stops = stops_of(&report);
-    let receipt: Option<CleanReceipt> = (run.clean && scan_stops.is_empty()).then(|| {
+    let receipt = may_clean(run, &scan_stops, agreement.as_ref()).then(|| {
         let ids: Vec<ItemId> = groups
             .iter()
             .filter(|group| group.decision == Decision::Selected)
@@ -388,8 +463,10 @@ fn run_scan(run: &Run, language: Language, journal: Option<&Path>, output: &mut 
     // Recorded before anything is shown: an output that blocks (a pipe, a
     // pager) and an interruption there must not leave a cleaning without
     // its line.
-    let history_failed = match (&mut history, &receipt) {
-        (Some(history), Some(receipt)) => !record_history(history, receipt, deletion_log, language),
+    let lost_line = match (&mut history, &receipt) {
+        (Some(history), Some(receipt)) => {
+            loses_required_line(history, receipt, run, deletion_log, language)
+        }
         _ => false,
     };
     // Said before a second Ctrl-C may end the run again.
@@ -445,9 +522,42 @@ fn run_scan(run: &Run, language: Language, journal: Option<&Path>, output: &mut 
     if code == exit::INTERRUPTED {
         tracing::warn!("interrupted by the user (Ctrl-C)");
     }
-    let lost_log = history_failed && deletion_log;
-    if lost_log {
-        tracing::error!(computed = code, "the deletion log asked for is missing");
+    if lost_line {
+        tracing::error!(
+            computed = code,
+            "the history line this cleaning requires is missing"
+        );
     }
-    exit::with_deletion_log(code, lost_log)
+    exit::with_required_line(code, lost_line)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::automatic::tests::User;
+
+    fn run(argument: &str) -> Run {
+        match args::parse([argument.into()]).unwrap() {
+            Command::Run(run) => run,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_automatic_cleaning_needs_an_agreement_that_still_holds() {
+        let user = User::new();
+        let agreement = user.agreement().unwrap();
+        let automatic = run("automatic");
+        assert!(may_clean(&automatic, &[], Some(&agreement)));
+        assert!(!may_clean(
+            &automatic,
+            &[&Stop::Cancelled],
+            Some(&agreement)
+        ));
+        assert!(!may_clean(&automatic, &[], None));
+        user.uncheck(&["npm"]);
+        assert!(!may_clean(&automatic, &[], Some(&agreement)), "changed");
+        assert!(may_clean(&run("--clean"), &[], None), "asked for");
+        assert!(!may_clean(&run("--json"), &[], None), "a scan alone");
+    }
 }

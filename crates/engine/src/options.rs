@@ -21,6 +21,13 @@ pub const DEFAULT_MIN_AGE_MINUTES: u64 = 60;
 /// [`DEFAULT_MIN_AGE_MINUTES`] as a duration.
 pub const DEFAULT_MIN_AGE: Duration = Duration::from_mins(DEFAULT_MIN_AGE_MINUTES);
 
+/// How old an entry must be, at least, for the automatic cleaning to remove
+/// it, whatever younger age the user set. In days, the unit the interface
+/// shows.
+pub const AUTOMATIC_MIN_AGE_DAYS: u64 = 30;
+/// [`AUTOMATIC_MIN_AGE_DAYS`] as a duration.
+pub const AUTOMATIC_MIN_AGE: Duration = Duration::from_hours(AUTOMATIC_MIN_AGE_DAYS * 24);
+
 const SECONDS_PER_MINUTE: u64 = 60;
 
 /// `minutes` as a duration, if a duration can hold it: the one conversion of

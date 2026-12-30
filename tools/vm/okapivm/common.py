@@ -47,6 +47,7 @@ STORE_FILES = {
     "last-analysis.json": STATE_DIRECTORY,
     "interface.json": STATE_DIRECTORY,
     "selections.json": STATE_DIRECTORY,
+    "automatic.json": STATE_DIRECTORY,
     "seen-apps.json": STATE_DIRECTORY,
 }
 USER_DIRS_FOLDER = "~/.config"

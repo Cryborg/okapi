@@ -56,6 +56,14 @@ pub enum Message<'a> {
     SettingsCustomFolder(&'a Path, &'a CustomFolderError),
     SettingsMinAge(&'a Path, u64),
     DeletionLogUnavailable,
+    /// The automatic cleaning needs the history: without it, nobody would
+    /// know what went.
+    AutomaticHistoryUnavailable,
+    /// A file the automatic cleaning needs to know what it may remove.
+    AutomaticUnreadable(&'a Path),
+    /// The automatic cleaning was turned on with the settings of this file,
+    /// not those in use.
+    AutomaticOtherSettings(&'a Path),
     SettingsDirectoryUnknown,
     HistoryDirectoryUnknown,
     HistoryContinues,
@@ -155,6 +163,24 @@ pub fn text(language: Language, message: &Message<'_>) -> String {
         Message::DeletionLogUnavailable => pick(
             "Le journal des suppressions est demandé mais ne peut pas être tenu : rien n'est nettoyé.".to_owned(),
             "A deletion log is asked for but cannot be kept: nothing is cleaned.".to_owned(),
+        ),
+        Message::AutomaticHistoryUnavailable => pick(
+            "Rien n'a été nettoyé : l'historique ne peut pas être tenu.".to_owned(),
+            "Nothing was cleaned: the history cannot be kept.".to_owned(),
+        ),
+        Message::AutomaticUnreadable(path) => pick(
+            format!("Rien n'a été nettoyé : {} ne se lit pas.", shown(path)),
+            format!("Nothing was cleaned: {} cannot be read.", shown(path)),
+        ),
+        Message::AutomaticOtherSettings(path) => pick(
+            format!(
+                "Rien n'a été nettoyé : le nettoyage automatique a été activé avec d'autres réglages, {}.",
+                shown(path)
+            ),
+            format!(
+                "Nothing was cleaned: automatic cleaning was turned on with other settings, {}.",
+                shown(path)
+            ),
         ),
         Message::InternalDefect => pick(
             "Un identifiant inconnu a été transmis au nettoyage : c'est un défaut d'Okapi.".to_owned(),
@@ -540,6 +566,7 @@ fn help(language: Language, settings: Option<&Path>, history: Option<&Path>) -> 
 
 Utilisation :
   okapi [options]      analyse ; avec --clean, nettoie aussi
+  okapi automatic      nettoyage automatique, s'il est activé dans Réglages
   okapi licenses       licences d'Okapi et des éléments qu'il embarque
 
 Options :
@@ -577,6 +604,7 @@ d'historique)."
 
 Usage:
   okapi [options]      scan; with --clean, clean too
+  okapi automatic      automatic cleaning, if turned on in Settings
   okapi licenses       licenses of Okapi and of the material it embeds
 
 Options:
@@ -1009,6 +1037,8 @@ fn decision_mark(language: Language, decision: Decision, clean: bool) -> String 
         (Decision::NotPreselected, false) => "to be chosen, never by default",
         (Decision::NeedsAdmin, true) => "exige l'administrateur",
         (Decision::NeedsAdmin, false) => "needs the administrator",
+        (Decision::Unchecked, true) => "décoché dans le Nettoyeur",
+        (Decision::Unchecked, false) => "unchecked in the Cleaner",
         // Such groups are only in the journal, never shown.
         (Decision::OutsideCategories, _) => return String::new(),
     };
@@ -1373,6 +1403,9 @@ mod tests {
             ),
             Message::SettingsMinAge(&path, 1),
             Message::DeletionLogUnavailable,
+            Message::AutomaticHistoryUnavailable,
+            Message::AutomaticUnreadable(&path),
+            Message::AutomaticOtherSettings(&path),
             Message::SettingsDirectoryUnknown,
             Message::HistoryDirectoryUnknown,
             Message::HistoryContinues,

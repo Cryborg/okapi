@@ -7,8 +7,9 @@ use okapi_engine::{CleanResult, KeepReason, Stop};
 /// The run did what was asked.
 pub const SUCCESS: u8 = 0;
 /// The run failed: a stop (nothing was looked at or offered), an unusable
-/// session or settings file, a deletion log asked for that could not be kept,
-/// an output that could not be written, an internal fault.
+/// session or settings file, a required history line (that of a deletion log
+/// asked for or of an automatic cleaning) that could not be kept, an output
+/// that could not be written, an internal fault.
 pub const FAILURE: u8 = 1;
 /// What the user wrote is invalid: an argument, the settings, an exclusion
 /// or an age, from the command line or the settings.
@@ -22,7 +23,7 @@ pub const NOTHING_FOUND: u8 = 5;
 /// The user interrupted the run (Ctrl-C) and the scan or the cleaning was
 /// cut short: 128 and SIGINT, as a shell says of a process the signal ended
 /// (D-11). An invalid input, an unknown identifier (an internal defect) and
-/// a deletion log asked for and lost weigh more; a second Ctrl-C, once the
+/// a required history line lost weigh more; a second Ctrl-C, once the
 /// cleaning's history line is written, ends the process with it whatever
 /// the run did.
 pub const INTERRUPTED: u8 = 130;
@@ -87,11 +88,12 @@ pub fn exit_code<'a>(
     if interrupted { INTERRUPTED } else { code }
 }
 
-/// `code` once the cleaning's history line is known lost (`lost_log`) while
-/// the user asked for a deletion log: the run failed, cleaned or not, unless
-/// the input (command line or settings) was invalid in the first place.
-pub const fn with_deletion_log(code: u8, lost_log: bool) -> u8 {
-    if lost_log && code != INVALID_ARGUMENTS {
+/// `code` once the cleaning's history line is known lost (`lost_line`) while
+/// it was required (a deletion log asked for, an automatic cleaning): the
+/// run failed, cleaned or not, unless the input (command line or settings)
+/// was invalid in the first place.
+pub const fn with_required_line(code: u8, lost_line: bool) -> u8 {
+    if lost_line && code != INVALID_ARGUMENTS {
         FAILURE
     } else {
         code
@@ -131,7 +133,7 @@ mod tests {
             "an internal defect, said after"
         );
         assert_eq!(
-            with_deletion_log(exit_code(&[], 2, [left]), true),
+            with_required_line(exit_code(&[], 2, [left]), true),
             FAILURE,
             "a deletion log asked for and lost weighs more"
         );
@@ -139,13 +141,13 @@ mod tests {
 
     #[test]
     fn a_lost_deletion_log_fails_the_run() {
-        assert_eq!(with_deletion_log(SUCCESS, true), FAILURE);
-        assert_eq!(with_deletion_log(PARTIAL, true), FAILURE);
+        assert_eq!(with_required_line(SUCCESS, true), FAILURE);
+        assert_eq!(with_required_line(PARTIAL, true), FAILURE);
         assert_eq!(
-            with_deletion_log(INVALID_ARGUMENTS, true),
+            with_required_line(INVALID_ARGUMENTS, true),
             INVALID_ARGUMENTS
         );
-        assert_eq!(with_deletion_log(PARTIAL, false), PARTIAL);
+        assert_eq!(with_required_line(PARTIAL, false), PARTIAL);
     }
 
     #[test]

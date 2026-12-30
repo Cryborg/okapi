@@ -62,6 +62,7 @@ fn cleaning(time: i64, removed_bytes: u64, entries: Option<Vec<HistoryOutcome>>)
         gone: 5,
         kept: 1,
         complete: false,
+        automatic: false,
         operations: Vec::new(),
         admin: None,
         entries,

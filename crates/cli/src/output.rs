@@ -5,7 +5,9 @@ use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::path::Path;
 
-use okapi_engine::{Category, CleanReceipt, CleanResult, ItemId, Origin, ScanGroup, ScanReport};
+use okapi_engine::{
+    Category, CleanReceipt, CleanResult, ItemId, Origin, OriginKey, ScanGroup, ScanReport,
+};
 use okapi_rules::{BrowserKind, Language};
 use okapi_store::HistoryOutcome;
 use serde::Serialize;
@@ -51,16 +53,24 @@ pub struct EntrySummary {
 }
 
 /// Every group of `report`, with what a run asking for `categories` does
-/// with it.
-pub fn summaries(report: &ScanReport, categories: &BTreeSet<Category>) -> Vec<GroupSummary> {
+/// with it, the rules of `unchecked` left alone.
+pub fn summaries(
+    report: &ScanReport,
+    categories: &BTreeSet<Category>,
+    unchecked: &BTreeSet<OriginKey>,
+) -> Vec<GroupSummary> {
     report
         .groups()
         .iter()
-        .map(|group| summary(group, categories))
+        .map(|group| summary(group, categories, unchecked))
         .collect()
 }
 
-fn summary(group: &ScanGroup, categories: &BTreeSet<Category>) -> GroupSummary {
+fn summary(
+    group: &ScanGroup,
+    categories: &BTreeSet<Category>,
+    unchecked: &BTreeSet<OriginKey>,
+) -> GroupSummary {
     GroupSummary {
         browser: group.browser(),
         label: group.label().to_string(),
@@ -86,6 +96,7 @@ fn summary(group: &ScanGroup, categories: &BTreeSet<Category>) -> GroupSummary {
             group.is_selected_by_default(),
             group.needs_admin(),
             categories,
+            unchecked,
         ),
         custom_folder: group.custom_folder().is_some(),
         ids: group

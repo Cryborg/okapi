@@ -17,6 +17,7 @@ use std::process::{Command, Output};
 use std::time::Duration;
 
 use okapi_rules::{Os, RuleSet};
+use okapi_store::{AutomaticConsent, Selections};
 
 struct Sandbox {
     _directory: tempfile::TempDir,
@@ -86,7 +87,8 @@ impl Sandbox {
         self.run_with(arguments, &self.root.join("state"), "fr_FR.UTF-8")
     }
 
-    fn run_with(&self, arguments: &[&str], state: &Path, locale: &str) -> Output {
+    /// `okapi` in the sandbox, nothing excluded yet.
+    fn command(&self, state: &Path, locale: &str) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_okapi"));
         command
             .env_clear()
@@ -94,8 +96,13 @@ impl Sandbox {
             .env("TMPDIR", self.root.join("tmp"))
             .env("XDG_STATE_HOME", state)
             .env("XDG_CONFIG_HOME", self.root.join("config"))
-            .env("LC_ALL", locale)
-            .args(arguments);
+            .env("LC_ALL", locale);
+        command
+    }
+
+    fn run_with(&self, arguments: &[&str], state: &Path, locale: &str) -> Output {
+        let mut command = self.command(state, locale);
+        command.args(arguments);
         for target in absolute_targets() {
             command.arg("--exclude").arg(target);
         }
@@ -103,6 +110,122 @@ impl Sandbox {
             command.arg("--exclude").arg(trash);
         }
         command.output().unwrap()
+    }
+}
+
+/// A sandbox for `okapi automatic`, which takes no `--exclude`: its settings
+/// exclude what [`Sandbox::run`] excludes, proven by an analysis without
+/// `--exclude` before a consent can be given. Its age is then
+/// [`SAFE_AGE_MINUTES`]: even with the exclusions broken for the automatic
+/// cleaning alone, no file of the machine is old enough to go.
+struct AutomaticSandbox(Sandbox);
+
+/// Ten years.
+const SAFE_AGE_MINUTES: u64 = 10 * 365 * 24 * 60;
+
+impl AutomaticSandbox {
+    fn new() -> Self {
+        let sandbox = Self(Sandbox::new());
+        sandbox.settings_with_age(0);
+        let Self(sandbox) = sandbox;
+        let witness = sandbox.file("home/.cache/pip/witness");
+        settle();
+        let state = sandbox.root.join("analysis-state");
+        let analysis = sandbox.command(&state, "C").arg("--json").output().unwrap();
+        let document = json(&analysis);
+        assert_targets_excluded(&document);
+        let offered: Vec<&str> = document["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|group| group["entries"].as_array().unwrap())
+            .map(|entry| entry["path"].as_str().unwrap())
+            .collect();
+        assert!(
+            offered.contains(&witness.to_str().unwrap()),
+            "the analysis sees the sandbox: {offered:?}"
+        );
+        for path in offered {
+            assert!(
+                Path::new(path).starts_with(&sandbox.root),
+                "{path} lies out of the sandbox: nothing may run with a consent"
+            );
+        }
+        fs::remove_file(witness).unwrap();
+        let sandbox = Self(sandbox);
+        sandbox.settings_with_age(SAFE_AGE_MINUTES);
+        sandbox
+    }
+
+    fn settings_with_age(&self, minutes: u64) {
+        let exclusions: Vec<String> = absolute_targets()
+            .into_iter()
+            .map(|target| target.to_str().unwrap().to_owned())
+            .chain(volume_trashes())
+            .collect();
+        self.0.settings(
+            &serde_json::json!({"version": 1, "exclusions": exclusions, "minAgeMinutes": minutes})
+                .to_string(),
+        );
+    }
+
+    fn state(&self) -> PathBuf {
+        self.0.root.join("state/okapi")
+    }
+
+    fn consent(&self, settings_file: PathBuf) {
+        AutomaticConsent {
+            settings_file: Some(settings_file),
+        }
+        .save(&self.state())
+        .unwrap();
+    }
+
+    fn consent_for_these_settings(&self) {
+        self.consent(self.0.root.join("config/okapi/settings.json"));
+    }
+
+    fn run(&self) -> Output {
+        self.0
+            .command(&self.0.root.join("state"), "C")
+            .arg("automatic")
+            .output()
+            .unwrap()
+    }
+
+    /// Runs with something in the way, which `said` tells: it fails before
+    /// any analysis and `kept` stays.
+    fn assert_refused(&self, said: &str, kept: &Path) {
+        let output = self.run();
+        assert_eq!(output.status.code(), Some(1), "{said}");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert!(errors.contains(said), "{said} missing in: {errors}");
+        assert!(!journal_has(&self.0.journal(), "scan finished"), "{said}");
+        assert!(kept.exists(), "{said}");
+    }
+}
+
+/// Checks that every absolute target that exists is said excluded in
+/// `document`: the safety net of every cleaning here.
+fn assert_targets_excluded(document: &serde_json::Value) {
+    let issues: Vec<String> = document["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|issue| issue["detail"].as_str().unwrap().to_owned())
+        .collect();
+    for target in absolute_deletion_targets()
+        .iter()
+        .filter(|target| target.exists())
+    {
+        let exact = format!("path: \"{}\"", target.display());
+        assert!(
+            issues
+                .iter()
+                .any(|issue| issue.starts_with("Excluded") && issue.contains(&exact)),
+            "{} not excluded: {issues:?}",
+            target.display()
+        );
     }
 }
 
@@ -193,25 +316,7 @@ fn a_scan_then_a_cleaning_take_only_the_preselected_groups() {
         String::from_utf8_lossy(&scan.stderr)
     );
     let document = json(&scan);
-    let issues: Vec<String> = document["issues"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|issue| issue["detail"].as_str().unwrap().to_owned())
-        .collect();
-    for target in absolute_deletion_targets()
-        .iter()
-        .filter(|target| target.exists())
-    {
-        let exact = format!("path: {target:?}");
-        assert!(
-            issues
-                .iter()
-                .any(|issue| issue.starts_with("Excluded") && issue.contains(&exact)),
-            "{} not excluded: {issues:?}",
-            target.display()
-        );
-    }
+    assert_targets_excluded(&document);
     let json_text = String::from_utf8_lossy(&scan.stdout);
     assert!(
         !json_text.contains("\"id\":") && !json_text.contains("\"ids\":"),
@@ -985,4 +1090,76 @@ fn a_folder_to_clean_not_written_absolute_stops_before_any_scan() {
     let said = String::from_utf8_lossy(&output.stderr);
     assert!(said.contains("relatif"), "{said}");
     assert!(output.stdout.is_empty(), "nothing scanned");
+}
+
+#[test]
+fn the_automatic_cleaning_does_and_writes_nothing_without_a_consent() {
+    if running_as_root() {
+        return;
+    }
+    let sandbox = AutomaticSandbox::new();
+    let kept = sandbox.0.file("home/.cache/pip/old");
+    let output = sandbox.run();
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stdout.is_empty() && output.stderr.is_empty());
+    assert!(
+        !sandbox.0.root.join("state").exists(),
+        "not even its journal"
+    );
+    // Turned on, then off.
+    AutomaticConsent::default().save(&sandbox.state()).unwrap();
+    assert_eq!(sandbox.run().status.code(), Some(0));
+    assert!(!sandbox.0.journal().exists());
+    assert!(kept.exists());
+}
+
+/// No file can be made to look old enough here: what goes is proven in the
+/// virtual machine (`cli_automatic`).
+#[test]
+fn the_automatic_cleaning_leaves_a_recent_file_and_no_history_line() {
+    if running_as_root() {
+        return;
+    }
+    let sandbox = AutomaticSandbox::new();
+    let recent = sandbox.0.file("home/.cache/pip/recent");
+    settle();
+    sandbox.consent_for_these_settings();
+    let output = sandbox.run();
+    assert_eq!(output.status.code(), Some(5), "nothing found is old enough");
+    assert!(recent.exists());
+    assert_eq!(sandbox.0.history(), Vec::<serde_json::Value>::new());
+    assert!(journal_has(&sandbox.0.journal(), "scan finished"));
+}
+
+#[test]
+fn the_automatic_cleaning_stops_before_any_analysis_in_doubt() {
+    if running_as_root() {
+        return;
+    }
+    let sandbox = AutomaticSandbox::new();
+    let kept = sandbox.0.file("home/.cache/pip/old");
+    settle();
+
+    sandbox.consent(sandbox.0.root.join("elsewhere/settings.json"));
+    sandbox.assert_refused("turned on with other settings", &kept);
+
+    let consent = AutomaticConsent::path(&sandbox.state());
+    fs::write(&consent, "{").unwrap();
+    sandbox.assert_refused("automatic.json cannot be read", &kept);
+    fs::remove_file(&consent).unwrap();
+    sandbox.consent_for_these_settings();
+
+    let selections = Selections::path(&sandbox.state());
+    fs::write(&selections, "{").unwrap();
+    sandbox.assert_refused("selections.json cannot be read", &kept);
+    fs::remove_file(&selections).unwrap();
+
+    // Refused once its options are known: 30 days whatever the settings say,
+    // and nothing of the administrator.
+    sandbox.settings_with_age(0);
+    fs::create_dir(sandbox.state().join("history.jsonl")).unwrap();
+    sandbox.assert_refused("the history cannot be kept", &kept);
+    for option in [r#""min_age":"2592000s""#, r#""admin_operations":false"#] {
+        assert!(journal_has(&sandbox.0.journal(), option), "{option}");
+    }
 }

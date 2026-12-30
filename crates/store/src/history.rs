@@ -53,6 +53,10 @@ pub struct HistoryEntry {
     pub gone: usize,
     pub kept: usize,
     pub complete: bool,
+    /// Okapi cleaned by itself (`okapi automatic`), nobody asking then;
+    /// absent otherwise, so an ordinary line is unchanged.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub automatic: bool,
     /// The part of the cleaning that needed the administrator, when there
     /// was one; absent otherwise, so a line of the user's alone is unchanged.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -238,6 +242,7 @@ impl HistoryEntry {
                 && results.iter().all(|result| {
                     matches!(result, CleanResult::Removed { .. } | CleanResult::Gone)
                 }),
+            automatic: false,
             stops,
             admin,
             operations: Vec::new(),
@@ -579,8 +584,8 @@ impl History {
         Err(unwritable(io::ErrorKind::ResourceBusy.into()))
     }
 
-    /// Adds the line of `receipt`, a cleaning that ended now, after the line
-    /// of its deletion log when the user keeps one.
+    /// Adds the line of `receipt`, a cleaning that ended now, `automatic` or
+    /// asked for, after the line of its deletion log when the user keeps one.
     ///
     /// # Errors
     ///
@@ -589,25 +594,31 @@ impl History {
         &mut self,
         receipt: &CleanReceipt,
         deletion_log: bool,
+        automatic: bool,
     ) -> Result<(), StoreError> {
-        self.record(&HistoryEntry::of(receipt, SystemTime::now(), deletion_log))
-            .inspect_err(|error| tracing::error!(%error, deletion_log, "history not recorded"))
+        self.record(&HistoryEntry {
+            automatic,
+            ..HistoryEntry::of(receipt, SystemTime::now(), deletion_log)
+        })
+        .inspect_err(
+            |error| tracing::error!(%error, deletion_log, automatic, "history not recorded"),
+        )
     }
 
     /// Opens the history before a cleaning, in `directory` (none when no
     /// state directory is known). A history grown beyond what is kept is
     /// first set aside as `history.1.jsonl`, the one set aside before
     /// replaced, its lines lost; one that cannot be set aside stays as it
-    /// is, traced. The deletion log the user may ask for is never lost: then
-    /// a history that cannot be kept is the error, and nothing must be
-    /// removed.
+    /// is, traced. When the cleaning's line is `required` (the deletion log
+    /// the user asks for, or a cleaning nobody watches), a history that
+    /// cannot be kept is the error, and nothing must be removed.
     ///
     /// # Errors
     ///
-    /// [`HistoryUnavailable`], with a deletion log asked for only.
+    /// [`HistoryUnavailable`], when `required` only.
     pub fn open_for_cleaning(
         directory: Option<&Path>,
-        deletion_log: bool,
+        required: bool,
     ) -> Result<Opened, HistoryUnavailable> {
         // Before a cleaning only: its line follows, and the last cleaning is
         // looked for in the history set aside too.
@@ -619,9 +630,11 @@ impl History {
             Some(Err(error)) => HistoryUnavailable::Store(error),
             None => HistoryUnavailable::NoDirectory,
         };
-        tracing::warn!(error = %unavailable, deletion_log, "history unavailable");
-        if deletion_log {
-            tracing::error!("the deletion log asked for cannot be kept: nothing is removed");
+        tracing::warn!(error = %unavailable, required, "history unavailable");
+        if required {
+            tracing::error!(
+                "the history this cleaning requires cannot be kept: nothing is removed"
+            );
             return Err(unavailable);
         }
         Ok(Opened::Unavailable(unavailable))
@@ -1159,6 +1172,7 @@ mod tests {
             gone: 3,
             kept: 4,
             complete: false,
+            automatic: false,
             operations: Vec::new(),
             admin: None,
             entries,
@@ -1171,6 +1185,32 @@ mod tests {
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect()
+    }
+
+    #[test]
+    fn an_ordinary_cleaning_line_is_unchanged() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut history = History::open(directory.path()).unwrap();
+        history.record(&entry(1, None)).unwrap();
+        history
+            .record(&HistoryEntry {
+                automatic: true,
+                ..entry(1, None)
+            })
+            .unwrap();
+        let [ordinary, mut automatic] =
+            <[serde_json::Value; 2]>::try_from(lines(directory.path())).unwrap();
+        assert_eq!(ordinary.get("automatic"), None);
+        let said = automatic.as_object_mut().unwrap().remove("automatic");
+        assert_eq!(said, Some(serde_json::Value::Bool(true)));
+        assert_eq!(automatic, ordinary, "nothing else tells them apart");
+        let read = History::read_all::<Vec<HistoryOutcome>>(directory.path()).unwrap();
+        let flags: Vec<bool> = read
+            .records
+            .iter()
+            .map(|record| matches!(record, HistoryRecord::Cleaning { line, .. } if line.automatic))
+            .collect();
+        assert_eq!(flags, [false, true], "read back");
     }
 
     #[test]
@@ -1409,13 +1449,13 @@ mod tests {
     }
 
     #[test]
-    fn a_deletion_log_is_never_lost_to_an_unavailable_history() {
+    fn a_required_line_is_never_lost_to_an_unavailable_history() {
         let directory = tempfile::tempdir().unwrap();
         let not_a_directory = directory.path().join("file");
         std::fs::write(&not_a_directory, b"x").unwrap();
-        for deletion_log in [false, true] {
+        for required in [false, true] {
             assert!(matches!(
-                History::open_for_cleaning(Some(directory.path()), deletion_log),
+                History::open_for_cleaning(Some(directory.path()), required),
                 Ok(Opened::Open(_))
             ));
         }
@@ -1437,7 +1477,8 @@ mod tests {
         ));
     }
 
-    /// A cleaning stopped before reading: its stops by name, nothing counted.
+    /// A cleaning stopped before reading: its stops by name, nothing counted,
+    /// said automatic when it was.
     /// What becomes of each entry is fixed by the command line's tests.
     #[test]
     fn a_stopped_cleaning_keeps_its_stops_by_name() {
@@ -1451,6 +1492,14 @@ mod tests {
         let report = okapi_engine::scan(&rules, &variables, &options);
         let receipt = okapi_engine::clean(&report, &[], &rules, &variables, &options);
         let now = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(9);
+        let directory = tempfile::tempdir().unwrap();
+        let mut history = History::open(directory.path()).unwrap();
+        for automatic in [false, true] {
+            history.record_cleaning(&receipt, false, automatic).unwrap();
+        }
+        let lines = lines(directory.path());
+        assert_eq!(lines[0].get("automatic"), None);
+        assert_eq!(lines[1]["automatic"], true);
         let line = HistoryEntry::of(&receipt, now, true);
         assert_eq!(line.time, 9);
         assert_ne!(line.stops.len(), 0, "no variable: stopped");

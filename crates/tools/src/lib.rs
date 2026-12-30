@@ -17,7 +17,10 @@ pub mod downloads;
 pub mod dpkg;
 #[cfg(feature = "duplicates")]
 pub mod duplicates;
-#[cfg(feature = "large-files")]
+#[cfg(any(
+    feature = "large-files",
+    all(target_os = "linux", feature = "trash-bin")
+))]
 mod file_kind;
 #[cfg(feature = "large-files")]
 pub mod large_files;
@@ -45,7 +48,15 @@ mod snap_folders;
 // Its files are those of freedesktop's sessions.
 #[cfg(all(target_os = "linux", feature = "startup"))]
 pub mod startup;
-#[cfg(any(feature = "duplicates", feature = "large-files", feature = "apps"))]
+// Freedesktop's trashes, read and restored through descriptors.
+#[cfg(all(target_os = "linux", feature = "trash-bin"))]
+pub mod trash_bin;
+#[cfg(any(
+    feature = "duplicates",
+    feature = "large-files",
+    feature = "apps",
+    all(target_os = "linux", feature = "trash-bin")
+))]
 mod trashing;
 // Its daemons (snapd, Docker) are asked on Linux.
 #[cfg(all(target_os = "linux", any(feature = "packages", feature = "docker")))]

@@ -76,6 +76,9 @@ pub struct Changes {
     pub since: i32,
     /// The change of the space used on the disk.
     pub disk: i64,
+    /// The day of each reading since then and the space used, those the
+    /// [`Change::series`] are of.
+    pub readings: Vec<(i32, u64)>,
     /// What grew, the most first, then what shrank, the most first.
     pub lines: Vec<Change>,
 }
@@ -175,6 +178,10 @@ impl StorageHistory {
         Some(Changes {
             since: first.day,
             disk: change(&used),
+            readings: readings
+                .iter()
+                .map(|reading| (reading.day, reading.used))
+                .collect(),
             lines,
         })
     }

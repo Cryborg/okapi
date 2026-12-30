@@ -14,6 +14,8 @@ AGING_SECONDS = 2 * 60 * 60
 RIGHTS_TIMEOUT_SECONDS = 120
 
 CANCEL = "Annuler"
+# Of GNOME's own dialog.
+PASSWORD_FIELD = "password-text"
 ADMINISTRATOR = "Administrateur"
 # The banner of the rights (`results.slint`), a label: where the request
 # stands, or how many groups wait for the rights.
@@ -38,3 +40,10 @@ def waiting(said: str) -> int:
     """How many groups the banner `said` tells wait for the rights; 0 when it tells none."""
     found = WAITING_COUNT.search(said)
     return int(found.group(1)) if found else 0
+
+
+def type_password(bench: Bench) -> None:
+    """The administrator's password given to GNOME's dialog, waited for."""
+    bench.shell.wait(role=PASSWORD_FIELD, timeout=RIGHTS_TIMEOUT_SECONDS)
+    bench.type_text(bench.accounts.admin.password)
+    bench.key("Enter")

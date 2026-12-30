@@ -15,9 +15,9 @@ from .bench import ROOT, Bench, Elevation, Outcome, ScenarioFailure
 
 __all__ = ["FLATPAK_SCOPE", "GNOME_SCOPE", "OWN_SCOPE", "ROOT", "WAITING_PROGRAM", "BusCall", "Elevation", "Files",
            "Outcome", "Package", "Runtime", "Snap", "bind_mount", "build_deb", "build_snap", "bus_calls", "bus_names",
-           "check_gone", "check_kept", "cli", "cli_json", "close_fake_browser", "deb_installed", "deb_version",
-           "enable_pam_tmpdir", "expand_home", "helper", "helper_answer", "hide_packagekit", "install_deb",
-           "install_runtime", "install_snap", "install_snap_base", "journal", "journal_text", "last_deletions",
+           "check_gone", "check_kept", "cli", "cli_json", "close_fake_browser", "deb_installed", "deb_status", "deb_version",
+           "enable_pam_tmpdir", "expand_home", "helper", "helper_answer", "hide_packagekit", "hold_lock",
+           "install_deb", "install_runtime", "install_snap", "install_snap_base", "journal", "journal_text", "last_deletions",
            "last_receipt", "launcher", "mount_disk", "mount_fat", "mount_image", "open_fake_browser", "open_in_scope",
            "open_screen", "pack_snap", "plant", "present", "publish_apt_repository", "read_store", "scope_running", "scope_unit",
            "set_ubuntu_sources_aside", "shell_path", "snap_installed", "snapd_get", "stall_apt_downloads", "store_path",
@@ -75,6 +75,7 @@ STALLING_SERVER = "/var/tmp/okapi-vm-stall.py"
 STALLING_UNIT = "okapi-vm-stall"
 STALLING_PORT = 8099
 STALLING_SECONDS = 3600
+LOCK_WAIT_SECONDS = 30
 STALLING_SERVER_PROGRAM = f"""import functools, http.server, os, sys, time
 class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
@@ -443,7 +444,8 @@ class Package:
     launcher of it if `application`, a hidden launcher for each of
     `hidden_launchers` (as Chromium has a second one), `fields` added to its
     control file (`Depends`, `Section`, `Priority`, `Protected`...) and its
-    maintainer `scripts` by name (`prerm`, `postinst`...). With a `payload` of
+    maintainer `scripts` by name (`prerm`, `postinst`...), and `files` more, by
+    their path once installed. With a `payload` of
     bytes, it carries that much random data, uncompressed: the `.deb` weighs it
     to download and to unpack. Its `Installed-Size` is measured, as
     `dpkg-gencontrol` does. With a `conffile`, its settings in `/etc`, dpkg
@@ -456,6 +458,7 @@ class Package:
     hidden_launchers: tuple[str, ...] = ()
     fields: tuple[tuple[str, str], ...] = ()
     scripts: tuple[tuple[str, str], ...] = ()
+    files: tuple[tuple[str, str], ...] = ()
     payload: int = 0
     conffile: bool = False
 
@@ -483,6 +486,7 @@ def build_deb(bench: Bench, package: Package) -> str:
     files = {
         f"{root}/DEBIAN/control": control,
         f"{root}{package.executable}": package.program,
+        **{f"{root}{path}": text for path, text in package.files},
     }
     if package.application:
         files[f"{root}/usr/share/applications/{package.name}.desktop"] = launcher(package.name, package.executable)
@@ -514,16 +518,29 @@ def install_deb(bench: Bench, *packages: Package) -> None:
     bench.log(f"installed {', '.join(f'{package.name} {package.version}' for package in packages)}")
 
 
+def deb_status(bench: Bench, name: str) -> str:
+    """What dpkg says of `name` (`install ok installed`, `install ok half-configured`...), empty when it does not know it."""
+    return bench.root(f"dpkg-query --show --showformat='${{Status}}' {shlex.quote(name)} 2>/dev/null", check=False)
+
+
 def deb_installed(bench: Bench, name: str) -> bool:
     """Whether dpkg holds `name` as installed (a package removed but for its configuration is not)."""
-    status = bench.root(f"dpkg-query --show --showformat='${{Status}}' {shlex.quote(name)} 2>/dev/null",
-                        check=False)
-    return status.endswith(" installed")
+    return deb_status(bench, name).endswith(" installed")
 
 
 def deb_version(bench: Bench, name: str) -> str:
     """The version dpkg holds of `name`, empty when it does not know it."""
     return bench.root(f"dpkg-query --show --showformat='${{Version}}' {shlex.quote(name)} 2>/dev/null", check=False)
+
+
+def hold_lock(bench: Bench, path: str, unit: str, seconds: int) -> None:
+    """The lock file `path` held for `seconds` by the service `unit`, as apt and
+    dpkg take it, by fcntl: they do not see the lock of flock(1)."""
+    hold = (f"import fcntl, time; lock = open({path!r}, 'w'); fcntl.lockf(lock, fcntl.LOCK_EX); "
+            f"time.sleep({seconds})")
+    bench.root(shlex.join(["systemd-run", "--quiet", f"--unit={unit}", "python3", "-I", "-c", hold]))
+    held = f'until inode=$(stat --format=%i {path}) && grep --quiet ":$inode " /proc/locks; do sleep 0.1; done'
+    bench.root(shlex.join(["timeout", str(LOCK_WAIT_SECONDS), "sh", "-c", held]))
 
 
 def hide_packagekit(bench: Bench) -> None:

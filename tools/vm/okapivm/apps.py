@@ -6,6 +6,7 @@ texts."""
 from __future__ import annotations
 
 import re
+import shlex
 import time
 
 from . import common
@@ -58,6 +59,22 @@ SEEN_KEPT = "applications seen kept"
 # What crates/app/src/apps/{leftovers,old_versions}.rs trace once a tab shows what was found.
 LEFTOVERS_SHOWN = ("leftovers shown", "no leftover shown")
 OLD_VERSIONS_SHOWN = ("old versions shown",)
+# What crates/app/src/apps/old_versions.rs traces once the end of a removal is told.
+RETIREMENT_TOLD = ("old versions' removal told",)
+RETIRE_CHECKED = "Retirer la sélection"
+RETIRE = "Retirer"
+RETIRE_ONE = "Retirer un élément ?"
+ONE_RETIRED = "Un élément retiré."
+RIGHTS_REFUSED = "Rien n'a été retiré : les droits n'ont pas été donnés."
+NOTHING_RETIRED = "Rien n'a été retiré. Le détail est dans le journal."
+PACKAGEKIT_TRANSACTION = "org.freedesktop.PackageKit.Transaction"
+REMOVE_PACKAGES = "RemovePackages"
+# PackageKit's flags of a transaction (crates/tools/src/packages/packagekit.rs).
+FOR_REAL = "0"
+SIMULATED = "4"
+BOOT_FILLER = "/boot/okapi-vm-filler"
+# What ext4 keeps from everyone, root too (at most 4096 clusters), and `statfs` counts as free.
+EXT4_KEPT_BYTES = 16 * 1024 * 1024
 LEFTOVER_MOVED = "leftover moved to the trash"
 LEFTOVER_KEPT = "leftover kept"
 TRASHED = "trashed"
@@ -153,14 +170,20 @@ def ask_uninstall(bench: Bench, name: str, source: str = ALL, *, query: str | No
 
 
 def wait_step(bench: Bench, name: str, step: str, timeout: float = UNINSTALL_TIMEOUT_SECONDS) -> None:
-    """Until the dialog's title is `step` and its lines, which come after it, no longer change."""
-    bench.ui.wait(step.format(name), timeout=timeout)
+    """Until the uninstallation's dialog is at `step`."""
+    wait_dialog(bench, step.format(name), timeout)
+
+
+def wait_dialog(bench: Bench, title: str, timeout: float = UNINSTALL_TIMEOUT_SECONDS) -> list[str]:
+    """Until the dialog's title is `title` and its lines, which come after it, no longer change: every line shown."""
+    bench.ui.wait(title, timeout=timeout)
     deadline = time.monotonic() + timeout
     read = labels(bench)
     while read != (read := labels(bench)):
         if time.monotonic() > deadline:
             raise ScenarioFailure(f"the dialog's lines still change after {timeout:.0f} s")
-    bench.log(f"the dialog reads {step.format(name)!r}")
+    bench.log(f"the dialog reads {title!r}")
+    return read
 
 
 def confirm(bench: Bench, button: str = UNINSTALL) -> None:
@@ -183,10 +206,15 @@ def wait_done(bench: Bench, name: str) -> str:
 
 def last_uninstall(bench: Bench) -> dict | None:
     """The newest `uninstall` line of the history."""
+    lines = uninstalls(bench)
+    return lines[-1] if lines else None
+
+
+def uninstalls(bench: Bench) -> list[dict]:
+    """The `uninstall` lines of the history, oldest first."""
     history = common.read_store(bench, common.HISTORY) or []
     assert isinstance(history, list)
-    lines = [line for line in history if line.get("kind") == UNINSTALL_KIND]
-    return lines[-1] if lines else None
+    return [line for line in history if line.get("kind") == UNINSTALL_KIND]
 
 
 def shown(bench: Bench, messages: tuple[str, ...]) -> int:
@@ -194,11 +222,11 @@ def shown(bench: Bench, messages: tuple[str, ...]) -> int:
     return sum(1 for event in common.journal(bench) if event.get("fields", {}).get("message") in messages)
 
 
-def wait_shown(bench: Bench, messages: tuple[str, ...], count: int) -> None:
-    deadline = time.monotonic() + READ_TIMEOUT_SECONDS
+def wait_shown(bench: Bench, messages: tuple[str, ...], count: int, timeout: float = READ_TIMEOUT_SECONDS) -> None:
+    deadline = time.monotonic() + timeout
     while shown(bench, messages) < count:
         if time.monotonic() > deadline:
-            raise ScenarioFailure(f"{messages[0]!r} not traced {count} times in {READ_TIMEOUT_SECONDS} s")
+            raise ScenarioFailure(f"{messages[0]!r} not traced {count} times in {timeout:.0f} s")
         time.sleep(POLL_SECONDS)
 
 
@@ -214,6 +242,64 @@ def open_tab(bench: Bench, tab: str, messages: tuple[str, ...]) -> None:
     open_page(bench)
     wait_shown(bench, messages, 1)
     bench.ui.click(pattern=tab, role=TAB)
+
+
+def checked_rows(bench: Bench) -> list[str]:
+    return [node["name"] for node in bench.ui.find(role=ROW) if "checked" in node["states"]]
+
+
+def ask_retire(bench: Bench, title: str) -> list[str]:
+    """« Retirer la sélection », until what is checked was looked at and the dialog's title is `title`: its lines."""
+    bench.ui.click(RETIRE_CHECKED, role=BUTTON)
+    return wait_dialog(bench, title)
+
+
+def confirm_retire(bench: Bench, timeout: float = READ_TIMEOUT_SECONDS) -> None:
+    """« Retirer » in the dialog, until the end is told and the list read again."""
+    told, found = shown(bench, RETIREMENT_TOLD), shown(bench, OLD_VERSIONS_SHOWN)
+    bench.ui.click(RETIRE, role=BUTTON)
+    wait_shown(bench, RETIREMENT_TOLD, told + 1, timeout)
+    wait_shown(bench, OLD_VERSIONS_SHOWN, found + 1)
+
+
+def dismiss(bench: Bench, title: str, button: str = CANCEL) -> None:
+    """The dialog `title` closed by `button`."""
+    bench.ui.click(button, role=BUTTON)
+    bench.ui.wait(title, gone=True)
+
+
+def watch_packagekit(bench: Bench) -> None:
+    """Records what is asked of PackageKit's transactions, for `asked_of_packagekit`."""
+    common.watch_bus(bench, f"interface='{PACKAGEKIT_TRANSACTION}'", system=True)
+
+
+def asked_of_packagekit(bench: Bench) -> list[common.BusCall]:
+    return [call for call in common.bus_calls(bench, system=True) if call.interface == PACKAGEKIT_TRANSACTION]
+
+
+def removals(bench: Bench, flags: str = FOR_REAL) -> list[common.BusCall]:
+    """The removals asked of PackageKit, for real or `SIMULATED`."""
+    return [call for call in asked_of_packagekit(bench) if call.member == REMOVE_PACKAGES and call.arguments[0] == flags]
+
+
+def mark_automatic(bench: Bench, *names: str) -> None:
+    """`names` said to have come as dependencies: nothing asking for them, apt would remove them."""
+    bench.root(shlex.join(["apt-mark", "auto", *names]))
+    bench.log(f"brought as dependencies: {', '.join(names)}")
+
+
+def simulated_autoremove(bench: Bench) -> set[str]:
+    """The packages `apt autoremove` would remove now."""
+    said = bench.root("LC_ALL=C apt-get --simulate autoremove")
+    return {line.split()[1] for line in said.splitlines() if line.startswith("Remv ")}
+
+
+def fill_boot(bench: Bench, left: int) -> None:
+    """A file in `/boot` that leaves `left` bytes for root to write."""
+    blocks, block = bench.root("sync && stat --file-system --format='%f %S' /boot").split()
+    size = int(blocks) * int(block) - EXT4_KEPT_BYTES - left
+    bench.root(shlex.join(["fallocate", f"--length={size}", BOOT_FILLER]))
+    bench.log(f"/boot filled by {size} bytes: {left} left to write")
 
 
 def leftover_row(path: str) -> str:

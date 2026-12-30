@@ -20,13 +20,14 @@ FOLDER = "/etc/ssh/sshd_config.d"
 # First in the order sshd reads them.
 PLANTED = f"{FOLDER}/00-okapi-vm.conf"
 ASK_SSHD = "sudo sshd -T"
+TO_THE_END = 20
 SETTING = "setting of the SSH server"
 # What Okapi reads, as `sshd -T` writes the defaults it need not note.
 DEFAULTS = {
     "passwordauthentication": "yes",
     "kbdinteractiveauthentication": "yes",
     "usepam": "no",
-    "permitrootlogin": "without-password",
+    "permitrootlogin": "prohibit-password",
     "permitemptypasswords": "no",
     "authenticationmethods": "any",
 }
@@ -46,7 +47,9 @@ def said(bench: Bench, expected: str, since: int) -> dict[str, str]:
     """Waits for the card to say `expected`; the settings Okapi noted after its
     first `since` traces, as `sshd -T` writes them."""
     bench.ui.wait("Vérifier à nouveau", role="button", state="enabled")
-    bench.ui.reveal(pattern=expected, within=PAGE, within_role="list")
+    bench.ui.reveal(pattern=expected, within=PAGE)
+    # Whole in the captures: it is the last card.
+    bench.scroll_at(*bench.ui.center(bench.ui.node(PAGE, role="list-box")), TO_THE_END)
     noted = (event["setting"].split(" ", 1) for event in common.traced(bench, SETTING, since))
     return {name.lower(): value for name, value in noted}
 

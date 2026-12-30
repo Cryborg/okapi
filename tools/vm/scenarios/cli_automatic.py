@@ -27,6 +27,9 @@ SELECTIONS = "selections.json"
 SELECTIONS_VERSION = 1
 CLI_JOURNAL = "okapi.log"
 SUCCESS, FAILURE = 0, 1
+# `AutomaticNoSettings` of crates/cli/src/text.rs, in English.
+ENGLISH = {"LC_ALL": "C.UTF-8"}
+SETTINGS_GONE = "no longer exists"
 # The open browser's cache is kept; root's files in /tmp may be refused too.
 SOMETHING_KEPT = (3, 4)
 
@@ -119,8 +122,8 @@ def without_settings(bench: Bench, everything: list[common.Files]) -> None:
     """The settings gone, the exclusions would be forgotten."""
     settings = common.shell_path(common.store_path(common.SETTINGS))
     bench.user(f"mv -- {settings} {settings}.aside")
-    outcome = common.cli(bench, COMMAND)
-    bench.check(outcome.code == FAILURE and common.SETTINGS in outcome.stderr and not history(bench),
+    outcome = common.cli(bench, COMMAND, environment=ENGLISH)
+    bench.check(outcome.code == FAILURE and SETTINGS_GONE in outcome.stderr and not history(bench),
                 f"CLI-023: a consent whose settings are gone cleans nothing, and says so ({outcome})")
     common.check_kept(bench, *everything)
     bench.user(f"mv -- {settings}.aside {settings}")

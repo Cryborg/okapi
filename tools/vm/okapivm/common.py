@@ -178,10 +178,11 @@ def plant(bench: Bench, *groups: Files, age_seconds: int = 0) -> None:
 
 
 def present(bench: Bench, files: Files) -> list[str]:
-    """Those of `files` still there; a failed command fails, it never reads as « gone »."""
+    """Those of `files` still there, a link that leads nowhere included; a failed
+    command fails, it never reads as « gone »."""
     if not files.paths:
         return []
-    tests = [f'if [ -e {shell_path(path)} ]; then printf "%s\\n" {shlex.quote(path)}; fi' for path in files.paths]
+    tests = [f'if [ -e {shell_path(path)} ] || [ -L {shell_path(path)} ]; then printf "%s\\n" {shlex.quote(path)}; fi' for path in files.paths]
     return bench.run_as(files.account, "; ".join(tests)).splitlines()
 
 

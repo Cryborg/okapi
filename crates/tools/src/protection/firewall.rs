@@ -82,6 +82,12 @@ pub(super) fn ufw_installed(units: &Units) -> bool {
     unit(units, UFW).is_some_and(Unit::is_installed)
 }
 
+/// Whether the SSH server runs, or its socket would start it.
+pub(super) fn ssh_may_run(units: &Units) -> bool {
+    SSH.iter()
+        .any(|name| unit(units, name).is_some_and(Unit::may_run))
+}
+
 /// The firewall, `sockets` being what listens when it was read.
 pub(super) fn read(
     sources: &dyn Sources,
@@ -201,10 +207,7 @@ fn ssh_advice(units: &Units, sockets: &[ListeningSocket]) -> SshAdvice {
         })
         .map(|socket| socket.port)
         .collect();
-    let runs = !ports.is_empty()
-        || SSH
-            .iter()
-            .any(|name| unit(units, name).is_some_and(Unit::may_run));
+    let runs = !ports.is_empty() || ssh_may_run(units);
     let advice = if runs {
         if ports.iter().eq([&SSH_PORT]) {
             SshAdvice::Allow

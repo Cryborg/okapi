@@ -7,6 +7,11 @@ export enum FirewallShown {
     unread, firewalld, ufw-on, ufw-open, ufw-unread, rules-unread, none-found, firewalld-off, ufw-off-unknown, ufw-off-exposed, ufw-off,
 }
 
+// What the SSH server is (`okapi_tools::protection::Ssh`).
+export enum SshShown {
+    absent, unread, stopped, refused, unreadable, varies, combined, empty-password, root-password, password, key-only,
+}
+
 export enum AccessKind { service, docker, program, unknown }
 
 // A program that listens, and its ports of one reach.
@@ -43,12 +48,19 @@ export global Protection {
     in property <[AccessLine]> local;
     in-out property <bool> local-open;
 
+    in property <SshShown> ssh;
+    // The setting to look at and where it is written: empty without one.
+    in property <string> ssh-setting;
+    in property <string> ssh-file;
+    in property <int> ssh-line;
+    // To copy, never run (invariant 4): empty without one.
+    in property <string> ssh-command;
+
     // When the system last installed updates by itself, when known.
     in property <bool> has-automatic;
     in property <Moment> automatic;
 
     // Reads all again, the updates included.
     callback check-again();
-    // The command of this line of `commands`.
-    callback command-copied(index: int);
+    callback command-copied(command: string);
 }

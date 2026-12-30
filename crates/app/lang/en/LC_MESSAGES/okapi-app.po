@@ -5436,6 +5436,50 @@ msgid "Le pare-feu en bloque peut-être une partie."
 msgstr "The firewall may block some of them."
 
 msgctxt "ProtectionWords"
+msgid "Arrêté"
+msgstr "Stopped"
+
+msgctxt "ProtectionWords"
+msgid "Seul l'administrateur peut lire ses réglages"
+msgstr "Only the administrator can read its settings"
+
+msgctxt "ProtectionWords"
+msgid "Ses réglages n'ont pas pu être lus"
+msgstr "Its settings could not be read"
+
+msgctxt "ProtectionWords"
+msgid "Dépend du compte ou de l'adresse"
+msgstr "Depends on the account or the address"
+
+msgctxt "ProtectionWords"
+msgid "Plusieurs vérifications sont combinées"
+msgstr "Several checks are combined"
+
+msgctxt "ProtectionWords"
+msgid "Connexion sans mot de passe autorisée"
+msgstr "Signing in without a password is allowed"
+
+msgctxt "ProtectionWords"
+msgid "Connexion de root par mot de passe autorisée"
+msgstr "Signing in as root with a password is allowed"
+
+msgctxt "ProtectionWords"
+msgid "Connexion par mot de passe autorisée"
+msgstr "Signing in with a password is allowed"
+
+msgctxt "ProtectionWords"
+msgid "Connexion par clé seulement"
+msgstr "Signing in with a key only"
+
+msgctxt "ProtectionWords"
+msgid "Son état n'a pas pu être lu"
+msgstr "Its state could not be read"
+
+msgctxt "ProtectionWords"
+msgid "{0}, dans {1}, ligne {2}"
+msgstr "{0}, in {1}, line {2}"
+
+msgctxt "ProtectionWords"
 msgid "Programme inconnu"
 msgstr "Unknown program"
 
@@ -5506,6 +5550,10 @@ msgstr "Access from the network"
 msgctxt "AccessCard"
 msgid "Joignables depuis le réseau"
 msgstr "Reachable from the network"
+
+msgctxt "SshCard"
+msgid "Serveur SSH"
+msgstr "SSH server"
 
 msgctxt "ProtectionPage"
 msgid "Protection"

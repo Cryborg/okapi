@@ -1,5 +1,5 @@
-//! The protection screen: the programs the network reaches and the firewall
-//! (`okapi_tools::protection`), read on a thread each time the page shows,
+//! The protection screen: the programs the network reaches, the firewall and
+//! the SSH server (`okapi_tools::protection`), read on a thread each time the page shows,
 //! beside what the updates screen knows. What was read before stays shown
 //! until the new reading is there.
 
@@ -13,8 +13,10 @@ use std::time::Duration;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use okapi_rules::Language;
-use okapi_tools::protection::{self, Access, Firewall, Name, Protection, SshAdvice, SystemSources};
-use slint::{ComponentHandle as _, Model as _, ModelRc, SharedString, VecModel};
+use okapi_tools::protection::{
+    self, Access, Firewall, Name, Protection, Ssh, SshAdvice, SystemSources,
+};
+use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
 use crate::dates::{MINUTES_EVERY, minutes_since};
 use crate::shown::{show, shown};
@@ -29,6 +31,7 @@ const ALLOW_SSH: &str = "sudo ufw allow ssh";
 const TURN_UFW_ON: &str = "sudo ufw enable";
 const SAY_UFW: &str = "sudo ufw status";
 const LIST_RULES: &str = "sudo nft list ruleset";
+const SAY_SSH: &str = "sudo sshd -T";
 
 type Read = Arc<dyn Fn(Language) -> Protection + Send + Sync>;
 
@@ -118,12 +121,9 @@ impl ProtectionScreen {
                 Self(state).check_again();
             }
         });
-        let weak = Rc::downgrade(&screen.0);
-        global.on_command_copied(move |index| {
-            if let Some(state) = weak.upgrade() {
-                Self(state).command_copied(index);
-            }
-        });
+        // Asked only: Slint does not say whether the system's clipboard got
+        // it.
+        global.on_command_copied(|command| tracing::info!(%command, "copy of a command asked"));
         screen
     }
 
@@ -144,19 +144,6 @@ impl ProtectionScreen {
         let updates = self.0.borrow().updates.clone();
         updates.check_again();
         self.read();
-    }
-
-    /// Traces that a command was copied: asked only, Slint does not say
-    /// whether the system's clipboard got it.
-    fn command_copied(&self, index: i32) {
-        let command = usize::try_from(index)
-            .ok()
-            .and_then(|index| self.0.borrow().commands.row_data(index));
-        if let Some(command) = command {
-            tracing::info!(%command, "copy of a command asked");
-        } else {
-            tracing::warn!(index, "a command copied from none shown");
-        }
     }
 
     fn with_global(&self, act: impl FnOnce(&ui::Protection<'_>)) {
@@ -260,6 +247,7 @@ impl ProtectionScreen {
             global.set_own_ssh_port(
                 protection.firewall == Firewall::UfwOffExposed(SshAdvice::OwnPort),
             );
+            show_ssh(global, &protection.ssh);
             global.set_accesses_read(protection.accesses.is_some());
             global.set_has_automatic(automatic.is_some());
             global.set_automatic(automatic.unwrap_or_default());
@@ -332,6 +320,65 @@ const fn firewall_shown(firewall: Firewall) -> ui::FirewallShown {
         Firewall::UfwOffUnknown => ui::FirewallShown::UfwOffUnknown,
         Firewall::UfwOffExposed(_) => ui::FirewallShown::UfwOffExposed,
         Firewall::UfwOff => ui::FirewallShown::UfwOff,
+    }
+}
+
+fn show_ssh(global: &ui::Protection<'_>, ssh: &Ssh) {
+    let (setting, file, line) = match ssh {
+        Ssh::Varies(setting)
+        | Ssh::Combined(setting)
+        | Ssh::EmptyPassword(setting)
+        | Ssh::RootPassword(setting) => (
+            setting.text.as_str().into(),
+            setting.file.display().to_string().into(),
+            shown(setting.line),
+        ),
+        Ssh::Absent
+        | Ssh::Unread
+        | Ssh::Stopped
+        | Ssh::Refused
+        | Ssh::Unreadable
+        | Ssh::Password
+        | Ssh::KeyOnly => Default::default(),
+    };
+    global.set_ssh(ssh_shown(ssh));
+    global.set_ssh_setting(setting);
+    global.set_ssh_file(file);
+    global.set_ssh_line(line);
+    global.set_ssh_command(ssh_command(ssh).unwrap_or_default().into());
+}
+
+/// What the user may run about the SSH server, shown to copy (invariant 4).
+const fn ssh_command(ssh: &Ssh) -> Option<&'static str> {
+    match ssh {
+        Ssh::Refused | Ssh::Unreadable => Some(SAY_SSH),
+        // Asked without an account, sshd leaves its blocks out: its answer
+        // would be wrong where they matter.
+        Ssh::Varies(_)
+        | Ssh::Absent
+        | Ssh::Unread
+        | Ssh::Stopped
+        | Ssh::Combined(_)
+        | Ssh::EmptyPassword(_)
+        | Ssh::RootPassword(_)
+        | Ssh::Password
+        | Ssh::KeyOnly => None,
+    }
+}
+
+const fn ssh_shown(ssh: &Ssh) -> ui::SshShown {
+    match ssh {
+        Ssh::Absent => ui::SshShown::Absent,
+        Ssh::Unread => ui::SshShown::Unread,
+        Ssh::Stopped => ui::SshShown::Stopped,
+        Ssh::Refused => ui::SshShown::Refused,
+        Ssh::Unreadable => ui::SshShown::Unreadable,
+        Ssh::Varies(_) => ui::SshShown::Varies,
+        Ssh::Combined(_) => ui::SshShown::Combined,
+        Ssh::EmptyPassword(_) => ui::SshShown::EmptyPassword,
+        Ssh::RootPassword(_) => ui::SshShown::RootPassword,
+        Ssh::Password => ui::SshShown::Password,
+        Ssh::KeyOnly => ui::SshShown::KeyOnly,
     }
 }
 

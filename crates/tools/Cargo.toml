@@ -68,7 +68,7 @@ packages = [
 docker = ["dep:okapi-platform", "dep:serde", "dep:serde_json", "dep:thiserror", "dep:tracing"]
 # What the disks say of their health, read from udisks2.
 disk-health = ["packages"]
-# The programs the network reaches, and the firewall.
+# The programs the network reaches, the firewall and the SSH server.
 protection = ["packages", "dep:okapi-rules"]
 # What waits for an update, read from those daemons.
 updates = ["packages", "dep:jiff", "dep:okapi-rules"]

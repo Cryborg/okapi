@@ -905,6 +905,10 @@ fn protection(window: &ui::AppWindow, scene: &str) {
                 "sudo ufw allow ssh".into(),
                 "sudo ufw enable".into(),
             ])));
+            global.set_ssh(ui::SshShown::RootPassword);
+            global.set_ssh_setting("PermitRootLogin yes".into());
+            global.set_ssh_file("/etc/ssh/sshd_config.d/50-exemple.conf".into());
+            global.set_ssh_line(3);
             global.set_accesses_read(true);
             global.set_local_open(true);
             global.set_from_network(lines(vec![
@@ -927,9 +931,12 @@ fn protection(window: &ui::AppWindow, scene: &str) {
             global.set_firewall(ui::FirewallShown::UfwUnread);
             global.set_commands(ModelRc::new(VecModel::from(vec!["sudo ufw status".into()])));
             global.set_local(lines(Vec::new()));
+            global.set_ssh(ui::SshShown::Refused);
+            global.set_ssh_command("sudo sshd -T".into());
         }
         _ => {
             updates.set_system_state(ui::SourceState::Read);
+            global.set_ssh(ui::SshShown::KeyOnly);
             global.set_has_automatic(true);
             global.set_automatic(ui::Moment {
                 day: ui::DayKind::Yesterday,

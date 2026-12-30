@@ -18,6 +18,8 @@ struct Machine {
     units: Option<BTreeMap<&'static str, (&'static str, &'static str)>>,
     settings: Option<&'static str>,
     defaults: Option<&'static str>,
+    ssh_installed: bool,
+    logins: fn() -> Result<Logins, SettingsError>,
     automatic: Result<Option<SystemTime>, io::ErrorKind>,
     application: Option<&'static str>,
     /// A name systemd refuses, and all those asked with it.
@@ -36,6 +38,8 @@ impl Default for Machine {
             )])),
             settings: Some("ENABLED=yes\n"),
             defaults: Some("DEFAULT_INPUT_POLICY=\"DROP\"\n"),
+            ssh_installed: false,
+            logins: || Ok(Logins::default()),
             automatic: Ok(None),
             application: None,
             refused: None,
@@ -121,6 +125,14 @@ impl Sources for Machine {
 
     fn ufw_defaults(&self) -> io::Result<String> {
         self.defaults.map(str::to_owned).ok_or_else(unread)
+    }
+
+    fn ssh_installed(&self) -> bool {
+        self.ssh_installed
+    }
+
+    fn ssh_logins(&self) -> Result<Logins, SettingsError> {
+        (self.logins)()
     }
 
     fn automatic(&self) -> io::Result<Option<SystemTime>> {
@@ -457,6 +469,67 @@ fn what_was_not_read_is_never_good() {
     assert_eq!(partly.accesses.unwrap().len(), 1);
     assert_eq!(partly.automatic, None);
     assert_eq!(partly.firewall, Firewall::UfwOffExposed(SshAdvice::None));
+}
+
+#[test]
+fn settings_of_an_ssh_server_not_read_are_never_good() {
+    let ssh = |logins| {
+        Machine {
+            ssh_installed: true,
+            logins,
+            ..Machine::default()
+        }
+        .with("ssh.service", "ssh", "active")
+        .read()
+        .ssh
+    };
+    let refused = || {
+        Err(SettingsError::Refused {
+            path: "/etc/ssh/sshd_config".into(),
+        })
+    };
+    assert_eq!(ssh(refused), Ssh::Refused);
+    let unreadable = || {
+        Err(SettingsError::Unreadable {
+            path: "/etc/ssh/sshd_config".into(),
+            line: Some(1),
+            reason: Reason::Syntax,
+        })
+    };
+    assert_eq!(ssh(unreadable), Ssh::Unreadable);
+}
+
+#[test]
+fn the_settings_of_an_ssh_server_are_read_only_when_it_runs() {
+    let machine = |installed| Machine {
+        ssh_installed: installed,
+        logins: || panic!("settings read"),
+        ..Machine::default()
+    };
+    let silent = |installed| Machine {
+        units: None,
+        ..machine(installed)
+    };
+    for (machine, expected) in [
+        (machine(false), Ssh::Absent),
+        (silent(false), Ssh::Absent),
+        (silent(true), Ssh::Unread),
+        (machine(true), Ssh::Stopped),
+        (
+            machine(true).with("ssh.service", "ssh", "inactive"),
+            Ssh::Stopped,
+        ),
+    ] {
+        assert_eq!(machine.read().ssh, expected);
+    }
+    for unit in ["ssh.service", "sshd.service", "ssh.socket", "sshd.socket"] {
+        let running = Machine {
+            ssh_installed: true,
+            ..Machine::default()
+        }
+        .with(unit, "ssh", "active");
+        assert_eq!(running.read().ssh, Ssh::Password, "{unit}");
+    }
 }
 
 #[test]

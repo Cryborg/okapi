@@ -420,6 +420,8 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | PRO-004 | ufw activé puis « Vérifier à nouveau » : « bon, ufw actif » | `ufw allow ssh`, `ufw --force enable` | `protection` | oui |
 | PRO-005 | Le systemd du système ne reçoit que `ListUnitsByNames` (invariant 4) | `dbus-monitor` sur le bus système | `protection` | oui |
 | PRO-006 | Le journal dit la lecture | lecture du journal | `protection` | oui |
+| PRO-007 | Réglages de sshd refusés par leurs droits : « inconnu », `sudo sshd -T` à copier (invariant 4) | un fichier en 0600 dans `sshd_config.d` ; presse-papiers | `protection_ssh` | oui |
+| PRO-008 | Réglages de sshd suivis à travers leurs `Include` : root par mot de passe « à regarder », avec le fichier et la ligne ; clé seule « bon » | `00-okapi-vm.conf` ; valeurs du journal comparées à `sshd -T` lancé par le banc | `protection_ssh` | oui |
 
 ### APP : applications installées et désinstallation
 
@@ -626,7 +628,7 @@ Chaque lot est un ensemble de scénarios qu'une session écrit seule, en une jou
 | L12 `navigation-langue-clavier` | NAV, LNG, CLV | 6 : `nav_sidebar`, `nav_closing`, `lang_english`, `keyboard_modals`, `keyboard_tour`, `keyboard_orca` | NAV (sauf 011), LNG, CLV | BIB-01, 02, 04 ; le pilote doit accepter les noms anglais (il cherche par nom affiché : rien à changer) ; CLV-001 passe par les modales des autres écrans, ouvertes par ses propres préparations |
 | L13 `demarrage` | DEM | 3 : `startup_programs`, `startup_snap`, `startup_services` | DEM | le réseau pour `startup_snap` (base `core24`) et `startup_services` (`mysql-server`) |
 | L14 `sante-disques` | SAN | 1 : `disk_health` | SAN | les disques SATA et NVMe de la machine |
-| L15 `protection` | PRO | 1 : `protection` | PRO | ufw est déjà dans l'image, désactivé |
+| L15 `protection` | PRO | 2 : `protection`, `protection_ssh` | PRO | ufw est déjà dans l'image, désactivé |
 | L16 `telechargements` | TEL | 2 : `downloads_list`, `downloads_states` | TEL | BIB-11 |
 | L17 `moniteur` | MON | 1 : `monitor` | MON | rien |
 

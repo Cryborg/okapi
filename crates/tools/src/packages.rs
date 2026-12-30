@@ -5,8 +5,8 @@
 //! system bus ([`systemd_system`]), polkit there too ([`polkit`]); when apt
 //! last downloaded its lists ([`apt`]), the security fixes they offer
 //! ([`apt_lists`]) and whether a restart is awaited ([`reboot`]), from the
-//! files they leave; and the order of Debian versions
-//! ([`deb_version`]).
+//! files they leave; the packages apt is told to keep (`apt_patterns`); and
+//! the order of Debian versions ([`deb_version`]).
 //! Linux only: elsewhere the module is empty, and a tool built on it has no
 //! source.
 
@@ -14,6 +14,8 @@
 pub mod apt;
 #[cfg(target_os = "linux")]
 pub mod apt_lists;
+#[cfg(all(target_os = "linux", feature = "apps"))]
+pub mod apt_patterns;
 #[cfg(target_os = "linux")]
 pub mod bus;
 #[cfg(target_os = "linux")]

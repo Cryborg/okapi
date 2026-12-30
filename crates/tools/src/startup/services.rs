@@ -218,7 +218,13 @@ impl Providers {
             return Err(Untold::UnreadableParagraphs(status.unreadable));
         }
         if !status.unsettled.is_empty() {
-            return Err(Untold::Unsettled(status.unsettled));
+            return Err(Untold::Unsettled(
+                status
+                    .unsettled
+                    .into_iter()
+                    .map(|package| package.name)
+                    .collect(),
+            ));
         }
         let base = base::base(&status.installed).map_err(Untold::WrongBase)?;
         let (files, unreadable) =

@@ -1,5 +1,5 @@
 //! What dpkg's own files say (`/var/lib/dpkg`), read and never written:
-//! whether it is writing, or was cut short; its packages ([`database`]), and
+//! whether it or apt is at work, or was cut short; its packages ([`database`]), and
 //! those the distribution came with ([`base`]).
 
 pub mod base;
@@ -14,6 +14,10 @@ use std::path::Path;
 pub const DPKG_DIRECTORY: &str = "/var/lib/dpkg";
 /// Where the kernel lists the file locks held.
 pub const PROC_LOCKS: &str = "/proc/locks";
+/// How many reads of [`PROC_LOCKS`] say no lock is held before it is taken
+/// so: the kernel gives it out a page at a time, and a lock released between
+/// two pages makes the next one skip a lock still held.
+const LOCKS_READS: usize = 2;
 /// The locks dpkg and apt take: dpkg's own, apt's front end's, and those of
 /// apt's lists and downloads (any one held is an installation at work).
 pub const LOCK_FILES: [&str; 4] = [
@@ -39,28 +43,62 @@ pub fn pending_updates(dpkg: &Path) -> io::Result<usize> {
     Ok(pending)
 }
 
-/// Whether dpkg was cut short: updates not folded into `status`, and
-/// nobody holds any of `lock_files` by `locks` (the kernel's list,
-/// `/proc/locks`). A full `updates/` alone says neither: it is dpkg's
-/// journal while it works, and a dpkg at work, or an apt waiting on a
-/// question, holds its locks however long it is quiet.
+/// What dpkg and apt are doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Activity {
+    Idle,
+    /// One of them writes, or downloads.
+    AtWork,
+    /// dpkg stopped before its end: it must finish first.
+    CutShort,
+}
+
+/// What dpkg and apt are doing, by the updates of `dpkg` not folded into
+/// `status`, and who holds one of `lock_files` by `locks` (the kernel's
+/// list, `/proc/locks`). Updates left alone do not say dpkg was cut short:
+/// they are its journal while it works, and a dpkg at work, or an apt
+/// waiting on a question, holds its locks however long it is quiet.
 ///
 /// # Errors
 ///
-/// The system's error reading `updates/` or a lock's identity.
-pub fn interrupted(dpkg: &Path, lock_files: &[&Path], locks: &str) -> io::Result<bool> {
-    if pending_updates(dpkg)? == 0 {
-        return Ok(false);
+/// The system's error reading `updates/`, a lock's identity or `locks`.
+pub fn activity(dpkg: &Path, lock_files: &[&Path], locks: &Path) -> io::Result<Activity> {
+    let before = pending_updates(dpkg)?;
+    let at_work = any_held(lock_files, locks)?;
+    let after = pending_updates(dpkg)?;
+    Ok(judged(before, at_work, after))
+}
+
+/// What the updates left `before` and `after` the locks were read, and
+/// whether one was held, say.
+fn judged(before: usize, at_work: bool, after: usize) -> Activity {
+    match (before, after) {
+        _ if at_work => Activity::AtWork,
+        // It ended in between.
+        (_, 0) => Activity::Idle,
+        // It started in between.
+        (0, _) => Activity::AtWork,
+        _ => Activity::CutShort,
     }
+}
+
+/// Whether `locks` lists a lock on one of `lock_files`.
+fn any_held(lock_files: &[&Path], locks: &Path) -> io::Result<bool> {
+    let mut identities = Vec::new();
     for lock in lock_files {
         match fs::metadata(lock) {
-            Ok(metadata) if held(&metadata, locks) => return Ok(false),
-            Ok(_) => {}
+            Ok(metadata) => identities.push(metadata),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
         }
     }
-    Ok(true)
+    for _ in 0..LOCKS_READS {
+        let locks = fs::read_to_string(locks)?;
+        if identities.iter().any(|metadata| held(metadata, &locks)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether `locks` names a lock on the file of `metadata`, known by its
@@ -104,48 +142,86 @@ mod tests {
         assert_eq!(pending_updates(dpkg.path()).unwrap(), 1);
     }
 
+    /// A dpkg with its lock files, and the kernel's list of locks.
+    struct Machine {
+        dpkg: tempfile::TempDir,
+    }
+
+    impl Machine {
+        fn new() -> Self {
+            let machine = Self {
+                dpkg: tempfile::tempdir().unwrap(),
+            };
+            fs::create_dir(machine.path("updates")).unwrap();
+            for file in ["lock", "lock-frontend", "locks"] {
+                fs::write(machine.path(file), "").unwrap();
+            }
+            machine
+        }
+
+        fn path(&self, name: &str) -> std::path::PathBuf {
+            self.dpkg.path().join(name)
+        }
+
+        /// Has the kernel list a lock on the file of `inode`, its device as
+        /// btrfs names it, unlike `stat`: never compared.
+        fn list(&self, inode: &str) {
+            let line = format!("1: POSIX  ADVISORY  WRITE 4242 00:2a:{inode} 0 EOF\n");
+            fs::write(self.path("locks"), line).unwrap();
+        }
+
+        fn inode(&self, name: &str) -> String {
+            fs::metadata(self.path(name)).unwrap().ino().to_string()
+        }
+
+        fn activity(&self) -> Activity {
+            let lock_files = [self.path("lock"), self.path("lock-frontend")];
+            let lock_files = lock_files.each_ref().map(std::path::PathBuf::as_path);
+            activity(self.dpkg.path(), &lock_files, &self.path("locks")).unwrap()
+        }
+    }
+
     #[test]
     fn dpkg_is_cut_short_only_with_updates_left_and_no_lock_held() {
         // Catches a dpkg at work, however quiet (a long script, a question
         // in a terminal), said cut short; and one cut short said busy.
-        let dpkg = tempfile::tempdir().unwrap();
-        let updates = dpkg.path().join("updates");
-        fs::create_dir(&updates).unwrap();
-        let lock = dpkg.path().join("lock");
-        let other = dpkg.path().join("lock-frontend");
-        fs::write(&lock, "").unwrap();
-        fs::write(&other, "").unwrap();
-        let inode = fs::metadata(&lock).unwrap().ino();
-        let locks = [lock.as_path(), other.as_path()];
-        // The device as btrfs names it, unlike `stat`: never compared.
-        let held = format!("1: POSIX  ADVISORY  WRITE 4242 00:2a:{inode} 0 EOF\n");
-        let free = format!("1: POSIX  ADVISORY  WRITE 4242 00:2a:{inode}9 0 EOF\n");
-        assert!(
-            !interrupted(dpkg.path(), &locks, &free).unwrap(),
-            "nothing left"
-        );
-        fs::write(updates.join("0001"), "").unwrap();
-        assert!(
-            interrupted(dpkg.path(), &locks, &free).unwrap(),
-            "left, no lock"
-        );
-        assert!(
-            !interrupted(dpkg.path(), &locks, &held).unwrap(),
-            "left, lock held"
-        );
-        assert!(
-            interrupted(dpkg.path(), &[dpkg.path().join("none").as_path()], &held).unwrap(),
+        let machine = Machine::new();
+        let other_file = format!("{}9", machine.inode("lock"));
+        machine.list(&other_file);
+        assert_eq!(machine.activity(), Activity::Idle, "nothing left");
+        fs::write(machine.path("updates/0001"), "").unwrap();
+        assert_eq!(machine.activity(), Activity::CutShort, "left, no lock");
+        for lock in ["lock", "lock-frontend"] {
+            machine.list(&machine.inode(lock));
+            assert_eq!(machine.activity(), Activity::AtWork, "{lock} held");
+        }
+        fs::remove_file(machine.path("lock-frontend")).unwrap();
+        machine.list(&other_file);
+        assert_eq!(
+            machine.activity(),
+            Activity::CutShort,
             "a lock file absent is no lock"
         );
-        // Held on another of the locks than the first.
-        let other_inode = fs::metadata(&other).unwrap().ino();
-        let other_held = format!("1: POSIX  ADVISORY  WRITE 4242 00:2a:{other_inode} 0 EOF\n");
-        assert!(
-            !interrupted(dpkg.path(), &locks, &other_held).unwrap(),
-            "second lock held"
-        );
-        // A lock whose identity cannot be read says neither.
-        let unreadable = lock.join("below-a-file");
-        assert!(interrupted(dpkg.path(), &[unreadable.as_path()], &free).is_err());
+        // A lock whose identity cannot be read says neither, nor do locks
+        // the kernel does not list.
+        let unreadable = machine.path("lock/below-a-file");
+        let locks = machine.path("locks");
+        assert!(activity(machine.dpkg.path(), &[&unreadable], &locks).is_err());
+        assert!(activity(machine.dpkg.path(), &[], &machine.path("none")).is_err());
+    }
+
+    #[test]
+    fn an_apt_downloading_is_at_work_without_updates() {
+        let machine = Machine::new();
+        machine.list(&machine.inode("lock-frontend"));
+        assert_eq!(machine.activity(), Activity::AtWork);
+    }
+
+    #[test]
+    fn a_dpkg_that_just_ended_is_not_cut_short() {
+        assert_eq!(judged(3, false, 0), Activity::Idle);
+        assert_eq!(judged(0, false, 3), Activity::AtWork, "just started");
+        assert_eq!(judged(3, false, 3), Activity::CutShort);
+        assert_eq!(judged(3, true, 0), Activity::AtWork);
     }
 }

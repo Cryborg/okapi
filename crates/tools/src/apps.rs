@@ -4,13 +4,16 @@
 //! command; their icons turned into pixels with bounds ([`icons`]); their
 //! folders measured without following a link ([`measure`]).
 
+pub mod debs;
 pub mod flatpak;
 pub mod icons;
+pub mod kernels;
 pub mod leftovers;
 pub mod measure;
 #[cfg(target_os = "linux")]
 pub mod old_versions;
 pub mod open;
+mod orphans;
 pub mod snap;
 #[cfg(target_os = "linux")]
 pub mod snapshots;
@@ -27,6 +30,7 @@ use std::sync::mpsc::Sender;
 use okapi_rules::Language;
 
 use crate::dpkg::{self, database};
+use debs::DebUnread;
 use icons::{IconPixels, IconRoots};
 use measure::Measured;
 
@@ -231,6 +235,16 @@ pub enum SourceReading {
     Failed(String),
 }
 
+impl From<DebUnread> for SourceReading {
+    fn from(unread: DebUnread) -> Self {
+        match unread {
+            DebUnread::Absent => Self::Absent,
+            DebUnread::Busy | DebUnread::Interrupted => Self::Busy,
+            DebUnread::Failed(reason) => Self::Failed(reason),
+        }
+    }
+}
+
 /// How the launchers are read: in the session's language, shown on its
 /// desktops, their icons in the system's folders.
 #[derive(Debug, Clone)]
@@ -348,6 +362,12 @@ impl DebPlaces {
             root: PathBuf::from("/"),
         }
     }
+
+    /// The absolute `path`, under this root.
+    fn under(&self, path: impl AsRef<Path>) -> PathBuf {
+        let path = path.as_ref();
+        self.root.join(path.strip_prefix("/").unwrap_or(path))
+    }
 }
 
 /// What dpkg and apt say now.
@@ -360,29 +380,29 @@ struct DebState {
     unreadable_lists: usize,
 }
 
-/// What dpkg and apt say now, or what the source is when they cannot be
-/// read.
-fn deb_state(places: &DebPlaces) -> Result<DebState, SourceReading> {
+/// What dpkg and apt say now, or why they cannot be read: `Busy` whether
+/// dpkg is at work or was cut short.
+fn deb_state(places: &DebPlaces) -> Result<DebState, DebUnread> {
     match dpkg::pending_updates(&places.dpkg) {
         Ok(0) => {}
         Ok(pending) => {
             tracing::info!(pending, "dpkg is writing: packages read later");
-            return Err(SourceReading::Busy);
+            return Err(DebUnread::Busy);
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             tracing::info!("no dpkg");
-            return Err(SourceReading::Absent);
+            return Err(DebUnread::Absent);
         }
         Err(error) => {
             tracing::warn!(%error, "dpkg updates unreadable");
-            return Err(SourceReading::Failed(error.to_string()));
+            return Err(DebUnread::Failed(error.to_string()));
         }
     }
     let status = match std::fs::read_to_string(places.dpkg.join("status")) {
         Ok(text) => database::parse_status(&text),
         Err(error) => {
             tracing::warn!(%error, "dpkg status unreadable");
-            return Err(SourceReading::Failed(error.to_string()));
+            return Err(DebUnread::Failed(error.to_string()));
         }
     };
     // Unknown, the origin is never said; absent, nothing came as a
@@ -400,7 +420,7 @@ fn deb_state(places: &DebPlaces) -> Result<DebState, SourceReading> {
     };
     let (launchers, unreadable_lists) = database::launchers(&places.dpkg).map_err(|error| {
         tracing::warn!(%error, "dpkg lists unreadable");
-        SourceReading::Failed(error.to_string())
+        DebUnread::Failed(error.to_string())
     })?;
     Ok(DebState {
         status,
@@ -421,7 +441,7 @@ pub fn read_debs(places: &DebPlaces, reading: &Reading) -> SourceReading {
         unreadable_lists,
     } = match deb_state(places) {
         Ok(state) => state,
-        Err(reading) => return reading,
+        Err(unread) => return unread.into(),
     };
     let mut by_name: HashMap<&str, Vec<(&str, &Path)>> = HashMap::new();
     for (key, path) in &launchers {
@@ -441,12 +461,9 @@ pub fn read_debs(places: &DebPlaces, reading: &Reading) -> SourceReading {
             .collect();
         // The launcher named as the package first, then by path.
         own.sort_by_key(|path| (path.file_stem() != Some(package.name.as_ref()), *path));
-        let shown = own.iter().find_map(|path| {
-            reading.launcher(
-                &places.root.join(path.strip_prefix("/").unwrap_or(path)),
-                &reading.icons,
-            )
-        });
+        let shown = own
+            .iter()
+            .find_map(|path| reading.launcher(&places.under(path), &reading.icons));
         let Some(Launcher {
             name,
             icon,

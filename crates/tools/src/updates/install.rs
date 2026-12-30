@@ -257,14 +257,12 @@ impl Installer for SystemSources {
     }
 
     fn dpkg_interrupted(&self) -> io::Result<bool> {
-        // The updates first, the locks then: a dpkg starting between the two
-        // holds its lock when they are read (`interrupted` reads them again).
-        if dpkg::pending_updates(Path::new(dpkg::DPKG_DIRECTORY))? == 0 {
-            return Ok(false);
-        }
-        let locks = std::fs::read_to_string(dpkg::PROC_LOCKS)?;
-        let lock_files = dpkg::LOCK_FILES.map(Path::new);
-        dpkg::interrupted(Path::new(dpkg::DPKG_DIRECTORY), &lock_files, &locks)
+        let activity = dpkg::activity(
+            Path::new(dpkg::DPKG_DIRECTORY),
+            &dpkg::LOCK_FILES.map(Path::new),
+            Path::new(dpkg::PROC_LOCKS),
+        )?;
+        Ok(activity == dpkg::Activity::CutShort)
     }
 
     fn refresh_snaps(&self, names: &[String]) -> Result<String, SnapdError> {

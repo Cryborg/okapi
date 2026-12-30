@@ -23,8 +23,18 @@ const INSTALLED: [&str; 3] = ["installed", "triggers-pending", "triggers-awaited
 const RESIDUAL: &str = "config-files";
 /// The state of a package gone, settings and all.
 const NOT_INSTALLED: &str = "not-installed";
+/// What the user wants of a package they hold.
+const HOLD: &str = "hold";
 /// What `dpkg.log` says of a package removed.
 const REMOVALS: [&str; 2] = ["remove", "purge"];
+
+/// What names one package installed, and no other.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct DebId {
+    pub name: String,
+    pub architecture: String,
+    pub version: String,
+}
 
 /// One package installed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -34,7 +44,8 @@ pub struct DebPackage {
     pub version: String,
     /// Its `Installed-Size`, an estimate, in bytes.
     pub installed_bytes: Option<u64>,
-    /// Essential, protected or required: the system needs it.
+    /// Essential, protected (`Important` is its older name) or required: the
+    /// system needs it.
     pub system: bool,
     pub priority: String,
     /// Without its archive area (`universe/metapackages`).
@@ -43,11 +54,23 @@ pub struct DebPackage {
     /// an alternative, no version.
     pub depends: Vec<String>,
     pub recommends: Vec<String>,
+    pub suggests: Vec<String>,
+    /// Kept as it is, by the user's order.
+    pub held: bool,
     /// The other names it answers to.
     pub provides: Vec<String>,
 }
 
 impl DebPackage {
+    #[must_use]
+    pub fn id(&self) -> DebId {
+        DebId {
+            name: self.name.clone(),
+            architecture: self.architecture.clone(),
+            version: self.version.clone(),
+        }
+    }
+
     /// Whether it only gathers others.
     #[must_use]
     pub fn metapackage(&self) -> bool {
@@ -64,8 +87,8 @@ impl DebPackage {
     }
 }
 
-/// What a `status` file says: the packages installed, and how many of its
-/// paragraphs could not be read.
+/// What a `status` file says of its packages, and how many of its paragraphs
+/// could not be read.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Status {
     pub installed: Vec<DebPackage>,
@@ -74,8 +97,8 @@ pub struct Status {
     /// only dpkg itself can purge, by name.
     pub residual: Vec<String>,
     /// Packages neither installed nor gone (unpacked, half-configured,
-    /// half-installed...): their files may be there, by name.
-    pub unsettled: Vec<String>,
+    /// half-installed...): their files may be there.
+    pub unsettled: Vec<DebPackage>,
 }
 
 /// The fields of one paragraph, a field continued on the next lines kept to
@@ -125,16 +148,18 @@ pub fn parse_status(text: &str) -> Status {
         };
         // `want flag state`: only the state says it is there, its triggers
         // run or not.
-        let state = state.split_whitespace().nth(2);
-        match state {
-            Some(RESIDUAL) => status.residual.push((*name).to_owned()),
-            Some(NOT_INSTALLED) => {}
-            Some(state) if INSTALLED.contains(&state) => {}
-            _ => status.unsettled.push((*name).to_owned()),
-        }
-        if !state.is_some_and(|state| INSTALLED.contains(&state)) {
-            continue;
-        }
+        let mut words = state.split_whitespace();
+        let held = words.next() == Some(HOLD);
+        let state = words.nth(1);
+        let packages = match state {
+            Some(RESIDUAL) => {
+                status.residual.push((*name).to_owned());
+                continue;
+            }
+            Some(NOT_INSTALLED) => continue,
+            Some(state) if INSTALLED.contains(&state) => &mut status.installed,
+            _ => &mut status.unsettled,
+        };
         let installed_bytes = fields.get("Installed-Size").and_then(|size| {
             let bytes = size
                 .parse::<u64>()
@@ -148,7 +173,7 @@ pub fn parse_status(text: &str) -> Status {
         let yes = |field| fields.get(field) == Some(&"yes");
         let priority = fields.get("Priority").copied().unwrap_or_default();
         let section = fields.get("Section").copied().unwrap_or_default();
-        status.installed.push(DebPackage {
+        packages.push(DebPackage {
             name: (*name).to_owned(),
             architecture: (*architecture).to_owned(),
             version: fields
@@ -157,7 +182,10 @@ pub fn parse_status(text: &str) -> Status {
                 .unwrap_or_default()
                 .to_owned(),
             installed_bytes,
-            system: yes("Essential") || yes("Protected") || priority == "required",
+            system: yes("Essential")
+                || yes("Protected")
+                || yes("Important")
+                || priority == "required",
             priority: priority.to_owned(),
             section: section
                 .rsplit_once('/')
@@ -167,6 +195,8 @@ pub fn parse_status(text: &str) -> Status {
                 .chain(names(fields.get("Depends")))
                 .collect(),
             recommends: names(fields.get("Recommends")).collect(),
+            suggests: names(fields.get("Suggests")).collect(),
+            held,
             provides: names(fields.get("Provides")).collect(),
         });
     }
@@ -267,7 +297,7 @@ pub fn installed_files(
         let path = match entry {
             Ok(entry) => entry.path(),
             Err(error) => {
-                tracing::debug!(%error, "dpkg list not listed");
+                tracing::warn!(%error, "dpkg list not listed");
                 unreadable += 1;
                 continue;
             }
@@ -282,7 +312,7 @@ pub fn installed_files(
         match listed(&path, &wanted) {
             Ok(files) => found.extend(files.into_iter().map(|file| (key.to_owned(), file))),
             Err(error) => {
-                tracing::debug!(path = %path.display(), %error, "dpkg list unreadable");
+                tracing::warn!(path = %path.display(), %error, "dpkg list unreadable");
                 unreadable += 1;
             }
         }
@@ -303,6 +333,22 @@ fn listed(list: &Path, wanted: impl Fn(&str) -> bool) -> io::Result<Vec<PathBuf>
         }
     }
     Ok(files)
+}
+
+/// A `status` file of `packages`, each `name|field|field...`: installed and
+/// of `amd64`, unless a field says otherwise.
+#[cfg(test)]
+pub(crate) fn status_text(packages: &[&str]) -> String {
+    let paragraphs: Vec<String> = packages
+        .iter()
+        .map(|package| {
+            format!(
+                "Status: install ok installed\nArchitecture: amd64\nPackage: {}\n",
+                package.replace('|', "\n")
+            )
+        })
+        .collect();
+    paragraphs.join("\n")
 }
 
 #[cfg(test)]
@@ -393,6 +439,10 @@ Installed-Size: 1
         assert_eq!(gimp.version, "3.0.4-1");
         assert!(!gimp.system && !gimp.metapackage());
         assert!(status.installed[1].system, "essential and required");
+        assert!(
+            parse_status(&status_text(&["e2fsprogs|Important: yes"])).installed[0].system,
+            "all it bears on Ubuntu 26.04"
+        );
         assert_eq!(status.installed[1].installed_bytes, Some(1024));
         assert_eq!(
             status.installed[3].installed_bytes, None,
@@ -403,11 +453,19 @@ Installed-Size: 1
             (libfoo.installed_bytes, libfoo.architecture.as_str()),
             (None, "i386")
         );
-        assert!(status.installed[4].metapackage(), "in an archive area");
+        let desktop = &status.installed[4];
+        assert!(desktop.metapackage(), "in an archive area");
+        assert!(desktop.held && !gimp.held);
         // Catches an `rc` package counted installed, or not counted, and
         // one half there taken for gone (its files may be there).
         assert_eq!(status.residual, ["removed-app"]);
-        assert_eq!(status.unsettled, ["half"]);
+        let [half] = status.unsettled.as_slice() else {
+            panic!("one half there: {:?}", status.unsettled);
+        };
+        assert_eq!(
+            (half.name.as_str(), half.installed_bytes),
+            ("half", Some(7 * 1024))
+        );
     }
 
     #[test]
@@ -420,6 +478,7 @@ Installed-Size: 1
         let package = &status.installed[0];
         assert_eq!(package.depends, ["init", "b", "c", "d"]);
         assert_eq!(package.recommends, ["e"]);
+        assert_eq!(package.suggests, ["f"]);
         assert_eq!(package.provides, ["g", "h"]);
     }
 
@@ -465,6 +524,8 @@ truncated
             section: String::new(),
             depends: Vec::new(),
             recommends: Vec::new(),
+            suggests: Vec::new(),
+            held: false,
             provides: Vec::new(),
         };
         assert!(automatic.brought(&package("libfoo", "i386")));

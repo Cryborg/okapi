@@ -25,6 +25,7 @@ tracing = { workspace = true, optional = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 async-io = { workspace = true, optional = true }
 futures-lite = { workspace = true, optional = true }
+regex = { workspace = true, optional = true }
 zbus = { workspace = true, optional = true }
 
 [dev-dependencies]
@@ -84,6 +85,7 @@ apps = [
     "dep:okapi-engine",
     "dep:okapi-rules",
     "dep:png",
+    "dep:regex",
     "dep:resvg",
     "dep:serde",
     "dep:serde_json",
@@ -124,6 +126,10 @@ required-features = ["startup"]
 [[example]]
 name = "trash_bin"
 required-features = ["trash-bin"]
+
+[[example]]
+name = "unneeded"
+required-features = ["apps"]
 
 [lints]
 workspace = true

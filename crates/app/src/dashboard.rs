@@ -1318,6 +1318,7 @@ const fn catalog_kind(kind: ui::WidgetKind) -> WidgetKind {
         ui::WidgetKind::Processor => WidgetKind::Processor,
         ui::WidgetKind::System => WidgetKind::System,
         ui::WidgetKind::Updates => WidgetKind::Updates,
+        ui::WidgetKind::Folders => WidgetKind::Folders,
     }
 }
 
@@ -1329,6 +1330,7 @@ const fn widget_kind(kind: WidgetKind) -> ui::WidgetKind {
         WidgetKind::Processor => ui::WidgetKind::Processor,
         WidgetKind::System => ui::WidgetKind::System,
         WidgetKind::Updates => ui::WidgetKind::Updates,
+        WidgetKind::Folders => ui::WidgetKind::Folders,
     }
 }
 

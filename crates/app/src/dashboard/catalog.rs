@@ -15,16 +15,19 @@ pub(crate) enum WidgetKind {
     System,
     /// What waits for an update: the updates screen's last reading.
     Updates,
+    /// The largest folders: the storage history's last reading.
+    Folders,
 }
 
 impl WidgetKind {
-    pub(crate) const ALL: [Self; 6] = [
+    pub(crate) const ALL: [Self; 7] = [
         Self::Reclaimable,
         Self::Disks,
         Self::Memory,
         Self::Processor,
         Self::System,
         Self::Updates,
+        Self::Folders,
     ];
 
     /// The name the layout keeps it by: never changed once released.
@@ -36,6 +39,7 @@ impl WidgetKind {
             Self::Processor => "processor",
             Self::System => "system",
             Self::Updates => "updates",
+            Self::Folders => "folders",
         }
     }
 
@@ -50,6 +54,7 @@ impl WidgetKind {
             Self::Disks | Self::Memory => !matches!(size, WidgetSize::Full),
             Self::Processor => matches!(size, WidgetSize::Small | WidgetSize::Wide),
             Self::System | Self::Updates => matches!(size, WidgetSize::Small),
+            Self::Folders => matches!(size, WidgetSize::Small | WidgetSize::Tall),
         }
     }
 
@@ -57,7 +62,7 @@ impl WidgetKind {
     /// applications only from Wide on.
     pub(crate) fn sources(self, size: WidgetSize) -> BTreeSet<Source> {
         match self {
-            Self::Reclaimable | Self::Updates => BTreeSet::new(),
+            Self::Reclaimable | Self::Updates | Self::Folders => BTreeSet::new(),
             Self::Disks => BTreeSet::from([Source::Volumes]),
             Self::Memory if size == WidgetSize::Small => BTreeSet::from([Source::Memory]),
             Self::Memory => BTreeSet::from([Source::Memory, Source::Applications]),
@@ -67,12 +72,12 @@ impl WidgetKind {
     }
 
     /// Whether the default dashboard has it: the mockup's widgets. One that
-    /// asks a daemon (the updates, from snapd's store) comes only when the
-    /// user adds it.
+    /// asks a daemon (the updates, from snapd's store), or is empty until the
+    /// user follows the disk (the folders), comes only when the user adds it.
     pub(crate) const fn in_default(self) -> bool {
         match self {
             Self::Reclaimable | Self::Disks | Self::Memory | Self::Processor | Self::System => true,
-            Self::Updates => false,
+            Self::Updates | Self::Folders => false,
         }
     }
 }
@@ -82,7 +87,9 @@ pub(crate) const fn starting_size(kind: WidgetKind) -> WidgetSize {
     match kind {
         WidgetKind::Reclaimable => WidgetSize::Full,
         WidgetKind::Disks | WidgetKind::Processor => WidgetSize::Wide,
-        WidgetKind::Memory | WidgetKind::System | WidgetKind::Updates => WidgetSize::Small,
+        WidgetKind::Memory | WidgetKind::System | WidgetKind::Updates | WidgetKind::Folders => {
+            WidgetSize::Small
+        }
     }
 }
 
@@ -134,10 +141,16 @@ mod tests {
         assert_eq!(accepted(WidgetKind::System), [WidgetSize::Small]);
         assert_eq!(accepted(WidgetKind::Updates), [WidgetSize::Small]);
         assert_eq!(
-            starting_size(WidgetKind::Updates),
-            WidgetSize::Small,
-            "added at a size it takes"
+            accepted(WidgetKind::Folders),
+            [WidgetSize::Small, WidgetSize::Tall]
         );
+        for kind in [WidgetKind::Updates, WidgetKind::Folders] {
+            assert_eq!(
+                starting_size(kind),
+                WidgetSize::Small,
+                "{kind:?} added at a size it takes"
+            );
+        }
     }
 
     #[test]
@@ -159,10 +172,17 @@ mod tests {
     }
 
     #[test]
-    fn the_updates_widget_reads_nothing_of_the_sampler_and_is_never_in_the_default() {
-        assert!(WidgetKind::Updates.sources(WidgetSize::Small).is_empty());
-        assert!(!WidgetKind::Updates.in_default());
-        assert_eq!(WidgetKind::named("updates"), Some(WidgetKind::Updates));
+    fn the_widgets_of_other_screens_read_nothing_of_the_sampler_and_are_never_in_the_default() {
+        for (name, kind) in [
+            ("updates", WidgetKind::Updates),
+            ("folders", WidgetKind::Folders),
+        ] {
+            for size in SIZES.into_iter().filter(|size| kind.accepts(*size)) {
+                assert!(kind.sources(size).is_empty(), "{kind:?}");
+            }
+            assert!(!kind.in_default(), "{kind:?}");
+            assert_eq!(WidgetKind::named(name), Some(kind));
+        }
     }
 
     #[test]

@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicUsize;
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use okapi_rules::Language;
+use okapi_store::{DashboardLayout, DashboardWidget, WidgetSize};
 use slint::Model as _;
 use slint::platform::Key;
 
@@ -15,6 +16,7 @@ use super::*;
 use crate::Screens;
 use crate::cleaner::Seams;
 use crate::cleaner::tests::{SIDEBAR_STOPS, button, press, seams_never_scanning, shows};
+use crate::dashboard::DashboardSeams;
 use crate::dashboard::tests::inert as inert_dashboard;
 use crate::disk_usage::DiskSeams;
 use crate::keyboard_list::KeyboardList;
@@ -170,16 +172,19 @@ impl Sandbox {
     }
 }
 
-fn shown_with(storage_history: StorageHistorySeams, language: Language) -> Screens {
-    let seams = Seams {
+fn seams_over(storage_history: StorageHistorySeams) -> Seams {
+    Seams {
         disk: DiskSeams {
             home: storage_history.home.clone(),
             ..seams_never_scanning().disk
         },
         storage_history,
         ..seams_never_scanning()
-    };
-    let screens = crate::wide_window(seams, inert_dashboard(), language);
+    }
+}
+
+fn shown_with(storage_history: StorageHistorySeams, language: Language) -> Screens {
+    let screens = crate::wide_window(seams_over(storage_history), inert_dashboard(), language);
     screens.window.set_page(ui::Page::StorageHistory);
     settle();
     screens
@@ -322,15 +327,9 @@ fn a_whole_analysis_of_the_home_folder_is_a_reading() {
     assert_eq!(page(&screens).get_reading(), ui::StorageReading::Idle);
 }
 
-#[test]
-fn a_folder_analyzed_again_is_no_reading() {
-    let sandbox = Sandbox::new();
-    sandbox.kept(8, 50, &[("large", 1)]);
-    let screens = sandbox.shown();
-    analyze_home(&screens);
-    look_until(|| sandbox.history().len() == 2);
-    threads_gone(&screens);
-    let before = sandbox.file();
+/// Analyzes again the folder `small` of `sandbox` alone, which has grown since
+/// the analysis `screens` shows.
+fn analyze_small_again(sandbox: &Sandbox, screens: &Screens) {
     let disk = screens.window.global::<ui::DiskUsage>();
     let names = || -> Vec<String> {
         i_slint_backend_testing::mock_elapsed_time(crate::disk_usage::READ_EVERY);
@@ -343,9 +342,26 @@ fn a_folder_analyzed_again_is_no_reading() {
     disk.invoke_enter(i32::try_from(small).unwrap());
     look_until(|| names() == ["data"]);
     sandbox.write("small/more", 3_000_000);
-    click(&screens, "Réanalyser ce dossier");
+    click(screens, "Réanalyser ce dossier");
     look_until(|| names() == ["more", "data"]);
-    threads_gone(&screens);
+    threads_gone(screens);
+}
+
+/// Analyzes the home folder, a second reading.
+fn read_by_an_analysis(sandbox: &Sandbox, screens: &Screens) {
+    analyze_home(screens);
+    look_until(|| sandbox.history().len() == 2);
+    threads_gone(screens);
+}
+
+#[test]
+fn a_folder_analyzed_again_is_no_reading() {
+    let sandbox = Sandbox::new();
+    sandbox.kept(8, 50, &[("large", 1)]);
+    let screens = sandbox.shown();
+    read_by_an_analysis(&sandbox, &screens);
+    let before = sandbox.file();
+    analyze_small_again(&sandbox, &screens);
     assert_eq!(sandbox.gate.reached(), 1);
     assert_eq!(sandbox.file(), before, "to the byte");
 }
@@ -1071,4 +1087,153 @@ fn the_space_of_a_disk_is_told_in_round_units() {
     assert_eq!(told(414_200_000_000), (414, None));
     assert_eq!(told(38_700_000_000), (39, None));
     assert_eq!(told(9_600_000_000), (9, Some(6)));
+}
+
+/// The Home page over `sandbox`, showing the folders widget alone, at `size`.
+fn home_of(sandbox: &Sandbox, size: WidgetSize) -> (Screens, tempfile::TempDir) {
+    let layout = tempfile::tempdir().unwrap();
+    DashboardLayout {
+        widgets: vec![DashboardWidget {
+            kind: "folders".to_owned(),
+            size,
+        }],
+    }
+    .save(layout.path())
+    .unwrap();
+    let home = DashboardSeams {
+        config_directory: Some(layout.path().to_owned()),
+        ..inert_dashboard()
+    };
+    let screens = crate::wide_window(seams_over(sandbox.seams()), home, Language::French);
+    (screens, layout)
+}
+
+/// What the folders widget says of itself to a screen reader.
+fn widget_said(screens: &Screens) -> String {
+    ElementHandle::find_by_accessible_label(&screens.window, "Plus gros dossiers")
+        .find(|element| element.accessible_role() == Some(AccessibleRole::Groupbox))
+        .unwrap()
+        .accessible_description()
+        .unwrap_or_default()
+        .to_string()
+}
+
+#[test]
+fn the_folders_widget_shows_the_last_reading_with_its_date() {
+    let folders = [
+        ("d", 5),
+        ("large", 9),
+        ("large/inner", 8),
+        ("b", 7),
+        ("c", 6),
+        ("e", 4),
+        ("f", 3),
+        ("g", 2),
+        ("h", 2),
+        ("i", 1),
+    ];
+    let three = "29 décembre : large 9 Mo, b 7 Mo, c 6 Mo";
+    let eight = format!("{three}, d 5 Mo, e 4 Mo, f 3 Mo, g 2 Mo, h 2 Mo");
+    for (size, listed, said) in [
+        (WidgetSize::Small, 3, three.to_owned()),
+        (WidgetSize::Tall, 8, eight),
+    ] {
+        // A thread holds a single window.
+        let shown = thread::spawn(move || {
+            let sandbox = Sandbox::new();
+            sandbox.kept(9, 50, &[("before", 20)]);
+            sandbox.kept(1, 50, &folders);
+            let (screens, _layout) = home_of(&sandbox, size);
+            assert_eq!(widget_said(&screens), said);
+            let lines = ElementHandle::find_by_element_type_name(&screens.window, "FolderLine");
+            assert_eq!(lines.count(), listed);
+            click(&screens, "Voir l'espace disque");
+            assert_eq!(screens.window.get_page(), ui::Page::DiskUsage);
+            let disk = screens.window.global::<ui::DiskUsage>();
+            assert_eq!(disk.get_step(), ui::DiskStep::Start, "nothing analyzed");
+        });
+        shown.join().unwrap();
+    }
+}
+
+#[test]
+fn it_reads_nothing_and_starts_nothing_by_itself() {
+    let sandbox = Sandbox::new();
+    let screens = sandbox.shown();
+    screens.window.set_page(ui::Page::Home);
+    screens
+        .window
+        .global::<ui::Dashboard>()
+        .invoke_add(ui::WidgetKind::Folders);
+    settle();
+    assert_eq!(widget_said(&screens), "Aucun relevé");
+    threads_gone(&screens);
+    assert_eq!(sandbox.gate.reached(), 0);
+    assert_eq!(fs::read_dir(sandbox.state.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn without_consent_its_button_leads_to_the_screen_that_asks() {
+    let sandbox = Sandbox::new();
+    let (screens, _layout) = home_of(&sandbox, WidgetSize::Small);
+    click(&screens, "Commencer le suivi");
+    assert_eq!(screens.window.get_page(), ui::Page::StorageHistory);
+    assert_eq!(page(&screens).get_step(), ui::StorageStep::Start);
+    threads_gone(&screens);
+    assert_eq!(sandbox.file(), None);
+}
+
+#[test]
+fn readings_erased_leave_no_folder_on_the_home_page() {
+    let sandbox = Sandbox::new();
+    sandbox.kept(1, 50, &[("large", 9)]);
+    let (screens, _layout) = home_of(&sandbox, WidgetSize::Small);
+    assert_eq!(widget_said(&screens), "29 décembre : large 9 Mo");
+    page(&screens).invoke_erase();
+    settle();
+    assert_eq!(widget_said(&screens), "Aucun relevé");
+}
+
+#[test]
+fn an_unreadable_file_is_said() {
+    let sandbox = Sandbox::new();
+    fs::write(StorageHistory::path(sandbox.state.path()), "{").unwrap();
+    let (screens, _layout) = home_of(&sandbox, WidgetSize::Small);
+    assert_eq!(widget_said(&screens), "Impossible de lire les relevés");
+    click(&screens, "Voir l'évolution du disque");
+    assert_eq!(screens.window.get_page(), ui::Page::StorageHistory);
+}
+
+#[test]
+fn the_widget_waits_for_the_first_reading_then_shows_it() {
+    let sandbox = Sandbox::new();
+    StorageHistory::start(sandbox.state.path()).unwrap();
+    sandbox.gate.hold();
+    let (screens, _layout) = home_of(&sandbox, WidgetSize::Small);
+    screens.storage_history.read_if_due();
+    settle();
+    assert_eq!(widget_said(&screens), "Lecture en cours");
+    sandbox.gate.release();
+    look_until(|| rests(&screens));
+    let said = widget_said(&screens);
+    assert!(said.starts_with("30 décembre : large 1"), "{said}");
+}
+
+#[test]
+fn a_folder_analyzed_again_does_not_change_it() {
+    let sandbox = Sandbox::new();
+    sandbox.kept(8, 50, &[("large", 1)]);
+    let (screens, _layout) = home_of(&sandbox, WidgetSize::Small);
+    let kept = widget_said(&screens);
+    read_by_an_analysis(&sandbox, &screens);
+    screens.window.set_page(ui::Page::Home);
+    settle();
+    let analyzed = widget_said(&screens);
+    assert_ne!(analyzed, kept, "the whole analysis is a reading");
+    screens.window.set_page(ui::Page::DiskUsage);
+    settle();
+    analyze_small_again(&sandbox, &screens);
+    screens.window.set_page(ui::Page::Home);
+    settle();
+    assert_eq!(widget_said(&screens), analyzed);
 }

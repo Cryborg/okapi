@@ -318,6 +318,7 @@ struct State {
 
 #[derive(Default)]
 struct Models {
+    largest: Rc<VecModel<ui::LargestFolder>>,
     lines: Rc<VecModel<ui::StorageLine>>,
     marks: Rc<VecModel<ui::StorageMark>>,
     dates: Rc<VecModel<ui::StorageDate>>,
@@ -341,6 +342,7 @@ impl StorageHistoryScreen {
     pub fn attach(window: &ui::AppWindow, seams: StorageHistorySeams) -> Self {
         let models = Models::default();
         let shown = window.global::<ui::StorageHistory>();
+        shown.set_largest(ModelRc::from(Rc::clone(&models.largest)));
         shown.set_lines(ModelRc::from(Rc::clone(&models.lines)));
         shown.set_marks(ModelRc::from(Rc::clone(&models.marks)));
         shown.set_dates(ModelRc::from(Rc::clone(&models.dates)));
@@ -795,6 +797,15 @@ impl StorageHistoryScreen {
             return;
         };
         let first = history.readings().next().map_or(last.day, |(day, _)| day);
+        let largest = history
+            .largest_folders()
+            .into_iter()
+            .map(|(name, size)| ui::LargestFolder {
+                name: name.into(),
+                size: short_size(size),
+            })
+            .collect();
+        show(&state.models.largest, largest);
         let changes = history.changes(state.period);
         let compared = changes.is_some();
         let since = changes.as_ref().map_or(last.day, |changes| changes.since);

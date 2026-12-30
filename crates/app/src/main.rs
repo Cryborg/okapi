@@ -1868,6 +1868,7 @@ mod tests {
         "Settled",
         "UpdatesPage",
         "UpdatesWidget",
+        "FoldersWidget",
         "Removals",
         "Installing",
         "Outcome",

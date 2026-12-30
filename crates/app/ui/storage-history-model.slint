@@ -33,12 +33,17 @@ export struct StorageDate { day: Moment, x: length }
 export struct StorageDot { x: length, y: length }
 export struct StoragePoint { day: Moment, size: Size, x: length, y: length }
 
+// A folder right in the home folder.
+export struct LargestFolder { name: string, size: Size }
+
 export global StorageHistory {
     in property <StorageStep> step;
     in property <StorageReading> reading;
     in property <bool> erase-failed;
     // The last reading: its day, and the volume then.
     in property <Moment> read-on;
+    // The largest folders then, the largest first.
+    in property <[LargestFolder]> largest;
     in property <Size> free;
     in property <Size> total;
     // One reading alone has nothing to compare to.

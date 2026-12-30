@@ -588,6 +588,7 @@ fn walk_root(
         root = ?root.path,
         found = walked.found.len(),
         limits = ?walked.limits_reached,
+        stats = ?walked.stats,
         "root walked"
     );
     report.add_stats(&walked.stats);

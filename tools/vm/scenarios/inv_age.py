@@ -4,8 +4,8 @@ Old thumbnails and crash reports are planted, then attacked between the scan
 and the cleaning: a file and a deep descendant of a folder written to, as the
 user and as root once the rights are obtained. They stay, the file « changed
 too recently », the user's folder whole, while their old neighbours go; the
-helper, which scans again at the cleaning, holds the young descendant back
-and offers its old neighbours one by one (INV-201, INV-203). A file dated two years back by `touch -d` is still new by its inode
+helper, which scans again at the cleaning, counts the young descendant as
+too recent and offers its old neighbours one by one (INV-201, INV-203). A file dated two years back by `touch -d` is still new by its inode
 date and never offered (INV-202). A folder changed at the scan (a lock taken
 with `mkdir`) is not offered, its old files are (INV-204). Two names of one
 old inode both go: removing the first does not make the second recent
@@ -39,8 +39,9 @@ RECENT_LINE = "Gardées : modifiées trop récemment"
 BELOW_FLOOR = "ageBelowFloor"
 # What crates/app/src/elevation.rs and the engine's walk trace.
 HELPER_TRACE = "helper trace"
-HELD_BACK = "held back"
-RECENT_HOLD = "Recent"
+ROOT_WALKED = "root walked"
+# The two files written to after the rights, and the 45-minute-old report.
+CRASH_TOO_RECENT = 3
 
 THUMBNAILS = "~/.cache/thumbnails"
 REJUVENATED = f"{THUMBNAILS}/okapi-vm-rejuvenated.png"
@@ -114,10 +115,8 @@ def run(bench: Bench) -> None:
                 f"INV-203: a deep descendant written to after the scan keeps its folder whole, as recent ({large})")
     # The helper scans again at the cleaning: the folder is then no longer one
     # entry, its old files are offered one by one and the young one is held back.
-    held_back = {"message": HELD_BACK, "path": json.dumps(CRASH_DEEP), "reason": RECENT_HOLD}
-    bench.check(kept(bench, common.ROOT, CRASH_DEEP)
-                and any(held_back.items() <= fields.items() for fields in helper_traces(bench)),
-                "INV-203: root's deep descendant written to after the rights stays, held back as recent by the helper")
+    bench.check(kept(bench, common.ROOT, CRASH_DEEP) and too_recent_under_crash(bench) >= CRASH_TOO_RECENT,
+                "INV-203: root's deep descendant written to after the rights stays, counted as recent by the helper")
 
     bench.check(kept(bench, tester, TOUCHED) and outcome(TOUCHED) is None,
                 "INV-202: a new file dated back by `touch -d` is never offered: its inode date is now")
@@ -146,6 +145,13 @@ def helper_traces(bench: Bench) -> list[dict]:
     """The fields of each trace of the helper, as the interface's journal carries them."""
     return [json.loads(event["fields"]["line"]).get("fields", {}) for event in common.journal(bench)
             if event.get("fields", {}).get("message") == HELPER_TRACE]
+
+
+def too_recent_under_crash(bench: Bench) -> int:
+    """The most entries one of the helper's walks of the crash reports counted as too recent."""
+    counts = (re.search(r"\brecent: (\d+)", fields["stats"]) for fields in helper_traces(bench)
+              if fields.get("message") == ROOT_WALKED and fields.get("root") == json.dumps(CRASH))
+    return max((int(found[1]) for found in counts if found), default=0)
 
 
 def kept(bench: Bench, account: str, path: str) -> bool:

@@ -7,11 +7,14 @@ down beforehand shows its list: the disk, then what grew, then what shrank
 that file as it is, to the byte (EVO-003). Stopping asks, then erases it
 (EVO-004). Nothing followed, a launch reads nothing (EVO-007); followed again,
 it reads nothing six days after the last reading (EVO-006), and takes one a day
-later (EVO-005), its time only noted, the disk cache dropped (EVO-008).
+later (EVO-005), its time only noted, the disk cache dropped (EVO-008). On the home
+page, the widget says the largest folders of the last reading and its date, and
+leads to the disk usage screen (ACC-020).
 """
 
 from __future__ import annotations
 
+import re
 import time
 
 from okapivm import common
@@ -21,6 +24,9 @@ TAGS = ["storage-history"]
 
 PAGE = "Évolution du disque"
 DISK_USAGE = "Espace disque"
+HOME_PAGE = "Accueil"
+WIDGET = "Plus gros dossiers"
+SEE_DISK_USAGE = "Voir l'espace disque"
 FILE = "storage-history.json"
 START = "Commencer le suivi"
 READ = "Relever maintenant"
@@ -116,6 +122,23 @@ def lists(bench: Bench) -> None:
         bench.log(f"EVO-002: {said}")
 
 
+def shows_the_largest(bench: Bench) -> None:
+    """ACC-020, over the file of EVO-002."""
+    common.open_screen(bench, HOME_PAGE)
+    said = bench.ui.node(WIDGET, role="panel").get("description", "")
+    bench.screenshot("widget-dossiers")
+    day = int(bench.user("date --utc +%-d"))
+    bench.check(
+        re.match(rf"{'1er' if day == 1 else day} \w+ : {GREW} 12 Go, {SHRANK} 5 Go$", said) is not None,
+        f"ACC-020: the widget says the largest folders and the day of the reading ({said!r})",
+    )
+    bench.ui.click(SEE_DISK_USAGE, role="button")
+    bench.check(
+        bool(bench.ui.wait(DISK_USAGE, role="button", state=common.SELECTED)),
+        "ACC-020: its button opens the disk usage screen",
+    )
+
+
 def reads_a_folder_again(bench: Bench) -> None:
     """EVO-003."""
     # The largest of its folder, so its line stands apart from « Autres ».
@@ -192,8 +215,10 @@ def launches_after_a_week(bench: Bench) -> None:
 
 
 def run(bench: Bench) -> None:
+    common.write_store(bench, "dashboard.json", {"version": 1, "widgets": [{"kind": "folders", "size": "small"}]})
     starts(bench)
     lists(bench)
+    shows_the_largest(bench)
     reads_a_folder_again(bench)
     stops(bench)
     launches_unfollowed(bench)

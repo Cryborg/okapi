@@ -119,6 +119,8 @@ Si vous aviez utilisé les deux scripts ci-dessous, défaites-les avant d'instal
 sudo apt install ./target/deb/okapi_0.1.0_amd64.deb
 ```
 
+Le paquet installe aussi un minuteur pour le nettoyage automatique de chaque semaine, qui ne supprime rien tant que vous ne l'avez pas activé dans Okapi. Si vous ne voulez pas de ce minuteur, lancez `systemctl --user mask okapi-automatic.timer`.
+
 Les deux scripts ci-dessous ne servent qu'à utiliser Okapi sans le paquet.
 
 ### En option : nettoyer les emplacements du système

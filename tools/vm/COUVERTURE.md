@@ -549,6 +549,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | CLI-020 | `okapi automatic` laisse ce qui a moins de 30 jours, ce que l'utilisateur exclut, un groupe décoché au Nettoyeur, l'historique local d'un IDE et l'administrateur, jamais parcouru | miniature de 20 jours, une autre exclue, pip dans `selections.json`, `LocalHistory` de JetBrains, `/var/crash` → là ; journal sans groupe `needs_admin` | `cli_automatic` | oui |
 | CLI-021 | `okapi automatic` garde le cache d'un navigateur ouvert, le prend une fois fermé | faux Chrome ouvert → là ; fermé → parti au passage suivant | `cli_automatic` | oui |
 | CLI-022 | Un passage automatique qui ne retire rien n'ajoute pas de ligne d'historique | second passage → `history.jsonl` inchangé | `cli_automatic` | oui |
+| CLI-023 | `okapi automatic` avec accord mais sans `settings.json` : exit 1, rien retiré | réglages mis de côté après l'accord → fichiers là, pas de ligne d'historique | `cli_automatic` | oui |
 
 ### LNG : langue anglaise
 
@@ -609,11 +610,11 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 | MAJ | 14 | 2 |
 | DEM | 13 | 0 |
 | DCK | 7 | 0 |
-| CLI | 17 | 0 |
+| CLI | 23 | 0 |
 | LNG | 6 | 0 |
 | CLV | 10 | 0 |
 | PKG | 4 | 0 |
-| **Total** | **363** | **12** |
+| **Total** | **369** | **12** |
 
 INV se répartit en 8 (invariant 1), 9 (2), 10 (3), 8 (4), 6 (5), 9 (6), 19 (7).
 

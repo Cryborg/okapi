@@ -166,16 +166,16 @@ struct Prepared {
     agreement: Option<Agreement>,
 }
 
-/// The settings and their directory, or the exit code of what keeps them from
-/// being read, said and traced: never the defaults instead of settings that
-/// cannot be read.
-fn load_settings(language: Language) -> Result<(Settings, PathBuf), u8> {
+/// The settings (`None` when there are none) and their directory, or the exit
+/// code of what keeps them from being read, said and traced: never none
+/// instead of settings that cannot be read.
+fn load_settings(language: Language) -> Result<(Option<Settings>, PathBuf), u8> {
     let Some(directory) = okapi_platform::config_directory() else {
         tracing::error!("no settings directory");
         error_line(&text(language, &Message::SettingsDirectoryUnknown));
         return Err(exit::FAILURE);
     };
-    match Settings::load(&directory) {
+    match Settings::load_if_any(&directory) {
         Ok(settings) => Ok((settings, directory)),
         Err(error) => {
             tracing::error!(%error, "settings unusable");
@@ -195,23 +195,29 @@ fn load_settings(language: Language) -> Result<(Settings, PathBuf), u8> {
 
 /// What the user agreed the automatic cleaning may remove, or the exit code
 /// of what keeps it from removing anything, said and traced.
-fn agree(config: &Path, settings: &Settings, language: Language) -> Result<Agreement, u8> {
+fn agree(config: &Path, settings: Option<Settings>, language: Language) -> Result<Agreement, u8> {
     let state = okapi_platform::state_directory();
-    Agreement::read(config, state.as_deref(), settings.clone()).map_err(|refusal| {
+    Agreement::read(config, state.as_deref(), settings).map_err(|refusal| {
         tracing::error!(?refusal, "automatic cleaning refused: nothing is analysed");
-        let message = match &refusal {
-            // Turned off in this very instant: as if it always was.
-            Refusal::Withdrawn => return exit::SUCCESS,
-            Refusal::NoStateDirectory => {
-                error_line(&text(language, &Message::HistoryDirectoryUnknown));
-                Message::AutomaticHistoryUnavailable
-            }
-            Refusal::Unreadable { path, .. } => Message::AutomaticUnreadable(path),
-            Refusal::OtherSettings(path) => Message::AutomaticOtherSettings(path),
-        };
-        error_line(&text(language, &message));
-        exit::FAILURE
+        refused(&refusal, language)
     })
+}
+
+/// Says why the automatic cleaning removes nothing; gives the exit code.
+fn refused(refusal: &Refusal, language: Language) -> u8 {
+    let message = match refusal {
+        // Turned off in this very instant: as if it always was.
+        Refusal::Withdrawn => return exit::SUCCESS,
+        Refusal::NoStateDirectory => {
+            error_line(&text(language, &Message::HistoryDirectoryUnknown));
+            Message::AutomaticHistoryUnavailable
+        }
+        Refusal::Unreadable { path, .. } => Message::AutomaticUnreadable(path),
+        Refusal::OtherSettings(path) => Message::AutomaticOtherSettings(path),
+        Refusal::NoSettings(path) => Message::AutomaticNoSettings(path),
+    };
+    error_line(&text(language, &message));
+    exit::FAILURE
 }
 
 /// The session's variables, the rules and the options; or the exit code of
@@ -231,10 +237,11 @@ fn prepare(run: &Run, language: Language) -> Result<Prepared, u8> {
     let (settings, config) = load_settings(language)?;
     let settings_path = Settings::path(&config);
     let agreement = if run.automatic {
-        Some(agree(&config, &settings, language)?)
+        Some(agree(&config, settings.clone(), language)?)
     } else {
         None
     };
+    let settings = settings.unwrap_or_default();
     let from_settings: Vec<PathBuf> = settings.exclusions.iter().map(PathBuf::from).collect();
     // Checked alone first, to say which file holds a broken exclusion.
     if let Err(error) = Exclusions::new(from_settings.iter().cloned()) {
@@ -413,11 +420,39 @@ fn stops_of(report: &ScanReport) -> Vec<&Stop> {
 }
 
 /// Whether the run may clean once its analysis is done: an automatic one,
-/// only if what the user agreed to has not changed meanwhile.
-fn may_clean(run: &Run, scan_stops: &[&Stop], agreement: Option<&Agreement>) -> bool {
-    run.clean
-        && scan_stops.is_empty()
-        && (!run.automatic || agreement.is_some_and(Agreement::still_holds))
+/// only if what the user agreed to has not changed meanwhile. Or the exit
+/// code of what fails the run, said and traced.
+fn may_clean(
+    run: &Run,
+    scan_stops: &[&Stop],
+    agreement: Option<&Agreement>,
+    language: Language,
+) -> Result<bool, u8> {
+    if !run.clean || !scan_stops.is_empty() {
+        return Ok(false);
+    }
+    if !run.automatic {
+        return Ok(true);
+    }
+    agreement.map_or(Ok(false), |agreement| {
+        agreement.still_holds().map_err(|refusal| {
+            tracing::error!(?refusal, "automatic cleaning refused: nothing is cleaned");
+            refused(&refusal, language)
+        })
+    })
+}
+
+/// Says and traces an identifier of `receipt` the analysis never gave, a
+/// defect of this command line.
+fn report_unknown_identifiers(receipt: &CleanReceipt, language: Language) {
+    if receipt
+        .outcomes()
+        .iter()
+        .any(|outcome| outcome.path().is_none())
+    {
+        tracing::error!("an unknown identifier reached the cleaning");
+        error_line(&text(language, &Message::InternalDefect));
+    }
 }
 
 /// Scans, cleans with `--clean`, writes what happened; gives the exit code.
@@ -449,7 +484,11 @@ fn run_scan(run: &Run, language: Language, journal: Option<&Path>, output: &mut 
     );
     trace_groups(&groups);
     let scan_stops = stops_of(&report);
-    let receipt = may_clean(run, &scan_stops, agreement.as_ref()).then(|| {
+    let cleans = match may_clean(run, &scan_stops, agreement.as_ref(), language) {
+        Ok(cleans) => cleans,
+        Err(code) => return code,
+    };
+    let receipt = cleans.then(|| {
         let ids: Vec<ItemId> = groups
             .iter()
             .filter(|group| group.decision == Decision::Selected)
@@ -470,13 +509,8 @@ fn run_scan(run: &Run, language: Language, journal: Option<&Path>, output: &mut 
         _ => false,
     };
     // Said before a second Ctrl-C may end the run again.
-    if receipt
-        .iter()
-        .flat_map(CleanReceipt::outcomes)
-        .any(|outcome| outcome.path().is_none())
-    {
-        tracing::error!("an unknown identifier reached the cleaning");
-        error_line(&text(language, &Message::InternalDefect));
+    if let Some(receipt) = &receipt {
+        report_unknown_identifiers(receipt, language);
     }
     if let Some(interrupt) = &mut interrupt {
         interrupt.ends_again();
@@ -547,17 +581,36 @@ mod tests {
     fn an_automatic_cleaning_needs_an_agreement_that_still_holds() {
         let user = User::new();
         let agreement = user.agreement().unwrap();
-        let automatic = run("automatic");
-        assert!(may_clean(&automatic, &[], Some(&agreement)));
-        assert!(!may_clean(
-            &automatic,
-            &[&Stop::Cancelled],
-            Some(&agreement)
-        ));
-        assert!(!may_clean(&automatic, &[], None));
+        let may_clean = |argument, stops: &[&Stop], agreement| {
+            super::may_clean(&run(argument), stops, agreement, Language::English)
+        };
+        assert_eq!(may_clean("automatic", &[], Some(&agreement)), Ok(true));
+        assert_eq!(
+            may_clean("automatic", &[&Stop::Cancelled], Some(&agreement)),
+            Ok(false)
+        );
+        assert_eq!(may_clean("automatic", &[], None), Ok(false));
         user.uncheck(&["npm"]);
-        assert!(!may_clean(&automatic, &[], Some(&agreement)), "changed");
-        assert!(may_clean(&run("--clean"), &[], None), "asked for");
-        assert!(!may_clean(&run("--json"), &[], None), "a scan alone");
+        assert_eq!(
+            may_clean("automatic", &[], Some(&agreement)),
+            Ok(false),
+            "changed"
+        );
+        assert_eq!(may_clean("--clean", &[], None), Ok(true), "asked for");
+        assert_eq!(may_clean("--json", &[], None), Ok(false), "a scan alone");
+    }
+
+    #[test]
+    fn an_automatic_cleaning_without_settings_fails() {
+        let user = User::new();
+        let agreement = user.agreement().unwrap();
+        user.lose_settings();
+        let refusal = user.agreement().unwrap_err();
+        assert_eq!(refused(&refusal, Language::English), exit::FAILURE);
+        assert_eq!(
+            may_clean(&run("automatic"), &[], Some(&agreement), Language::English),
+            Err(exit::FAILURE),
+            "gone during the analysis"
+        );
     }
 }

@@ -3,8 +3,8 @@
 A thumbnail of 40 days and one of 20 are planted, with files as old as the
 first in what must stay: crash reports (administrator), pip's cache (unchecked
 in the Cleaner), an IDE's local history (never checked beforehand), a file the
-user excluded, the cache of a browser that is open. Without a consent, or with
-one given for other settings, nothing goes. With it, the old thumbnail alone
+user excluded, the cache of a browser that is open. Without a consent, with one
+given for other settings, or once the settings are gone, nothing goes. With it, the old thumbnail alone
 goes and the history gains one line, said automatic; a second run adds none;
 the browser closed, its cache goes too.
 """
@@ -62,6 +62,7 @@ def run(bench: Bench) -> None:
     for_other_settings(bench, everything)
 
     consent(bench, common.store_path(common.SETTINGS))
+    without_settings(bench, everything)
     common.open_fake_browser(bench, chromium_profile=CHROME_PROFILES)
     outcome = common.cli(bench, COMMAND)
     bench.check(outcome.code in SOMETHING_KEPT, f"CLI-019: the run says something was kept ({outcome})")
@@ -112,6 +113,17 @@ def for_other_settings(bench: Bench, everything: list[common.Files]) -> None:
     bench.check(outcome.code == FAILURE and not history(bench),
                 f"CLI-018: a consent given with other settings is none ({outcome})")
     common.check_kept(bench, *everything)
+
+
+def without_settings(bench: Bench, everything: list[common.Files]) -> None:
+    """The settings gone, the exclusions would be forgotten."""
+    settings = common.shell_path(common.store_path(common.SETTINGS))
+    bench.user(f"mv -- {settings} {settings}.aside")
+    outcome = common.cli(bench, COMMAND)
+    bench.check(outcome.code == FAILURE and common.SETTINGS in outcome.stderr and not history(bench),
+                f"CLI-023: a consent whose settings are gone cleans nothing, and says so ({outcome})")
+    common.check_kept(bench, *everything)
+    bench.user(f"mv -- {settings}.aside {settings}")
 
 
 def traced_choices(bench: Bench) -> None:

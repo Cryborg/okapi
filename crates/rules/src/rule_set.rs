@@ -726,6 +726,27 @@ mod tests {
     }
 
     #[test]
+    fn steam_shader_caches_are_found_however_steam_is_installed() {
+        let rules = RuleSet::embedded(Os::Linux).unwrap();
+        let rule = rules
+            .gaming()
+            .iter()
+            .find(|rule| rule.id().to_string() == "steam-shader-cache")
+            .unwrap();
+        let paths: Vec<_> = rule.template_paths().map(ToString::to_string).collect();
+        assert_eq!(
+            paths,
+            [
+                "${LOCAL_SHARE}/Steam/steamapps/shadercache",
+                "${HOME}/.steam/steam/steamapps/shadercache",
+                "${HOME}/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/shadercache",
+                "${HOME}/snap/steam/common/.local/share/Steam/steamapps/shadercache",
+            ]
+        );
+        assert!(!rule.is_selected_by_default());
+    }
+
+    #[test]
     fn firefox_and_its_forks_are_looked_for_where_they_keep_their_profiles() {
         let rules = RuleSet::embedded(Os::Linux).unwrap();
         let browsers: Vec<(&str, Vec<String>, String)> = rules

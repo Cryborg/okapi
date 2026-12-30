@@ -31,7 +31,11 @@ GAMING = {
     "Heroic Games Launcher": ([f"~/.config/heroic/GPUCache/{ENTRY}"], True),
     "Lutris": ([f"~/.cache/lutris/{ENTRY}"], True),
     "Minecraft Java Edition": ([f"~/.minecraft/logs/{ENTRY}"], True),
-    "Précache des shaders Steam": ([f"~/.local/share/Steam/steamapps/shadercache/{ENTRY}"], False),
+    "Précache des shaders Steam": ([
+        f"~/.local/share/Steam/steamapps/shadercache/{ENTRY}",
+        f"~/.var/app/com.valvesoftware.Steam/.local/share/Steam/steamapps/shadercache/{ENTRY}",
+        f"~/snap/steam/common/.local/share/Steam/steamapps/shadercache/{ENTRY}",
+    ], False),
 }
 UNITY = "Unity"
 UNITY_FILE = f"~/.cache/unity3d/{ENTRY}"

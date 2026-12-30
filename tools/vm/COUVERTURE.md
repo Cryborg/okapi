@@ -186,6 +186,7 @@ Les 320 entrées de règles Linux (`crates/rules/data/linux/`) se regroupent en 
 | RGL-029 | Volume en lecture seule, ou remontré par `bindfs` : aucune ligne | `mount -o remount,ro` ; `bindfs` d'un volume qui a la sienne | `rules_volume_trash` | oui |
 | RGL-030 | Sous-volume Btrfs monté et montage bind : une ligne chacun, vidés (que Fichiers ne montre pas) | `mount -o subvol=`, `mount --bind`, corbeilles écrites à la main | `rules_volume_trash` | oui |
 | RGL-031 | FAT et exFAT : la corbeille d'une clé se vide comme les autres, sans une entrée gardée à tort sur 1 000 ; un dossier de la clé reste refusé comme dossier à nettoyer (D-21) ; une entrée sortie du cache des inodes depuis l'analyse est gardée, et part à l'analyse suivante | deux clés par système, 1 000 fichiers chacune par `gio trash` ; `drop_caches` entre l'analyse et le nettoyage de deux d'entre elles → comptes du journal des suppressions (« MEASURE » dans `steps.log`) | `rules_volume_trash` | oui |
+| RGL-032 | Une règle qui peut emporter ce qui ne revient pas (`mayHoldUserData`, ex. Maven) : décochée, gardée au nettoyage | planter → case | `rules_apps` | oui |
 
 ### INV : les sept invariants, attaqués
 
@@ -256,6 +257,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | INV-504 | Un choix retenu (`selections.json`) ne coche jamais ; un `selections.json` forgé qui dirait « coché » ne coche rien | ssh : écrire un `selections.json` valide qui ne liste que des décochages + une clé inconnue → aucun groupe à choisir coché | `inv_preselection` | oui |
 | INV-505 | Analyse limitée à une catégorie garde l'attribut de la racine partagée | Unity, catégorie Applis seule → décoché | `rules_gaming_gpu` | oui |
 | INV-506 | La ligne « À faire vous-même » n'est jamais cochable | case `enabled` faux | `rules_apps` | oui |
+| INV-507 | Ce qui peut ne pas revenir (JetBrains, Maven, Inkscape, caches Flatpak) : décoché, ni par la case de sa catégorie | après analyse, après les cases de catégorie et après les droits | `inv_preselection` | oui |
 
 **Invariant 6 : jamais une racine qui contient une variable**
 
@@ -616,9 +618,9 @@ Chaque lot est un ensemble de scénarios qu'une session écrit seule, en une jou
 |---|---|---|---|---|
 | L01 `nettoyeur` | CLN | 8 : `cleaner_categories`, `cleaner_scan`, `cleaner_results`, `cleaner_kept_choices`, `cleaner_confirm`, `cleaner_clean`, `cleaner_problems`, `cleaner_browsers` | CLN-001 à 039 | BIB-01, 02, 04, 06, 12, 13 |
 | L02 `admin` | ADM | 5 : `admin_rights`, `admin_helper_install`, `admin_helper_protocol`, `admin_journal`, `admin_setting_off` (et `cleaner_admin`, existant) | ADM-001 à 022 et 024, INV-104, 105, 307 | BIB-05, 07 ; un helper d'une version antérieure du protocole (ADM-008) construit d'un vieux commit ; BIB-10 pour ADM-022 |
-| L03 `regles` | RGL | 7 : `rules_system`, `rules_system_admin`, `rules_trash`, `rules_volume_trash`, `rules_browsers`, `rules_apps`, `rules_gaming_gpu` | RGL-001 à 031, INV-208, 505, 506, 609 | BIB-06, 13 ; `wl-clipboard` dans l'image (RGL-018) |
+| L03 `regles` | RGL | 7 : `rules_system`, `rules_system_admin`, `rules_trash`, `rules_volume_trash`, `rules_browsers`, `rules_apps`, `rules_gaming_gpu` | RGL-001 à 032, INV-208, 505, 506, 609 | BIB-06, 13 ; `wl-clipboard` dans l'image (RGL-018) |
 | L04 `invariants-chemins` | INV 1, 3, 6 | 4 : `inv_root_owners`, `inv_links`, `inv_variables`, `inv_no_command` | INV-101 à 103, 301 à 309, 401 à 403, 601 à 605 | BIB-04, 08, 09, 11 ; `libpam-tmpdir` et `auditd` dans l'image (ou installés par le scénario), `bindfs` |
-| L05 `invariants-temps` | INV 2, 5 | 2 : `inv_age`, `inv_preselection` | INV-201 à 207, 501 à 504 | BIB-06 ; utilise L02 pour INV-207 (archives du journal) : l'entrée va dans `admin_journal`, écrite par L02 |
+| L05 `invariants-temps` | INV 2, 5 | 2 : `inv_age`, `inv_preselection` | INV-201 à 207, 501 à 504, 507 | BIB-06 ; utilise L02 pour INV-207 (archives du journal) : l'entrée va dans `admin_journal`, écrite par L02 |
 | L06 `corbeille-fichiers` | DBL, GRF, INV 7 (doublons, gros fichiers) | 7 : `duplicates_search`, `duplicates_choose`, `duplicates_trash`, `duplicates_references`, `large_files_list`, `inv_duplicates`, `inv_large_files` | DBL, GRF, INV-701 à 710, 716, 718, 719 | BIB-08, 11 ; `dosfstools` et `bindfs` dans l'image |
 | L07 `applis` | APP, INV 4 (scopes) | 5 : `apps_list`, `apps_uninstall_deb`, `apps_uninstall_snap`, `apps_uninstall_flatpak`, `apps_close_scopes` | APP-001 à 018, NAV-011, INV-405, 406 | BIB-03, 07, 10 ; un runtime et une appli flatpak dans l'image de base (Flathub, réseau à la préparation, environ 1 Go) ; `dbus-monitor` (présent) |
 | L08 `restes-et-versions` | RST, OLD, INV 7 (restes), INV 4 (snapd, flatpak) | 4 : `apps_leftovers`, `apps_snap_copies`, `apps_old_versions`, `inv_leftovers` | RST, OLD, INV-408, 711 à 714 | BIB-07, 10 ; même runtime flatpak que L07 (plus un second runtime orphelin) ; partage la fabrique de snap local avec L07 : dans la bibliothèque |

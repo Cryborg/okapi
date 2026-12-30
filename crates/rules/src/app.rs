@@ -342,6 +342,7 @@ pub struct AppDeletion {
     matcher: PathMatcher,
     min_age: Option<AgeDays>,
     cache_reset: bool,
+    may_hold_user_data: bool,
 }
 
 impl AppDeletion {
@@ -404,11 +405,12 @@ impl AppCacheRule {
     }
 
     /// Whether the rule is selected before the user chooses: never for a
-    /// performance cache nor a maintenance operation (invariant 5).
+    /// performance cache, a maintenance operation (invariant 5), nor what may
+    /// remove something that does not come back.
     #[must_use]
     pub const fn is_selected_by_default(&self) -> bool {
         match &self.effect {
-            Effect::Delete(deletion) => !deletion.cache_reset,
+            Effect::Delete(deletion) => !deletion.cache_reset && !deletion.may_hold_user_data,
             Effect::Maintenance { .. } => false,
         }
     }
@@ -441,6 +443,8 @@ struct RawAppCacheRule {
     file_match: Option<DirectFileMatch>,
     #[serde(default)]
     cache_reset: bool,
+    #[serde(default)]
+    may_hold_user_data: bool,
     cleanup_action: Option<CleanupAction>,
     description: Option<Label>,
 }
@@ -503,6 +507,9 @@ impl TryFrom<RawAppCacheRule> for AppCacheRule {
             (Some(_), None) if raw.cache_reset => {
                 return Err(conflict("cleanupAction", "cacheReset"));
             }
+            (Some(_), None) if raw.may_hold_user_data => {
+                return Err(conflict("cleanupAction", "mayHoldUserData"));
+            }
             (Some(action), None) => Effect::Maintenance {
                 action,
                 affected: raw.paths,
@@ -519,6 +526,7 @@ impl TryFrom<RawAppCacheRule> for AppCacheRule {
                     matcher,
                     min_age: raw.min_age_days,
                     cache_reset: raw.cache_reset,
+                    may_hold_user_data: raw.may_hold_user_data,
                 })
             }
         };
@@ -583,6 +591,16 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_that_may_hold_user_data_is_left_to_choose() {
+        let rule = rule(
+            r#"{"id": "maven", "name": "Maven", "paths": ["${HOME}/.m2/repository"], "mayHoldUserData": true}"#,
+        )
+        .unwrap();
+        assert!(!deletion(&rule).is_cache_reset());
+        assert!(!rule.is_selected_by_default());
+    }
+
+    #[test]
     fn a_rule_never_describes_itself_with_a_blank() {
         let error = error_of(
             r#"{"id": "pip", "name": "pip Cache", "paths": ["${CACHE}/pip"], "description": "  "}"#,
@@ -640,6 +658,7 @@ mod tests {
             ),
             (r#""minAgeDays": 3"#, "minAgeDays"),
             (r#""cacheReset": true"#, "cacheReset"),
+            (r#""mayHoldUserData": true"#, "mayHoldUserData"),
         ] {
             let json = format!(
                 r#"{{"id": "uv", "name": "uv", "paths": ["${{CACHE}}/uv"], "cleanupAction": "uv-prune", {extra}}}"#

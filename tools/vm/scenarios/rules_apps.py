@@ -5,7 +5,8 @@ each (RGL-015). Cursor waits a day and Figma a week: absent at 2 hours,
 Cursor offered at 2 days and Figma not yet (RGL-016). A sample of the
 developer tools is offered, the gems through each version's `cache`
 alone (RGL-017). Hugging Face's Xet cache, at 8 days, is offered unchecked
-(RGL-019). uv's and pnpm's unused packages are a note to do by hand: their
+(RGL-019). Maven's repository, which holds what `mvn install` put there, is
+unchecked and kept (RGL-032). uv's and pnpm's unused packages are a note to do by hand: their
 box never checkable (INV-506), « Copier » puts their command in the
 clipboard and nothing runs them, the cleaning neither (RGL-018).
 """
@@ -48,6 +49,7 @@ CURSOR = "Cursor IDE"
 CURSOR_FILE = f"~/.config/Cursor/GPUCache/{ENTRY}"
 FIGMA = "Figma"
 FIGMA_FILE = f"~/.config/figma-linux/GPUCache/{ENTRY}"
+MAVEN = "Maven Cache"
 XET = "Hugging Face Xet Cache"
 XET_FRENCH = "Cache Xet de Hugging Face"
 XET_FILE = f"~/.cache/huggingface/xet/{ENTRY}"
@@ -175,6 +177,9 @@ def run(bench: Bench) -> None:
     bench.screenshot("applications")
     absent = [french for french, _ in GROUPS.values() if french not in shown]
     bench.check(not absent, f"RGL-015, RGL-017: each group is in the results ({absent} missing)")
+    maven = GROUPS[MAVEN][0]
+    bench.check(maven in shown and cleaner.CHECKED not in shown[maven]["states"] and not week[MAVEN]["preselected"],
+                f"RGL-032: « {maven} » is unchecked")
     bench.check(XET_FRENCH in shown and cleaner.CHECKED not in shown[XET_FRENCH]["states"],
                 f"RGL-019: « {XET_FRENCH} » is unchecked")
     by_hand(bench, shown)
@@ -184,7 +189,7 @@ def run(bench: Bench) -> None:
     bench.screenshot("recu")
     gone = [label for label, paths in planted_files().items() if week[label]["preselected"]]
     common.check_gone(bench, files(bench, *(path for label in gone for path in planted_files()[label])))
-    common.check_kept(bench, files(bench, GEM_SPECIFICATION, XET_FILE, *(path for _, _, path in BY_HAND.values())))
+    common.check_kept(bench, files(bench, *planted_files()[MAVEN], GEM_SPECIFICATION, XET_FILE, *(path for _, _, path in BY_HAND.values())))
     marks = [RAN.format(program) for _, program, _ in BY_HAND.values()]
     ran = bench.user(shlex.join(["ls", "--", *marks]), check=False).split()
     bench.check(not ran, f"RGL-018: neither uv nor pnpm ran, the cleaning included, their folders kept ({ran})")

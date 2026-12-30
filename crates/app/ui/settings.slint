@@ -5,7 +5,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme, Screen } from "theme.slint";
 import {
     ActionButton, Badge, Banner, ButtonKind, Card, Detail, FocusRing, Icon, IconButton, Line,
-    ScrolledList, SilentDetail, SilentLine, SwitchTrack, Title,
+    ModalFrame, ScrolledList, SilentDetail, SilentLine, SwitchTrack, Title,
 } from "widgets.slint";
 import {
     EntryError, LanguageChoice, PathKind, PathList, PathRow, Preferences, SaveRefusal, SettingsState,
@@ -547,6 +547,8 @@ component Folders inherits PathListCard {
 
 component General inherits Card {
     in property <bool> enabled;
+    // The user wants the automatic cleaning on.
+    callback ask-automatic();
 
     VerticalLayout {
         SettingRow {
@@ -565,6 +567,37 @@ component General inherits Card {
             }
         }
         Separator { }
+        // Its consent is not in the settings file: a linked one leaves it
+        // usable.
+        if Preferences.automatic-available: SettingRow {
+            // A row behind an `if` is measured before its texts wrap: without
+            // its two lines of description, the card cuts its last row.
+            min-height: Theme.settings-two-line-row;
+            name: @tr("Nettoyage automatique");
+            description: @tr("Okapi nettoie chaque semaine ce qui n'a pas changé depuis {} jours.", Preferences.automatic-days);
+            HorizontalLayout {
+                spacing: Theme.spacing-m;
+                SilentDetail {
+                    text: Preferences.automatic-cleaning ? @tr("Activé") : @tr("Désactivé");
+                    // The switch says it.
+                    vertical-alignment: center;
+                    wrap: no-wrap;
+                }
+                Switch {
+                    label: @tr("Nettoyage automatique");
+                    on: Preferences.automatic-cleaning;
+                    enabled: Preferences.automatic-known;
+                    toggled => {
+                        if Preferences.automatic-cleaning {
+                            Preferences.set-automatic-cleaning(false);
+                        } else {
+                            root.ask-automatic();
+                        }
+                    }
+                }
+            }
+        }
+        if Preferences.automatic-available: Separator { }
         SettingRow {
             name: @tr("Journal des suppressions");
             description: Preferences.state-directory == ""
@@ -655,7 +688,55 @@ export component SaveRefusalBanner inherits Banner {
         : @tr("Ce réglage n'a pas pu être enregistré (le détail est dans le journal).");
 }
 
-export component SettingsPage inherits VerticalLayout {
+// The consent to the automatic cleaning, asked each time it is turned on.
+// Closed by its buttons or Escape, never by a click outside.
+component AutomaticConfirm inherits ModalFrame {
+    callback cancelled();
+    callback agreed();
+    label: question.text;
+    escaped => {
+        root.cancelled();
+    }
+    question := Text {
+        text: @tr("Activer le nettoyage automatique ?");
+        accessible-role: none;
+        color: Theme.text;
+        font-size: Theme.font-title;
+        font-weight: Theme.weight-semibold;
+        wrap: word-wrap;
+    }
+    Detail {
+        text: @tr("Chaque semaine, Okapi supprimera sans vous demander ce qui est coché d'avance dans le Nettoyeur et n'a pas changé depuis {} jours. La suppression est définitive.", Preferences.automatic-days);
+        wrap: word-wrap;
+    }
+    Detail {
+        text: @tr("Si vous décochez une ligne dans les résultats du Nettoyeur, elle ne sera pas supprimée.");
+        wrap: word-wrap;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: Theme.spacing-s;
+        cancel := ActionButton {
+            text: @tr("Annuler");
+            kind: ButtonKind.secondary;
+            clicked => {
+                root.cancelled();
+            }
+        }
+        ActionButton {
+            text: @tr("Activer");
+            kind: ButtonKind.primary;
+            clicked => {
+                root.agreed();
+            }
+        }
+    }
+    init => {
+        cancel.focus();
+    }
+}
+
+export component SettingsPage inherits Rectangle {
     property <bool> enabled: Preferences.state == SettingsState.editable;
 
     // Made each time the page shows: the file may have changed since.
@@ -663,10 +744,26 @@ export component SettingsPage inherits VerticalLayout {
         Preferences.reload();
     }
 
+    confirm := AutomaticConfirm {
+        x: (root.width - Theme.modal-width) / 2;
+        y: root.height / 4;
+        width: Theme.modal-width;
+        cancelled => {
+            Preferences.decline-automatic-cleaning();
+            confirm.close();
+        }
+        agreed => {
+            // First: nothing runs after `close`.
+            Preferences.set-automatic-cleaning(true);
+            confirm.close();
+        }
+    }
+
     // The page scrolls when the window is too low for both lists and the
     // general settings: each list then shows all its lines.
     ScrollView {
-        vertical-stretch: 1;
+        width: parent.width;
+        height: parent.height;
         content := VerticalLayout {
             padding: Screen.page-margin;
             spacing: Theme.spacing-xl;
@@ -738,6 +835,9 @@ export component SettingsPage inherits VerticalLayout {
                     alignment: start;
                     General {
                         enabled: root.enabled;
+                        ask-automatic => {
+                            confirm.show();
+                        }
                     }
                 }
             }

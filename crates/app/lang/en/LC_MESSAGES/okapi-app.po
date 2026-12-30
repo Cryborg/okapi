@@ -6140,3 +6140,35 @@ msgid "{n} élément, hors de la recherche"
 msgid_plural "{n} éléments, dont {} hors de la recherche"
 msgstr[0] "{n} item, outside the search"
 msgstr[1] "{n} items, {} of them outside the search"
+
+msgctxt "General"
+msgid "Nettoyage automatique"
+msgstr "Automatic cleaning"
+
+msgctxt "General"
+msgid "Okapi nettoie chaque semaine ce qui n'a pas changé depuis {} jours."
+msgstr "Each week, Okapi cleans what has not changed for {} days."
+
+msgctxt "AutomaticConfirm"
+msgid "Activer le nettoyage automatique ?"
+msgstr "Turn on automatic cleaning?"
+
+msgctxt "AutomaticConfirm"
+msgid "Chaque semaine, Okapi supprimera sans vous demander ce qui est coché d'avance dans le Nettoyeur et n'a pas changé depuis {} jours. La suppression est définitive."
+msgstr "Each week, without asking you, Okapi will delete what is checked by default in the Cleaner and has not changed for {} days. This cannot be undone."
+
+msgctxt "AutomaticConfirm"
+msgid "Si vous décochez une ligne dans les résultats du Nettoyeur, elle ne sera pas supprimée."
+msgstr "If you uncheck a line in the Cleaner's results, it will not be deleted."
+
+msgctxt "AutomaticConfirm"
+msgid "Annuler"
+msgstr "Cancel"
+
+msgctxt "AutomaticConfirm"
+msgid "Activer"
+msgstr "Turn on"
+
+msgctxt "HistoryWords"
+msgid "Nettoyage automatique"
+msgstr "Automatic cleaning"

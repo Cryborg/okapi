@@ -25,13 +25,15 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::time::{Duration, Instant};
 
 use okapi_engine::{
-    CustomFolder, CustomFolderRefusal, DEFAULT_MIN_AGE_MINUTES, ExclusionError, Exclusions,
+    AUTOMATIC_MIN_AGE_DAYS, CustomFolder, CustomFolderRefusal, DEFAULT_MIN_AGE_MINUTES,
+    ExclusionError, Exclusions,
 };
 use okapi_rules::{Language, Os, RuleSet};
 use okapi_store::{Replaced, Settings, Theme};
 use okapi_tools::duplicates::{Reference, ReferenceRefusal};
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
+use crate::kept_automatic::{self, KeptAutomatic};
 use crate::saving::{LastWrite, Saver, WRITE_CHECK};
 use crate::shown::shown as count;
 use crate::shown::{HOME_MARK, from_home, name_of};
@@ -123,6 +125,8 @@ pub struct SettingsSeams {
     pub home: Option<PathBuf>,
     /// Where the history (and its deletion log) lives.
     pub state_directory: Option<PathBuf>,
+    /// Whether the package's timer of the automatic cleaning is there.
+    pub automatic_installed: bool,
     pub save: Save,
     pub choose_folder: ChooseFolder,
     pub desktop_theme: DesktopTheme,
@@ -152,6 +156,7 @@ impl SettingsSeams {
             directory: okapi_platform::config_directory(),
             home,
             state_directory: okapi_platform::state_directory(),
+            automatic_installed: kept_automatic::timer_installed(),
             save: stored,
             choose_folder: Rc::new(portal::choose_folder),
             desktop_theme: Rc::new(portal::desktop_theme),
@@ -288,6 +293,11 @@ struct State {
     when_written: Option<Rc<dyn Fn()>>,
     /// Looks at the lines being read, of any list.
     examine_check: slint::Timer,
+    /// None when the automatic cleaning is not offered (no timer).
+    automatic: Option<KeptAutomatic>,
+    automatic_check: slint::Timer,
+    /// The banner says a choice of the automatic cleaning was not kept.
+    automatic_refused: bool,
 }
 
 /// What the screen holds of one list of paths, besides the settings.
@@ -421,6 +431,11 @@ impl SettingsScreen {
                 .into()
         };
         preferences.set_state_directory(path_shown(seams.state_directory.clone()));
+        let automatic = seams
+            .automatic_installed
+            .then(|| KeptAutomatic::start(seams.directory.clone(), seams.state_directory.clone()));
+        preferences.set_automatic_available(automatic.is_some());
+        preferences.set_automatic_days(count(AUTOMATIC_MIN_AGE_DAYS));
         preferences.set_settings_file(path_shown(seams.directory.as_deref().map(Settings::path)));
         let screen = Self(Rc::new(RefCell::new(State {
             window: window.as_weak(),
@@ -438,6 +453,9 @@ impl SettingsScreen {
             untold: false,
             when_written: None,
             examine_check: slint::Timer::default(),
+            automatic,
+            automatic_check: slint::Timer::default(),
+            automatic_refused: false,
         })));
         screen.bind(&preferences);
         screen.reload();
@@ -475,6 +493,11 @@ impl SettingsScreen {
             screen.change("administrator's operations", |settings| {
                 settings.admin_operations = !settings.admin_operations;
             });
+        });
+        let screen = self.clone();
+        preferences.on_set_automatic_cleaning(move |on| screen.set_automatic(on));
+        preferences.on_decline_automatic_cleaning(|| {
+            tracing::info!("automatic cleaning declined in the dialog");
         });
         let screen = self.clone();
         preferences.on_choose_language(move |choice| {
@@ -557,9 +580,118 @@ impl SettingsScreen {
 
     /// Lets the last change be written, and waits for it a little.
     pub fn shut_down(&self) {
-        if let Some(saver) = &mut self.0.borrow_mut().saver {
+        let mut state = self.0.borrow_mut();
+        if let Some(saver) = &mut state.saver {
             saver.shut_down();
         }
+        if let Some(automatic) = &mut state.automatic {
+            automatic.shut_down();
+        }
+    }
+
+    /// Turns the automatic cleaning on (the user just agreed) or off, the
+    /// switch moved at once.
+    fn set_automatic(&self, on: bool) {
+        let state = self.0.borrow();
+        let (Some(automatic), Some(window)) = (&state.automatic, state.window.upgrade()) else {
+            return;
+        };
+        window
+            .global::<ui::Preferences>()
+            .set_automatic_cleaning(on);
+        let handed = automatic.choose(on);
+        drop(state);
+        if handed {
+            self.check_automatic();
+        } else {
+            self.automatic_said(LastWrite::Gone);
+        }
+    }
+
+    /// Looks, a little later, at whether the choice is written.
+    fn check_automatic(&self) {
+        let screen = Rc::downgrade(&self.0);
+        self.0.borrow().automatic_check.start(
+            slint::TimerMode::SingleShot,
+            WRITE_CHECK,
+            move || {
+                let Some(screen) = Weak::upgrade(&screen).map(Self) else {
+                    return;
+                };
+                let Some((last, writing)) = screen
+                    .0
+                    .borrow()
+                    .automatic
+                    .as_ref()
+                    .map(|automatic| (automatic.last_write(), automatic.writing()))
+                else {
+                    return;
+                };
+                screen.automatic_said(last);
+                if writing {
+                    screen.check_automatic();
+                }
+            },
+        );
+    }
+
+    /// Says how the writes of the automatic cleaning ended: a failure puts
+    /// the switch back to what the disk holds.
+    fn automatic_said(&self, last: LastWrite) {
+        match last {
+            LastWrite::Nothing => {}
+            LastWrite::Said(true) => {
+                // Only what this switch said is taken back.
+                if std::mem::take(&mut self.0.borrow_mut().automatic_refused) {
+                    self.set_save_refused(ui::SaveRefusal::None);
+                }
+            }
+            LastWrite::Said(false) | LastWrite::Gone => {
+                tracing::warn!(
+                    writer = kept_automatic::SAVER_NAME,
+                    ?last,
+                    "automatic cleaning not changed: said"
+                );
+                self.0.borrow_mut().automatic_refused = true;
+                self.set_save_refused(ui::SaveRefusal::Failed);
+                // A dead writer would be "writing" for good: without it the
+                // switch is locked off.
+                if matches!(last, LastWrite::Gone)
+                    && let Some(automatic) = &mut self.0.borrow_mut().automatic
+                {
+                    automatic.drop_writer();
+                }
+                self.show_automatic();
+            }
+        }
+    }
+
+    /// Shows the consent as the disk holds it; off and locked when it cannot
+    /// be told. Unchanged while a choice is being written.
+    fn show_automatic(&self) {
+        let state = self.0.borrow();
+        let (Some(automatic), Some(window)) = (&state.automatic, state.window.upgrade()) else {
+            return;
+        };
+        if automatic.writing() {
+            return;
+        }
+        let on = automatic.read();
+        let preferences = window.global::<ui::Preferences>();
+        preferences.set_automatic_known(on.is_some());
+        preferences.set_automatic_cleaning(on.unwrap_or_default());
+    }
+
+    /// Waits for a choice under way, then shows the consent as it is.
+    fn reload_automatic(&self) {
+        let last = self
+            .0
+            .borrow()
+            .automatic
+            .as_ref()
+            .map_or(LastWrite::Nothing, KeptAutomatic::settle);
+        self.automatic_said(last);
+        self.show_automatic();
     }
 
     /// Reads the file, and shows what it holds and whether it can be
@@ -567,6 +699,7 @@ impl SettingsScreen {
     /// one is stuck: the file would not hold it, and the next change would
     /// write that older file; the changes held stay shown.
     fn reload(&self) {
+        self.reload_automatic();
         let (last, writing) = self.settled();
         // A failure reads the file itself, when nothing else is under way.
         let failed = match last {

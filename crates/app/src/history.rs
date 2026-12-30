@@ -406,6 +406,7 @@ fn cleaning_row(
     };
     let row = ui::HistoryRow {
         kind: ui::HistoryKind::Cleaning,
+        automatic: line.automatic,
         freed_known: freed.is_some(),
         freed: size(freed.unwrap_or_default()),
         removed: shown(line.removed),

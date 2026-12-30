@@ -484,6 +484,15 @@ fn receipt(window: &ui::AppWindow) {
     window.set_page(ui::Page::Cleaner);
 }
 
+/// The history whose last cleaning was the automatic one.
+fn history_automatic(app: &ui::AppWindow, language: Language) {
+    history(app, false, language);
+    let mut rows = history_rows();
+    rows[0].automatic = true;
+    app.global::<ui::History>()
+        .set_rows(ModelRc::new(VecModel::from(rows)));
+}
+
 /// The History screen, an installation of updates chosen.
 fn history_update(window: &ui::AppWindow, language: Language) {
     history(window, false, language);
@@ -2204,6 +2213,10 @@ fn settings(window: &ui::AppWindow) {
     preferences.set_state(ui::SettingsState::Editable);
     preferences.set_save_refused(ui::SaveRefusal::ChangedElsewhere);
     preferences.set_admin_operations(true);
+    preferences.set_automatic_available(true);
+    preferences.set_automatic_known(true);
+    preferences.set_automatic_cleaning(true);
+    preferences.set_automatic_days(30);
     preferences.set_state_directory("~/.local/state/okapi".into());
     preferences.set_settings_file("~/.config/okapi/settings.json".into());
     preferences.set_min_age_options(ModelRc::new(VecModel::from(vec![
@@ -2236,6 +2249,14 @@ fn settings_scene(window: &ui::AppWindow, scene: &str) {
     match scene {
         "settings-trash" => settings_trash(window),
         "settings-browser" => settings_browser(window),
+        "settings-automatic" | "settings-automatic-confirm" => {
+            settings(window);
+            let preferences = window.global::<ui::Preferences>();
+            preferences.set_save_refused(ui::SaveRefusal::None);
+            preferences.set_folder_entry_error(ui::EntryError::None);
+            preferences.set_folder_entry("".into());
+            preferences.set_automatic_cleaning(scene == "settings-automatic");
+        }
         _ => settings(window),
     }
 }
@@ -3573,14 +3594,8 @@ fn main() {
         old if old.starts_with("apps-old-versions") && !old.ends_with("-reading") => {
             apps_old_versions(&app, old, language);
         }
-        "settings"
-        | "settings-small"
-        | "settings-wide"
-        | "settings-trash"
-        | "settings-trash-small"
-        | "settings-browser"
-        | "settings-browser-small" => {
-            settings_scene(&app, screen.trim_end_matches("-small"));
+        scene if scene.starts_with("settings") => {
+            settings_scene(&app, scene.trim_end_matches("-small"));
         }
         scene if scene.starts_with("startup") => {
             startup(&app, scene.trim_end_matches("-small"), language);
@@ -3590,6 +3605,7 @@ fn main() {
         scene if scene.starts_with("monitor") => monitor(&app, scene),
         "history" | "history-small" => history(&app, false, language),
         "history-update" => history_update(&app, language),
+        "history-automatic" | "history-automatic-small" => history_automatic(&app, language),
         "history-empty" => history(&app, true, language),
         other if let Some(scene) = LargeScene::named(other.trim_end_matches("-small")) => {
             large_files(&app, scene, language);
@@ -3661,6 +3677,12 @@ fn once_shown(
         app.global::<ui::Startup>()
             .set_confirming_title("Update Notifier".into());
         app.global::<ui::Startup>().set_confirming(true);
+    }
+    if screen.starts_with("settings-automatic-confirm") {
+        pressed(
+            app,
+            said(language, "Nettoyage automatique", "Automatic cleaning"),
+        );
     }
     if screen.starts_with("downloads-ages") {
         pressed(app, said(language, "Dernier changement", "Last changed"));

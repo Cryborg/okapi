@@ -26,6 +26,7 @@ mod duplicates;
 mod elevation;
 mod file_manager;
 mod history;
+mod kept_automatic;
 mod kept_interface;
 mod kept_selections;
 #[cfg(test)]

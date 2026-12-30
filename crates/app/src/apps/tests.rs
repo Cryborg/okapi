@@ -2194,6 +2194,7 @@ fn the_line_of_the_keyboard_stays_in_view() {
         words: &|line| names(&window)[line].clone(),
     };
     list.keeps_the_line_of_the_keyboard_in_view();
+    list.says_the_place_of_each_line();
     // The list follows its line where a sort puts it.
     button(&window, "Nom").invoke_accessible_default_action();
     list.press_to(slint::platform::Key::End, 59);

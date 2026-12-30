@@ -119,6 +119,7 @@ component DownloadLine inherits Rectangle {
     accessible-enabled: !Downloads.frozen;
     accessible-item-selectable: true;
     accessible-item-selected: Downloads.current == root.index;
+    accessible-item-index: root.index;
     accessible-action-default => {
         DownloadsWords.focus-on(root.index);
         Downloads.toggle(root.index);
@@ -205,6 +206,8 @@ component DownloadLine inherits Rectangle {
 component DownloadsList inherits FocusScope {
     accessible-role: list;
     accessible-label: @tr("Téléchargements");
+    accessible-item-count: Downloads.rows.length;
+    accessible-delegate-focus: Downloads.current;
 
     function move(index: int) {
         DownloadsWords.focus-on(clamp(index, 0, Downloads.rows.length - 1));
@@ -285,6 +288,8 @@ component DownloadsList inherits FocusScope {
             background: Theme.border;
         }
         view := ListView {
+            // Its lines are read as the list's own: a list between them would keep the focus.
+            accessible-role: none;
             vertical-stretch: 1;
             for row[index] in Downloads.rows: DownloadLine {
                 line: row;

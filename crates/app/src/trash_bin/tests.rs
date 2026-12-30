@@ -678,13 +678,14 @@ fn the_line_of_the_keyboard_stays_in_view() {
         sandbox.trashed(&format!("file{file:02}.zip"), "2026-12-30T14:00:00");
     }
     let (window, _screen) = sandbox.shown();
-    crate::keyboard_list::KeyboardList {
+    let list = crate::keyboard_list::KeyboardList {
         window: &window,
         view: "EntryList::view",
         lines: FILES,
         words: &|line| names(&window)[line].clone(),
-    }
-    .keeps_the_line_of_the_keyboard_in_view();
+    };
+    list.keeps_the_line_of_the_keyboard_in_view();
+    list.says_the_place_of_each_line();
 }
 
 #[test]

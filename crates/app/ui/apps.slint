@@ -114,6 +114,7 @@ component AppRow inherits Rectangle {
     accessible-label: AppWords.spoken(line);
     accessible-item-selectable: true;
     accessible-item-selected: Apps.chosen == root.index;
+    accessible-item-index: root.index;
     accessible-action-default => {
         Apps.choose(root.index);
     }
@@ -232,6 +233,8 @@ component AppRow inherits Rectangle {
 component Lines inherits FocusScope {
     accessible-role: list;
     accessible-label: @tr("Applications installées");
+    accessible-item-count: Apps.lines.length;
+    accessible-delegate-focus: Apps.current;
     // Shown, it takes the keyboard: the arrows move in it at once. Hidden
     // behind the other tab, never: a key would go nowhere.
     property <bool> shown: Apps.tab == AppsTab.installed;
@@ -298,6 +301,8 @@ component Lines inherits FocusScope {
     }
 
     view := ListView {
+        // Its lines are read as the list's own: a list between them would keep the focus.
+        accessible-role: none;
         for line[index] in Apps.lines: AppRow {
             line: line;
             index: index;
@@ -783,6 +788,7 @@ component LeftoverRow inherits Rectangle {
     accessible-checkable: line.checkable;
     accessible-checked: line.checked;
     accessible-enabled: root.toggles;
+    accessible-item-index: root.index;
     accessible-label: line.checkable ? @tr("{}, {}, {}", root.label, line.path, Words.size(line.size))
         : @tr("{}, {}, trop de fichiers pour être vérifié", root.label, line.path);
     accessible-action-default => {
@@ -898,6 +904,8 @@ component CopyRow inherits Rectangle {
 component LeftoverLines inherits FocusScope {
     accessible-role: list;
     accessible-label: @tr("Données laissées dans votre dossier personnel");
+    accessible-item-count: Leftovers.lines.length;
+    accessible-delegate-focus: root.current;
     property <int> current;
     // A list grown shorter keeps its line in it.
     property <int> count: Leftovers.lines.length;
@@ -943,6 +951,8 @@ component LeftoverLines inherits FocusScope {
     }
 
     view := ListView {
+        // Its lines are read as the list's own: a list between them would keep the focus.
+        accessible-role: none;
         for line[index] in Leftovers.lines: LeftoverRow {
             line: line;
             index: index;

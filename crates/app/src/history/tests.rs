@@ -1035,6 +1035,7 @@ fn the_line_of_the_keyboard_stays_in_view() {
         words: &|line| format!("App{line:02}"),
     };
     list.keeps_the_line_of_the_keyboard_in_view();
+    list.says_the_place_of_each_line();
     // The day said above a line comes with it.
     list.press_to(slint::platform::Key::End, rows.len() - 1);
     for line in (0..rows.len() - 1).rev() {

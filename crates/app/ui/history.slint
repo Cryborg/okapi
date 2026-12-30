@@ -240,6 +240,7 @@ component OperationRow inherits VerticalLayout {
         accessible-label: HistoryWords.spoken(operation);
         accessible-item-selectable: true;
         accessible-item-selected: root.chosen;
+        accessible-item-index: root.index;
         accessible-action-default => {
             History.choose(root.index);
         }
@@ -330,6 +331,8 @@ component OperationRow inherits VerticalLayout {
 component Operations inherits FocusScope {
     accessible-role: list;
     accessible-label: @tr("Opérations, de la plus récente à la plus ancienne");
+    accessible-item-count: History.rows.length;
+    accessible-delegate-focus: History.chosen;
     init => {
         self.focus();
     }

@@ -1,8 +1,9 @@
-"""Orca says the line the keyboard reaches in Duplicates and Large files, on a second visit too.
+"""Orca says the line the keyboard reaches in the long lists, on a second visit too.
 
-Enough files for both lists to scroll, more than one screen each. Down, Up,
-End, Home, then Space on a box: after each key, Orca's own journal holds the
-words of the line reached. Each screen is left and opened again: its lines
+Duplicates, Large files, Downloads, Applications and its leftovers, Disk
+usage, Activity: enough lines for each list to scroll. Down, Up, End, Home,
+then Space where the lines are boxes: after each key, Orca's own journal holds
+the words of the line reached. Each screen is left and opened again: its lines
 come back as new ones, which Orca must not hold for dead. The choices of a
 filter's menu are said too (CLV-010).
 """
@@ -12,12 +13,15 @@ from __future__ import annotations
 import re
 import shlex
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 
-from okapivm import common
+from okapivm import apps, common
 from okapivm.bench import WAYLAND_DISPLAY, Bench, ScenarioFailure
 from scenarios import _user_files as files
+from scenarios import storage_history
 
-TAGS = ["keyboard", "orca", "duplicates", "large-files"]
+TAGS = ["keyboard", "orca", "duplicates", "large-files", "downloads", "apps", "leftovers", "disk-usage", "history"]
 
 ORCA_UNIT = "okapi-vm-orca"
 ORCA_LOG = "/home/tester/orca.log"
@@ -35,8 +39,26 @@ SMALLEST_COPY_MEBIBYTES = 2
 SMALLEST_LARGE_MEBIBYTES = 55
 DOWN = 8
 UP = 3
+# More than Tab has stops in a window.
+TAB_STOPS = 60
 KIND = "Type"
 LINE_ROLES = ("check-box", "list-item")
+
+DOWNLOADS = "Téléchargements"
+DOWNLOADED = 27
+SMALLEST_DOWNLOAD_KIBIBYTES = 100
+# Past the month the screen shows first.
+DOWNLOADS_AGE_SECONDS = 40 * 24 * 3600
+# Beside the applications of the base image.
+PACKAGES = [common.Package(f"okapi-vm-app-{rank:02}") for rank in range(12)]
+INSTALLED_TAB = "Installées"
+LEFTOVER_FOLDERS = [f"~/snap/okapi-vm-gone-{rank:02}" for rank in range(20)]
+# The folder of the large files: as many lines, each a fair share of it.
+LARGE_FOLDER = "^Vidéos, "
+LARGE_FILE = "^long-"
+ACTIVITY = "Activité"
+OPERATIONS = 27
+HOUR_SECONDS = 3600
 
 
 class Orca:
@@ -75,12 +97,33 @@ class Orca:
         self.bench.log(f"ok: {message}")
 
 
-def current(bench: Bench) -> str | None:
-    """The words of the line chosen in the list of the screen."""
-    chosen = [node["name"] for node in bench.ui.find(state="selected") if node["role"] in LINE_ROLES]
-    if len(chosen) > 1:
-        raise ScenarioFailure(f"several lines chosen: {chosen}")
-    return chosen[0] if chosen else None
+@dataclass(frozen=True)
+class Screen:
+    """A list to walk: how to show it, the first time and once left, and whether its lines are boxes."""
+
+    name: str
+    first: Callable[[Bench], None]
+    again: Callable[[Bench], None]
+    boxes: bool = False
+
+
+def current(bench: Bench, roles: tuple[str, ...] = LINE_ROLES) -> str | None:
+    """The words of the line that has the focus, in the list of the screen."""
+    focused = [node["name"] for node in bench.ui.find(state="focused") if node["role"] in roles]
+    return focused[0] if focused else None
+
+
+def reach_list(bench: Bench, *, boxes: bool) -> None:
+    """Tab until a line has the focus; none needed where the list takes it by itself."""
+    # The box that checks them all, above the leftovers, is no line.
+    roles = LINE_ROLES if boxes else ("list-item",)
+    for _ in range(TAB_STOPS):
+        # A screen just shown gives it a moment later.
+        time.sleep(POLL_SECONDS)
+        if current(bench, roles) is not None:
+            return
+        bench.key("Tab")
+    raise ScenarioFailure(f"no line reached in {TAB_STOPS} Tab")
 
 
 def move(bench: Bench, orca: Orca, key: str, where: str) -> str:
@@ -96,9 +139,12 @@ def move(bench: Bench, orca: Orca, key: str, where: str) -> str:
     return reached
 
 
-def walk(bench: Bench, orca: Orca, where: str) -> None:
+def walk(bench: Bench, orca: Orca, where: str, *, boxes: bool) -> None:
+    reach_list(bench, boxes=boxes)
     for key in ["Down"] * DOWN + ["Up"] * UP + ["End", "Up", "Home", "Down", "Down"]:
         move(bench, orca, key, where)
+    if not boxes:
+        return
     # The third line of each list is a box that can change: of two copies, the first is kept.
     for _ in range(2):
         orca.key("Space")
@@ -129,17 +175,75 @@ def plant(bench: Bench) -> None:
         f"fallocate -l {(SMALLEST_LARGE_MEBIBYTES + LARGE_FILES - rank) * files.MEBIBYTE} -- "
         f"{common.shell_path(f'{files.HOME}/Vidéos/long-{rank:02}.iso')}" for rank in range(LARGE_FILES)))
     bench.log(f"{GROUPS} groups of two copies, {LARGE_FILES} large files")
+    # Each size its own: no duplicates among them.
+    bench.user(" && ".join(
+        f"fallocate -l {(SMALLEST_DOWNLOAD_KIBIBYTES + rank) * 1024} -- "
+        f"{common.shell_path(f'{files.HOME}/{DOWNLOADS}/download-{rank:02}.pdf')}" for rank in range(DOWNLOADED)))
+    for package in PACKAGES:
+        common.build_deb(bench, package)
+    common.install_deb(bench, *PACKAGES)
+    common.plant(bench, common.Files(bench.accounts.admin.name, [f"{folder}/data.bin" for folder in LEFTOVER_FOLDERS],
+                                     size=1024), age_seconds=DOWNLOADS_AGE_SECONDS)
+    now = int(bench.user("date +%s"))
+    common.write_store(bench, common.HISTORY, [
+        {"version": 1, "kind": apps.UNINSTALL_KIND, "time": now - (OPERATIONS - rank) * HOUR_SECONDS, "source": "deb",
+         "name": f"Appli {rank:02}", "packages": [f"appli-{rank:02}"], "freedBytes": 1_000_000, "dataRemoved": False}
+        for rank in range(OPERATIONS)])
+
+
+def open_downloads(bench: Bench) -> None:
+    common.open_screen(bench, DOWNLOADS)
+    bench.ui.wait(pattern="^download-", role="check-box")
+
+
+def open_applications(bench: Bench) -> None:
+    """Back from the leftovers: a click on the tab already shown changes nothing, which the driver refuses."""
+    apps.open_page(bench)
+    bench.ui.click(INSTALLED_TAB, role=apps.TAB)
+
+
+def open_leftovers(bench: Bench) -> None:
+    apps.open_tab(bench, apps.LEFTOVERS_TAB, apps.LEFTOVERS_SHOWN)
+
+
+def analyze_disk(bench: Bench) -> None:
+    storage_history.analyze_home(bench)
+    bench.ui.wait(pattern=LARGE_FOLDER, role="list-item")
+    bench.ui.click(pattern=LARGE_FOLDER, role="list-item")
+    bench.ui.wait(pattern=LARGE_FILE, role="list-item")
+
+
+def open_disk(bench: Bench) -> None:
+    common.open_screen(bench, storage_history.DISK_USAGE)
+    bench.ui.wait(pattern=LARGE_FILE, role="list-item")
+
+
+def open_activity(bench: Bench) -> None:
+    common.open_screen(bench, ACTIVITY)
+
+
+SCREENS = (
+    *(Screen(name, lambda bench, name=name: files.search(bench, name),
+             lambda bench, name=name: common.open_screen(bench, name), boxes=True)
+      for name in (files.DUPLICATES, files.LARGE_FILES)),
+    Screen(DOWNLOADS, open_downloads, open_downloads, boxes=True),
+    Screen(apps.PAGE, apps.open_page, open_applications),
+    Screen(apps.LEFTOVERS, open_leftovers, open_leftovers),
+    Screen(storage_history.DISK_USAGE, analyze_disk, open_disk),
+    Screen(ACTIVITY, open_activity, open_activity),
+)
 
 
 def run(bench: Bench) -> None:
     plant(bench)
     orca = Orca(bench)
     bench.launch_app()
-    for screen in (files.DUPLICATES, files.LARGE_FILES):
-        files.search(bench, screen)
-        walk(bench, orca, screen)
-    for screen in (files.DUPLICATES, files.LARGE_FILES):
-        common.open_screen(bench, screen)
-        walk(bench, orca, f"{screen}, back")
+    for screen in SCREENS:
+        screen.first(bench)
+        walk(bench, orca, screen.name, boxes=screen.boxes)
+    for screen in SCREENS:
+        screen.again(bench)
+        walk(bench, orca, f"{screen.name}, back", boxes=screen.boxes)
+    common.open_screen(bench, files.LARGE_FILES)
     filter_menu(bench, orca)
     bench.screenshot("orca")

@@ -1,9 +1,10 @@
 //! What every long list is held to: the line chosen with the keyboard shows
-//! whole, wherever the keys or the wheel took the list.
+//! whole, wherever the keys or the wheel took the list, and a screen reader
+//! can tell which one it is.
 
 use std::time::Duration;
 
-use i_slint_backend_testing::ElementHandle;
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementRoot as _};
 use slint::ComponentHandle as _;
 use slint::platform::{Key, WindowEvent};
 
@@ -98,6 +99,74 @@ impl KeyboardList<'_> {
             });
         i_slint_backend_testing::mock_elapsed_time(SCROLLED);
         slint::platform::update_timers_and_animations();
+    }
+
+    /// What the backend finds the keyboard's line by (`accessible-delegate-focus`,
+    /// which nothing here can read): the list says how many lines it has, each
+    /// line in view its place, and nothing it reads stands between them.
+    pub(crate) fn says_the_place_of_each_line(&self) {
+        let lists = self
+            .window
+            .root_element()
+            .query_descendants()
+            .match_accessible_role(AccessibleRole::List)
+            .match_predicate(|list| list.accessible_item_count().is_some())
+            .find_all();
+        let [list] = lists.as_slice() else {
+            panic!("{}: {} lists say their lines", self.view, lists.len());
+        };
+        assert_eq!(list.accessible_item_count(), Some(self.lines));
+        let is_line = |element: &ElementHandle| {
+            matches!(
+                element.accessible_role(),
+                Some(AccessibleRole::ListItem | AccessibleRole::Checkbox)
+            )
+        };
+        let between = list
+            .query_descendants()
+            .match_predicate(move |element| {
+                element.accessible_role() != Some(AccessibleRole::None)
+                    && !is_line(element)
+                    && element
+                        .query_descendants()
+                        .match_predicate(is_line)
+                        .find_first()
+                        .is_some()
+            })
+            .find_first();
+        assert!(
+            between.is_none(),
+            "{}: {:?} between the list and its lines",
+            self.view,
+            between.and_then(|element| element.accessible_role())
+        );
+        for (key, reached) in [(Key::End, self.lines - 1), (Key::Home, 0)] {
+            self.press_to(key, reached);
+            let places: Vec<usize> = self
+                .view()
+                .query_descendants()
+                .match_predicate(is_line)
+                .find_all()
+                .iter()
+                .map(|line| {
+                    let label = line.accessible_label().unwrap();
+                    let place = line
+                        .accessible_item_index()
+                        .unwrap_or_else(|| panic!("{}: no place for {label}", self.view));
+                    assert!(
+                        label.contains(&(self.words)(place)),
+                        "{}: {label} at {place}",
+                        self.view
+                    );
+                    place
+                })
+                .collect();
+            assert!(
+                places.contains(&reached),
+                "{}: {reached} not in {places:?}",
+                self.view
+            );
+        }
     }
 
     /// From its first line: each key through the whole list, then from

@@ -385,6 +385,10 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | EVO-002 | La liste d'un fichier de relevés : le disque, ce qui a grossi, ce qui a maigri | `storage-history.json` posé d'avance, relance → lignes et tailles | `storage_history` | oui |
 | EVO-003 | Un dossier réanalysé seul dans Espace disque n'est jamais un relevé | « Actualiser » → fichier identique à l'octet | `storage_history` | oui |
 | EVO-004 | « Arrêter le suivi… » demande, puis efface le fichier ; « Annuler » garde tout | « Annuler », puis « Arrêter et effacer » → fichier absent | `storage_history` | oui |
+| EVO-005 | Suivi commencé : un relevé est pris au lancement au bout de 7 jours | horloge avancée de 7 jours, relance → deux relevés, `trigger` `Launch` et 2 fils dans le journal | `storage_history` | oui |
+| EVO-006 | À 6 jours, le lancement ne relève rien | horloge avancée de 6 jours, relance → fichier identique à l'octet | `storage_history` | oui |
+| EVO-007 | Sans suivi, le lancement ne lit rien et n'écrit rien | suivi effacé, relance → `storage-history.json` absent, aucun relevé dans le journal | `storage_history` | oui |
+| EVO-008 | Durée du relevé du lancement, cache disque vidé (mesure, pas un seuil) | cache vidé avant la relance d'EVO-005 → durée notée | `storage_history` | oui |
 
 ### CRB : corbeille
 
@@ -631,7 +635,7 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 | DBL | 15 | 0 |
 | GRF | 7 | 0 |
 | CRB | 8 | 1 |
-| EVO | 4 | 0 |
+| EVO | 8 | 0 |
 | DSK | 9 | 0 |
 | SAN | 7 | 0 |
 | APP | 18 | 0 |
@@ -644,7 +648,7 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 | LNG | 6 | 0 |
 | CLV | 10 | 0 |
 | PKG | 10 | 0 |
-| **Total** | **387** | **13** |
+| **Total** | **391** | **13** |
 
 INV se répartit en 8 (invariant 1), 9 (2), 10 (3), 8 (4), 6 (5), 9 (6), 19 (7).
 

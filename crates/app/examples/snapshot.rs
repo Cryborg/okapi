@@ -3856,7 +3856,7 @@ fn draw_storage(
                 .iter()
                 .map(|(bytes, y)| ui::StorageMark {
                     size: size(*bytes),
-                    y: *y as f32,
+                    y: pixels(*y),
                 })
                 .collect(),
         ));
@@ -3865,7 +3865,7 @@ fn draw_storage(
                 .iter()
                 .map(|(number, x)| ui::StorageDate {
                     day: day(*number),
-                    x: *x as f32,
+                    x: pixels(*x),
                 })
                 .collect(),
         ));
@@ -3873,8 +3873,8 @@ fn draw_storage(
             plot.gap_ends
                 .iter()
                 .map(|(x, y)| ui::StorageDot {
-                    x: *x as f32,
-                    y: *y as f32,
+                    x: pixels(*x),
+                    y: pixels(*y),
                 })
                 .collect(),
         ));

@@ -53,7 +53,7 @@ REASONS = {REMOVED: ("removed", None), GONE: ("gone", None), RECENT: (KEPT, "rec
 HOME = "Accueil"
 RECLAIMABLE = "Récupérable"
 FREED_SINCE = "libérés"
-HISTORY_PAGE = "Historique"
+HISTORY_PAGE = "Activité"
 HISTORY_ITEM_PATTERN = r"^Nettoyage, .+ libérés"
 
 

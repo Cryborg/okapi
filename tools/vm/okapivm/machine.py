@@ -28,6 +28,8 @@ SSH_CONTROL_PERSIST_SECONDS = 120
 QUIT_TIMEOUT_SECONDS = 30
 QUIT_POLL_SECONDS = 0.2
 QMP_TIMEOUT_SECONDS = 30
+UNPLUG_TIMEOUT_SECONDS = 10
+USB_CONTROLLER = "usb"
 ABSOLUTE_MAXIMUM = 0x7FFF
 
 
@@ -64,6 +66,8 @@ def qemu_command(name: str, disk: Path, firmware_variables: Path, ssh_port: int,
         "-device", "virtio-rng-pci",
         # An absolute pointer: QMP then clicks at a place of the screen.
         "-device", "virtio-tablet-pci",
+        # Where a key is plugged in, and pulled out, while the machine runs.
+        "-device", f"qemu-xhci,id={USB_CONTROLLER}",
         "-display", "none",
         "-serial", f"file:{serial_log}",
         "-qmp", f"unix:{qmp_socket},server=on,wait=off",
@@ -253,6 +257,31 @@ class Machine:
         """Sets the critical warning of the NVMe disk, its bits as in the disk's own log."""
         self._execute("qom-set", path=f"/machine/peripheral/{NVME_DEVICE}", property="smart_critical_warning",
                       value=warnings)
+
+    def plug_key(self, name: str, size_bytes: int | None = None) -> str:
+        """Plugs a USB key in: a new one of `size_bytes`, or the one of that name pulled out before. Its device."""
+        image = self.directory / f"{name}.key"
+        if size_bytes is not None:
+            with image.open("wb") as key:
+                key.truncate(size_bytes)
+        self._execute("blockdev-add", driver="raw", **{"node-name": name},
+                      file={"driver": "file", "filename": str(image)})
+        self._execute("device_add", driver="usb-storage", id=name, bus=f"{USB_CONTROLLER}.0", drive=name, serial=name)
+        return f"/dev/disk/by-id/usb-QEMU_QEMU_HARDDISK_{name}-0:0"
+
+    def pull_key(self, name: str) -> None:
+        """Pulls a key out at once, as a hand does: what the guest had not written to it is lost."""
+        self._execute("device_del", id=name)
+        deadline = time.monotonic() + UNPLUG_TIMEOUT_SECONDS
+        while True:
+            try:
+                self._execute("blockdev-del", **{"node-name": name})
+                return
+            except MachineError:
+                # In use as long as the device goes.
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(QUIT_POLL_SECONDS)
 
     def _ssh_options(self) -> list[str]:
         return [

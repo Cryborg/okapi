@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import shlex
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -121,6 +122,12 @@ FAKE_BROWSER_STUBBORN = "--stubborn"
 FAKE_BROWSER_STUBBORN_KILL = "SIGKILL"
 FAKE_BROWSER_POLLS = 50
 FAKE_BROWSER_POLL_SECONDS = 0.1
+# Under the entries that scroll, always in view.
+SIDEBAR_FOOT = "À propos"
+ABOVE_THE_FOOT = 200
+# More notches than the sidebar has room to scroll.
+SIDEBAR_STEPS = 10
+SCROLL_SECONDS = 0.5
 # The sidebar's pages that sit in a group, which may be closed.
 SIDEBAR_GROUPS = {
     "Nettoyeur": "Nettoyage",
@@ -133,6 +140,8 @@ SIDEBAR_GROUPS = {
     "Gros fichiers": "Stockage",
     "Téléchargements": "Stockage",
     "Santé des disques": "Stockage",
+    "Activité": "Historique",
+    "Corbeille": "Historique",
 }
 
 
@@ -198,11 +207,26 @@ def check_kept(bench: Bench, *groups: Files) -> None:
     bench.check(not missing, f"the files are still there (missing: {missing})")
 
 
+def shown_in_sidebar(bench: Bench, label: str) -> bool:
+    """Whether the sidebar has the button `label`, scrolled to it: with every
+    group open it is higher than the screen, and has no node for what is out of view."""
+    for steps in (0, -SIDEBAR_STEPS, SIDEBAR_STEPS):
+        if steps:
+            x, y = bench.ui.center(bench.ui.node(SIDEBAR_FOOT, role="button"))
+            bench.scroll_at(x, y - ABOVE_THE_FOOT, steps)
+            time.sleep(SCROLL_SECONDS)
+        if bench.ui.find(label, role="button"):
+            return True
+    return False
+
+
 def open_screen(bench: Bench, page: str) -> None:
     """Goes to a page of the sidebar by its name, opening its group if it is closed."""
     group = SIDEBAR_GROUPS.get(page)
-    if group is not None and not bench.ui.find(page, role="button"):
+    if not shown_in_sidebar(bench, page) and group is not None:
+        shown_in_sidebar(bench, group)
         bench.ui.click(group, role="button")
+        shown_in_sidebar(bench, page)
     bench.ui.click(page, role="button")
     bench.ui.wait(page, role="button", state=SELECTED)
 

@@ -89,5 +89,5 @@ def warn_of_nvme(bench: Bench, warnings: int) -> None:
 
 def reopen(bench: Bench) -> None:
     """The page left and opened again, which reads the disks anew."""
-    common.open_screen(bench, "Historique")
+    common.open_screen(bench, "Activité")
     common.open_screen(bench, PAGE)

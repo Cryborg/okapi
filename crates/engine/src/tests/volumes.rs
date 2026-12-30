@@ -9,7 +9,7 @@ use super::trash::{Bin, DAY};
 use super::*;
 use crate::clean::{CleanResult, KeepReason};
 use crate::report::Origin;
-use crate::volumes::{Volume, locate};
+use crate::volumes::{Volume, VolumeTrashFolder, locate, volume_trashes_in};
 
 /// How the folders that stand for the top of a volume are named.
 const DISK: &str = "disk";
@@ -421,4 +421,44 @@ fn another_volume_in_the_place_of_the_one_scanned_keeps_its_entries() {
         },
     );
     assert_eq!(results, [CleanResult::Kept(KeepReason::Replaced); 2]);
+}
+
+#[test]
+fn the_trashes_of_volumes_are_listed_without_any_rule() {
+    use okapi_platform::{Device, Mount, MountClass, MountList};
+
+    let fixture = Fixture::new();
+    let files = fixture.directory(&format!("{}/files", own_trash(&fixture, DISK)));
+    fixture.directory("disk without any");
+    fixture.directory(&format!("{}/files", own_trash(&fixture, "disk of a share")));
+    let mount = |id: u32, name: &str, filesystem: &str, class: MountClass| Mount {
+        id,
+        device: Device {
+            major: 8,
+            minor: id,
+        },
+        root: PathBuf::from("/"),
+        mount_point: fixture.path(name),
+        filesystem: filesystem.to_owned(),
+        source: format!("/dev/sd{id}"),
+        class,
+    };
+    let list = |malformed| MountList {
+        mounts: vec![
+            mount(1, DISK, "vfat", MountClass::Block),
+            mount(2, "disk without any", "ext4", MountClass::Block),
+            mount(3, "disk of a share", "nfs4", MountClass::Network),
+        ],
+        malformed,
+    };
+    let user = user(&fixture);
+    assert_eq!(
+        volume_trashes_in(Some(user), || Ok(list(0)), readers()),
+        [VolumeTrashFolder {
+            mount_point: fixture.path(DISK),
+            identity: file_identity(&fs::metadata(&files).unwrap()).unwrap(),
+            files,
+        }]
+    );
+    assert_eq!(volume_trashes_in(Some(user), || Ok(list(1)), readers()), []);
 }

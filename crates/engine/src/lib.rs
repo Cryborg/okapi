@@ -44,6 +44,7 @@ pub use report::{
 };
 pub use scan::{DefaultChoice, scan, scan_watched};
 pub use size::{ByteSize, SizeUnit};
+pub use volumes::{VolumeTrashFolder, volume_trashes};
 pub use walk::is_third_party;
 pub use watch::{Cancel, Progress, Watch};
 

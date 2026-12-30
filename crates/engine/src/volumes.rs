@@ -97,6 +97,19 @@ pub(crate) fn volumes<'a>(
     if !options.chooses(&[Origin::of_target(rule)]) {
         return Vec::new();
     }
+    mount_points(user, read_mounts)
+        .into_iter()
+        .map(|mount_point| Volume { rule, mount_point })
+        .collect()
+}
+
+/// Where the volumes whose trash may be looked at for `user` are mounted, in
+/// the table of mounts `read_mounts` reads: none for root nor for a user
+/// unknown, nor when the table is not read whole.
+fn mount_points(
+    user: Option<u32>,
+    read_mounts: impl FnOnce() -> io::Result<MountList>,
+) -> Vec<PathBuf> {
     if user.is_none_or(|user| user == ROOT_USER) {
         tracing::info!(
             ?user,
@@ -121,7 +134,7 @@ pub(crate) fn volumes<'a>(
         return Vec::new();
     }
     let mut refused: BTreeMap<MountRefusal, usize> = BTreeMap::new();
-    let volumes: Vec<Volume<'_>> = list
+    let volumes: Vec<PathBuf> = list
         .mounts
         .iter()
         .filter(|mount| match retained(mount, &list.mounts) {
@@ -135,10 +148,7 @@ pub(crate) fn volumes<'a>(
                 false
             }
         })
-        .map(|mount| Volume {
-            rule,
-            mount_point: mount.mount_point.clone(),
-        })
+        .map(|mount| mount.mount_point.clone())
         .collect();
     tracing::info!(
         mounts = list.mounts.len(),
@@ -148,6 +158,50 @@ pub(crate) fn volumes<'a>(
         "volumes whose trash is looked at"
     );
     volumes
+}
+
+/// The `files` folder of a trash of the user's, at the top of a mounted
+/// volume.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VolumeTrashFolder {
+    /// Where the volume is mounted: what a relative `Path` of its
+    /// `.trashinfo` starts from.
+    pub mount_point: PathBuf,
+    pub files: PathBuf,
+    /// The same for two mounts of one volume.
+    pub identity: FileIdentity,
+}
+
+/// The trashes `user` has on the mounted volumes: those a scan looks at,
+/// whatever the rules, the options and the exclusions, which only say what
+/// may be removed.
+#[must_use]
+pub fn volume_trashes(user: Option<u32>) -> Vec<VolumeTrashFolder> {
+    volume_trashes_in(user, okapi_platform::mounts, Readers::SYSTEM)
+}
+
+/// [`volume_trashes`], in the table of mounts `read_mounts` reads, by
+/// `readers`.
+pub(crate) fn volume_trashes_in(
+    user: Option<u32>,
+    read_mounts: impl FnOnce() -> io::Result<MountList>,
+    readers: Readers,
+) -> Vec<VolumeTrashFolder> {
+    let Some(account) = user else {
+        return Vec::new();
+    };
+    mount_points(user, read_mounts)
+        .into_iter()
+        .flat_map(|mount_point| {
+            locate(&mount_point, account, &Exclusions::none(), readers)
+                .into_iter()
+                .map(move |(files, identity)| VolumeTrashFolder {
+                    mount_point: mount_point.clone(),
+                    files,
+                    identity,
+                })
+        })
+        .collect()
 }
 
 /// Why a trash at the top of a volume is left alone.

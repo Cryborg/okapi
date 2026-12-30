@@ -1516,3 +1516,55 @@ fn a_part_that_is_a_real_mount_is_entered_and_its_folders_read_again() {
     let below = scan.view(entered.id).unwrap().children;
     assert!(below.iter().any(|child| scan.files(child.id).is_ok()));
 }
+
+/// What [`UsageScan::folders`] gives, by path.
+fn folders(scan: &UsageScan, levels: usize) -> Vec<(PathBuf, u64)> {
+    let mut folders = scan.folders(levels);
+    folders.sort();
+    folders
+}
+
+#[test]
+fn the_folders_of_an_analysis_are_given_three_levels_deep_and_no_deeper() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    file(&root.join("f"), 1);
+    file(&root.join("a/f"), 2);
+    file(&root.join("a/b/c/d/f"), 4);
+    fs::create_dir(root.join("empty")).unwrap();
+    // Takes more on disk than its length says.
+    fs::write(root.join("a/tiny"), [0; 100]).unwrap();
+    let scan = analyzed(root, 4);
+    let expected = |paths: &[&str]| -> Vec<(PathBuf, u64)> {
+        paths
+            .iter()
+            .map(|path| (path.into(), oracle(&root.join(path)).allocated))
+            .collect()
+    };
+    assert_eq!(
+        folders(&scan, 3),
+        expected(&["a", "a/b", "a/b/c", "empty"]),
+        "what is deeper counts in the folders above it"
+    );
+    assert_eq!(folders(&scan, 1), expected(&["a", "empty"]));
+    assert_eq!(folders(&scan, 0), []);
+}
+
+#[test]
+fn a_folder_on_another_disk_weighs_nothing() {
+    let system = system();
+    let root = system.path();
+    let scan = analyzed_system(root, Extent::Disk);
+    let folders = folders(&scan, 2);
+    let of = |path: &str| {
+        let found = folders.iter().find(|(folder, _)| folder == Path::new(path));
+        found.map(|(_, size)| *size)
+    };
+    assert_eq!(of("usb"), Some(0));
+    assert_eq!(of("home/export"), Some(0));
+    assert_eq!(
+        of("home/ana"),
+        Some(oracle(&root.join("home/ana")).allocated),
+        "a part of the same disk counts"
+    );
+}

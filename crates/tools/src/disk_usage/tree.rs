@@ -9,6 +9,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io;
+use std::path::PathBuf;
 use std::time::Instant;
 
 use okapi_platform::FileIdentity;
@@ -732,6 +733,25 @@ impl Tree {
             .filter_map(|child| self.node(child))
             .map(|child| child.name.clone())
             .collect()
+    }
+
+    /// Each directory below the root, at most `levels` below it: its path
+    /// from the root, and what it takes on disk.
+    pub(crate) fn folders(&self, levels: usize) -> Vec<(PathBuf, u64)> {
+        let mut folders = Vec::new();
+        let mut pending = vec![(NodeId::ROOT, PathBuf::new(), 0)];
+        while let Some((above, path, level)) = pending.pop() {
+            if level == levels {
+                continue;
+            }
+            for id in self.children(above) {
+                let Some(node) = self.node(id) else { continue };
+                let path = path.join(&node.name);
+                folders.push((path.clone(), node.total.allocated));
+                pending.push((id, path, level + 1));
+            }
+        }
+        folders
     }
 
     /// The names from the root (excluded) down to `id`.

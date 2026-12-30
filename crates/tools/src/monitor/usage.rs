@@ -134,7 +134,7 @@ mod tests {
         Process {
             pid,
             name: "tool".to_owned(),
-            resident_bytes: 1,
+            memory_bytes: 1,
             started,
             busy,
             cgroup: None,

@@ -29,9 +29,9 @@ pub enum ApplicationName {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApplicationMemory {
     pub name: ApplicationName,
-    /// Resident memory: pages shared between processes count in each, so
-    /// these never add up to the memory used.
-    pub resident_bytes: u64,
+    /// Memory resident and in the swap: pages shared between processes count
+    /// in each, so these never add up to the memory used.
+    pub memory_bytes: u64,
     pub processes: usize,
 }
 
@@ -60,7 +60,7 @@ pub struct ApplicationUse {
     /// first one (after a pause too) or when no time passed.
     pub processor: Option<f64>,
     /// Counted as in [`ApplicationMemory`].
-    pub resident_bytes: u64,
+    pub memory_bytes: u64,
     pub processes: Vec<ProcessUse>,
 }
 
@@ -70,7 +70,7 @@ pub struct ProcessUse {
     pub pid: u32,
     pub name: String,
     pub processor: Option<f64>,
-    pub resident_bytes: u64,
+    pub memory_bytes: u64,
 }
 
 /// What every application uses.
@@ -105,10 +105,10 @@ fn by_application(
     applications
 }
 
-fn resident_bytes(processes: &[&Process]) -> u64 {
+fn memory_bytes(processes: &[&Process]) -> u64 {
     processes
         .iter()
-        .fold(0, |sum, process| sum.saturating_add(process.resident_bytes))
+        .fold(0, |sum, process| sum.saturating_add(process.memory_bytes))
 }
 
 /// The [`TOP_APPLICATIONS`] heaviest applications of `processes`, heaviest
@@ -121,12 +121,12 @@ pub(crate) fn heaviest(
         .into_iter()
         .map(|(name, processes)| ApplicationMemory {
             name,
-            resident_bytes: resident_bytes(&processes),
+            memory_bytes: memory_bytes(&processes),
             processes: processes.len(),
         })
         .collect();
     // Stable: equal ones keep the order of their names.
-    applications.sort_by_key(|application| Reverse(application.resident_bytes));
+    applications.sort_by_key(|application| Reverse(application.memory_bytes));
     applications.truncate(TOP_APPLICATIONS);
     applications
 }
@@ -150,14 +150,14 @@ pub(crate) fn uses(
                 .sum::<Option<f64>>()
                 // Every process is read a little after the processors' time.
                 .map(|share| share.min(1.0)),
-            resident_bytes: resident_bytes(&processes),
+            memory_bytes: memory_bytes(&processes),
             processes: processes
                 .into_iter()
                 .map(|process| ProcessUse {
                     pid: process.pid,
                     name: one_line(&process.name),
                     processor: share_of(process),
-                    resident_bytes: process.resident_bytes,
+                    memory_bytes: process.memory_bytes,
                 })
                 .collect(),
         })
@@ -229,7 +229,7 @@ mod tests {
         Process {
             pid: 1,
             name: name.to_owned(),
-            resident_bytes: bytes,
+            memory_bytes: bytes,
             started: 1,
             busy: 0,
             cgroup: unit.map(|unit| {
@@ -301,27 +301,27 @@ mod tests {
             [
                 ApplicationMemory {
                     name: ApplicationName::Desktop("Firefox".to_owned()),
-                    resident_bytes: 800,
+                    memory_bytes: 800,
                     processes: 2,
                 },
                 ApplicationMemory {
                     name: ApplicationName::Desktop("Google Chrome".to_owned()),
-                    resident_bytes: 500,
+                    memory_bytes: 500,
                     processes: 2,
                 },
                 ApplicationMemory {
                     name: ApplicationName::Process("gnome-shell".to_owned()),
-                    resident_bytes: 400,
+                    memory_bytes: 400,
                     processes: 1,
                 },
                 ApplicationMemory {
                     name: ApplicationName::Process("cupsd".to_owned()),
-                    resident_bytes: 50,
+                    memory_bytes: 50,
                     processes: 1,
                 },
                 ApplicationMemory {
                     name: ApplicationName::Process("tool".to_owned()),
-                    resident_bytes: 50,
+                    memory_bytes: 50,
                     processes: 1,
                 },
             ],
@@ -336,8 +336,8 @@ mod tests {
             .collect();
         let top = heaviest(&processes, desktop);
         assert_eq!(top.len(), TOP_APPLICATIONS);
-        assert_eq!(top[0].resident_bytes, 12);
-        assert_eq!(top[9].resident_bytes, 3);
+        assert_eq!(top[0].memory_bytes, 12);
+        assert_eq!(top[9].memory_bytes, 3);
     }
 
     #[test]
@@ -352,11 +352,11 @@ mod tests {
             process.pid = pid;
         }
         let shares = HashMap::from([(7, 0.125), (8, 0.25), (9, 0.5)]);
-        let part = |pid, name: &str, processor, resident_bytes| ProcessUse {
+        let part = |pid, name: &str, processor, memory_bytes| ProcessUse {
             pid,
             name: name.to_owned(),
             processor,
-            resident_bytes,
+            memory_bytes,
         };
         assert_eq!(
             uses(&processes, Some(&shares), desktop),
@@ -364,7 +364,7 @@ mod tests {
                 ApplicationUse {
                     name: ApplicationName::Desktop("Google Chrome".to_owned()),
                     processor: Some(0.75),
-                    resident_bytes: 500,
+                    memory_bytes: 500,
                     processes: vec![
                         part(8, "chrome", Some(0.25), 300),
                         part(9, "chrome", Some(0.5), 200),
@@ -373,7 +373,7 @@ mod tests {
                 ApplicationUse {
                     name: ApplicationName::Process("tool".to_owned()),
                     processor: Some(0.125),
-                    resident_bytes: 50,
+                    memory_bytes: 50,
                     processes: vec![part(7, "tool", Some(0.125), 50)],
                 },
             ]

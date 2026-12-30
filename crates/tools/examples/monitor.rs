@@ -42,7 +42,7 @@ fn main() {
                     println!(
                         "{:>6.2} % {:>6} MB {:>3} {:?}",
                         used(application) * 100.0,
-                        application.resident_bytes / 1_000_000,
+                        application.memory_bytes / 1_000_000,
                         application.processes.len(),
                         application.name,
                     );

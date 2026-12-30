@@ -862,7 +862,7 @@ mod tests {
                     processes: vec![Process {
                         pid: 1,
                         name: "chrome".to_owned(),
-                        resident_bytes: 30,
+                        memory_bytes: 30,
                         started: 1,
                         busy: 0,
                         cgroup: Some("/app.slice/app-com.google.Chrome-1.scope".to_owned()),
@@ -1276,7 +1276,7 @@ mod tests {
                     processes: vec![Process {
                         pid: 7,
                         name: "tool".to_owned(),
-                        resident_bytes: 30,
+                        memory_bytes: 30,
                         started: 1,
                         busy: busy.load(Ordering::SeqCst),
                         cgroup: None,
@@ -1337,7 +1337,7 @@ mod tests {
         let first = |when: &str| {
             let (applications, throughput) = uses_and_throughput(&readings);
             assert_eq!(applications[0].processor, None, "{when}");
-            assert_eq!(applications[0].resident_bytes, 30, "{when}");
+            assert_eq!(applications[0].memory_bytes, 30, "{when}");
             assert_eq!(throughput, None, "{when}");
         };
         watch(&sampler, &monitor);

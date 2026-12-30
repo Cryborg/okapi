@@ -411,6 +411,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | MON-002 | Quitter l'écran arrête les relevés | lecture du journal | `monitor` | oui |
 | MON-003 | Le journal dit l'écran affiché | lecture du journal | `monitor` | oui |
 | MON-004 | Les trois cartes donnent leurs chiffres | description de chaque carte | `monitor` | oui |
+| MON-005 | Un programme poussé dans l'espace d'échange garde sa mémoire | fichier d'échange de 512 Mo, mémoire du programme reprise par le noyau (`memory.reclaim`) | `monitor` | oui |
 
 ### PRO : protection
 

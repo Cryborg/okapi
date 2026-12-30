@@ -7,8 +7,8 @@ use super::capped::read_capped;
 const MEMINFO: &str = "/proc/meminfo";
 #[cfg(target_os = "linux")]
 const MEMINFO_LIMIT: usize = 64 * 1024;
-/// `/proc/meminfo` counts in kibibytes.
-const KIBIBYTE: u64 = 1024;
+/// `/proc/meminfo` and `/proc/<pid>/status` count in kibibytes.
+pub(super) const KIBIBYTE: u64 = 1024;
 
 /// The memory of the machine, in bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

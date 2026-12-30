@@ -1,14 +1,16 @@
 use std::io;
 
+use super::memory::KIBIBYTE;
+
 /// A process, the memory it holds and the processor time it took.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Process {
     pub pid: u32,
     /// Its name as the kernel keeps it (`comm`, cut at 15 bytes).
     pub name: String,
-    /// Its resident memory, in bytes: shared pages are counted in every
-    /// process that maps them.
-    pub resident_bytes: u64,
+    /// Its memory, resident and in the swap, in bytes: a shared page counts
+    /// in every process that maps it.
+    pub memory_bytes: u64,
     /// When it started, in clock ticks since the system did: with `pid`, it
     /// tells a process from a later one given the same number.
     pub started: u64,
@@ -123,9 +125,32 @@ pub(crate) fn process_time(stat: &[u8]) -> Option<ProcessTime> {
     })
 }
 
-/// The resident pages of a `statm` line (its second field).
-pub(crate) fn resident_pages(statm: &str) -> Option<u64> {
-    statm.split_whitespace().nth(1)?.parse().ok()
+/// The memory a `status` file tells, resident and in the swap, in bytes;
+/// `None` when the process holds none, as a kernel thread. Read as bytes: the
+/// name in it may be cut within a character.
+pub(crate) fn held_bytes(status: &[u8]) -> io::Result<Option<u64>> {
+    let Some(resident) = kibibytes(status, "VmRSS:")? else {
+        return Ok(None);
+    };
+    let swapped = kibibytes(status, "VmSwap:")?.unwrap_or(0);
+    let held = resident.saturating_add(swapped).saturating_mul(KIBIBYTE);
+    Ok((held > 0).then_some(held))
+}
+
+/// The number of kibibytes on the line of `status` that `key` begins, if any.
+fn kibibytes(status: &[u8], key: &str) -> io::Result<Option<u64>> {
+    status
+        .split(|&byte| byte == b'\n')
+        .find_map(|line| line.strip_prefix(key.as_bytes()))
+        .map(|value| {
+            std::str::from_utf8(value)
+                .ok()
+                .and_then(|value| value.split_whitespace().next()?.parse().ok())
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidData, format!("`{key}` in status"))
+                })
+        })
+        .transpose()
 }
 
 /// The unified (v2) cgroup path of a `cgroup` file: its `0::` line.
@@ -140,12 +165,12 @@ mod linux {
 
     use super::super::capped::{read_capped, read_capped_bytes};
     use super::{
-        Process, ProcessList, ProcessTime, io, lineage_whole, parent_pid, process_time,
-        resident_pages, unified_cgroup,
+        Process, ProcessList, ProcessTime, held_bytes, io, lineage_whole, parent_pid, process_time,
+        unified_cgroup,
     };
 
     const PROC: &str = "/proc";
-    const STATM_LIMIT: usize = 512;
+    const STATUS_LIMIT: usize = 64 * 1024;
     const STAT_LIMIT: usize = 4096;
     const COMM_LIMIT: usize = 64;
     const CGROUP_LIMIT: usize = 16 * 1024;
@@ -187,13 +212,11 @@ mod linux {
     }
 
     pub(super) fn processes() -> io::Result<ProcessList> {
-        let page = u64::try_from(rustix::param::page_size()).unwrap_or(u64::MAX);
-        processes_in(Path::new(PROC), page)
+        processes_in(Path::new(PROC))
     }
 
-    /// The processes of the `proc` filesystem at `root`, of pages of `page`
-    /// bytes.
-    fn processes_in(root: &Path, page: u64) -> io::Result<ProcessList> {
+    /// The processes of the `proc` filesystem at `root`.
+    fn processes_in(root: &Path) -> io::Result<ProcessList> {
         let mut list = ProcessList::default();
         for entry in fs::read_dir(root)? {
             let Ok(entry) = entry else {
@@ -207,7 +230,7 @@ mod linux {
             else {
                 continue;
             };
-            match process(&root.join(pid.to_string()), pid, page) {
+            match process(&root.join(pid.to_string()), pid) {
                 Ok(Some(process)) => list.processes.push(process),
                 Ok(None) => {}
                 Err(error) if gone(&error) => {}
@@ -222,13 +245,11 @@ mod linux {
     }
 
     /// The process at `directory`; `None` when it holds no memory.
-    fn process(directory: &Path, pid: u32, page: u64) -> io::Result<Option<Process>> {
-        let statm = read_capped(&directory.join("statm"), STATM_LIMIT)?;
-        let pages = resident_pages(&statm)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "statm"))?;
-        if pages == 0 {
+    fn process(directory: &Path, pid: u32) -> io::Result<Option<Process>> {
+        let status = read_capped_bytes(&directory.join("status"), STATUS_LIMIT)?;
+        let Some(memory_bytes) = held_bytes(&status)? else {
             return Ok(None);
-        }
+        };
         // Cut at 15 bytes by the kernel, perhaps within a character.
         let name =
             String::from_utf8_lossy(&read_capped_bytes(&directory.join("comm"), COMM_LIMIT)?)
@@ -241,7 +262,7 @@ mod linux {
         Ok(Some(Process {
             pid,
             name,
-            resident_bytes: pages.saturating_mul(page),
+            memory_bytes,
             started,
             busy,
             cgroup: unified_cgroup(&cgroup).map(str::to_owned),
@@ -250,22 +271,25 @@ mod linux {
 
     #[cfg(test)]
     mod tests {
+        use std::collections::BTreeSet;
+
         use super::*;
 
         const STAT: &str = "7 (app) S 1 7 7 0 -1 0 0 0 0 0 40 2 900 900 20 0 1 0 1234 0 5\n";
+        const STATUS: &str = "Name:\tapp\nVmRSS:\t      12 kB\nVmSwap:\t       8 kB\n";
 
         #[test]
         fn a_process_holding_no_memory_is_left_out_before_anything_else_is_read() {
             let directory = tempfile::tempdir().unwrap();
-            fs::write(directory.path().join("statm"), "0 0 0 0 0 0 0\n").unwrap();
+            fs::write(directory.path().join("status"), "Name:\tkthreadd\n").unwrap();
             // No `comm`, `stat` nor `cgroup`: reading them would fail.
-            assert_eq!(process(directory.path(), 7, 4_096).unwrap(), None);
+            assert_eq!(process(directory.path(), 7).unwrap(), None);
         }
 
         #[test]
-        fn a_process_is_read_its_pages_in_bytes_its_name_trimmed() {
+        fn a_process_is_read_its_memory_in_bytes_its_name_trimmed() {
             let directory = tempfile::tempdir().unwrap();
-            fs::write(directory.path().join("statm"), "9 5 3 1 0 2 0\n").unwrap();
+            fs::write(directory.path().join("status"), STATUS).unwrap();
             fs::write(directory.path().join("comm"), "gnome-terminal-\n").unwrap();
             fs::write(directory.path().join("stat"), STAT).unwrap();
             fs::write(
@@ -274,11 +298,11 @@ mod linux {
             )
             .unwrap();
             assert_eq!(
-                process(directory.path(), 7, 4_096).unwrap(),
+                process(directory.path(), 7).unwrap(),
                 Some(Process {
                     pid: 7,
                     name: "gnome-terminal-".to_owned(),
-                    resident_bytes: 20_480,
+                    memory_bytes: 20_480,
                     started: 1_234,
                     busy: 42,
                     cgroup: Some("/app.slice/app-x-1.scope".to_owned()),
@@ -289,46 +313,48 @@ mod linux {
         #[test]
         fn every_process_is_read_a_gone_one_unsaid_an_unreadable_one_counted() {
             let root = tempfile::tempdir().unwrap();
-            let process = |pid: &str, statm: Option<&str>| {
+            let process = |pid: &str, status: Option<&str>| {
                 let directory = root.path().join(pid);
                 fs::create_dir(&directory).unwrap();
-                if let Some(statm) = statm {
-                    fs::write(directory.join("statm"), statm).unwrap();
+                if let Some(status) = status {
+                    fs::write(directory.join("status"), status).unwrap();
                     fs::write(directory.join("comm"), "app\n").unwrap();
                     fs::write(directory.join("stat"), STAT).unwrap();
                     fs::write(directory.join("cgroup"), "0::/\n").unwrap();
                 }
             };
-            process("1", Some("9 5 3 1 0 2 0\n"));
+            process("1", Some(STATUS));
             process("2", None);
-            process("3", Some("x\n"));
-            process("4", Some("9 0 0 0 0 0 0\n"));
-            process("5", Some("9 5 3 1 0 2 0\n"));
+            process("3", Some("VmRSS:\tx kB\n"));
+            process("4", Some("VmRSS:\t0 kB\nVmSwap:\t0 kB\n"));
+            process("5", Some(STATUS));
             fs::write(root.path().join("5/stat"), "5 (app) S 1\n").unwrap();
-            process("self", Some("9 5 3 1 0 2 0\n"));
+            process("6", Some("VmRSS:\t0 kB\nVmSwap:\t8 kB\n"));
+            process("self", Some(STATUS));
             fs::write(root.path().join("cpuinfo"), "").unwrap();
-            let list = processes_in(root.path(), 1).unwrap();
+            let list = processes_in(root.path()).unwrap();
             assert_eq!(
                 list.processes
                     .iter()
                     .map(|process| process.pid)
-                    .collect::<Vec<_>>(),
-                [1],
-                "gone (2), holding nothing (4) and not processes left out"
+                    .collect::<BTreeSet<_>>(),
+                BTreeSet::from([1, 6]),
+                "wholly in the swap (6) kept; gone (2), holding nothing (4) and not processes left out"
             );
             assert_eq!(list.unreadable, 2, "3 and 5 could not be read");
-            assert!(processes_in(&root.path().join("none"), 1).is_err());
+            assert!(processes_in(&root.path().join("none")).is_err());
         }
 
         #[test]
         fn a_name_cut_within_a_character_is_still_read() {
             let directory = tempfile::tempdir().unwrap();
-            fs::write(directory.path().join("statm"), "9 5 3 1 0 2 0\n").unwrap();
+            let status = [b"Name:\tcaf\xC3\n".as_slice(), STATUS.as_bytes()].concat();
+            fs::write(directory.path().join("status"), status).unwrap();
             fs::write(directory.path().join("comm"), b"caf\xC3\n").unwrap();
             let stat = [b"7 (caf\xC3".as_slice(), &STAT.as_bytes()[6..]].concat();
             fs::write(directory.path().join("stat"), stat).unwrap();
             fs::write(directory.path().join("cgroup"), "0::/\n").unwrap();
-            let process = process(directory.path(), 7, 1).unwrap().unwrap();
+            let process = process(directory.path(), 7).unwrap().unwrap();
             assert_eq!(process.name, "caf\u{FFFD}");
             assert_eq!(process.busy, 42);
         }
@@ -347,13 +373,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_resident_pages_and_the_unified_cgroup_are_read() {
+    fn the_memory_held_is_the_resident_one_and_that_in_the_swap_in_bytes() {
+        let held = |status: &[u8]| held_bytes(status).unwrap();
         assert_eq!(
-            resident_pages("1047552 21347 9216 18 0 33280 0\n"),
-            Some(21_347)
+            held(b"Name:\tcaf\xC3\nVmHWM:\t 900 kB\nVmRSS:\t 12 kB\nRssAnon:\t 9 kB\nVmSwap:\t 8 kB\n"),
+            Some(20 * 1024),
+            "the name cut within a character"
         );
-        assert_eq!(resident_pages("0 0 0 0 0 0 0"), Some(0));
-        assert_eq!(resident_pages("12"), None);
+        assert_eq!(held(b"VmRSS:\t 12 kB\n"), Some(12 * 1024));
+        assert_eq!(held(b"VmRSS:\t 0 kB\nVmSwap:\t 8 kB\n"), Some(8 * 1024));
+        assert_eq!(held(b"VmRSS:\t 0 kB\nVmSwap:\t 0 kB\n"), None);
+        assert_eq!(held(b"Name:\tkthreadd\nThreads:\t1\n"), None);
+    }
+
+    #[test]
+    fn a_memory_that_is_not_a_number_is_an_error() {
+        for status in [
+            "VmRSS:\tx kB\n",
+            "VmRSS:\n",
+            "VmRSS:\t1 kB\nVmSwap:\tx kB\n",
+        ] {
+            let error = held_bytes(status.as_bytes()).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{status}");
+        }
+    }
+
+    #[test]
+    fn the_unified_cgroup_is_read() {
         assert_eq!(
             unified_cgroup("0::/user.slice/app.slice/app-x-1.scope\n"),
             Some("/user.slice/app.slice/app-x-1.scope")
@@ -431,7 +477,7 @@ mod tests {
             .iter()
             .find(|process| process.pid == std::process::id())
             .unwrap();
-        assert!(this.resident_bytes > 0);
+        assert!(this.memory_bytes > 0);
         assert_ne!(this.name, "");
         assert!(this.started > 0);
     }

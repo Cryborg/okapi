@@ -274,24 +274,11 @@ pub(crate) fn path_of_uri(uri: &str) -> Option<PathBuf> {
     if !path.starts_with('/') {
         return None;
     }
-    let mut bytes = Vec::with_capacity(path.len());
-    let mut escaped = path.bytes();
-    while let Some(byte) = escaped.next() {
-        let byte = match byte {
-            b'%' => {
-                let digit = |byte: Option<u8>| char::from(byte?).to_digit(16);
-                let value = digit(escaped.next())? << 4 | digit(escaped.next())?;
-                u8::try_from(value).ok()?
-            }
-            // A query or a fragment: never part of a local file's address.
-            b'?' | b'#' => return None,
-            byte => byte,
-        };
-        if byte == 0 {
-            return None;
-        }
-        bytes.push(byte);
+    // A query or a fragment: never part of a local file's address.
+    if path.contains(['?', '#']) {
+        return None;
     }
+    let bytes = okapi_platform::percent_decoded(path.as_bytes())?;
     Some(PathBuf::from(OsString::from_vec(bytes)))
 }
 

@@ -13,10 +13,11 @@ export enum SidebarGroup { cleaning, software, performance, storage, history }
 // Reached with Tab, chosen with Enter or Space, its focus ring visible.
 // Folded, its words go to a tooltip, and the current one keeps a mark on
 // its edge: its background alone would be colour only.
-// A screen of a group (`sub`) shows no icon, its words under the title's. A
-// group's title (`expandable`) opens or closes the group, its chevron says
-// which; closed over the page shown, it shows it as current. Folded, it opens
-// the group's menu, and shows the page it holds whether open or not.
+// A screen of a group (`sub`) shows no icon, its words set in from the
+// title's. A group's title (`expandable`) opens or closes the group, its
+// chevron says which; closed over the page shown, it shows it as current.
+// Folded, it opens the group's menu, and shows the page it holds whether open
+// or not.
 component NavItem inherits Rectangle {
     in property <image> icon;
     in property <string> label;

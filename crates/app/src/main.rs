@@ -576,6 +576,7 @@ fn main() -> ExitCode {
         okapi_platform::state_directory(),
     );
     disk_health.read_if_due();
+    storage_history.read_if_due();
     screen.keep_selections(kept_selections::KeptSelections::start(
         okapi_platform::state_directory(),
     ));

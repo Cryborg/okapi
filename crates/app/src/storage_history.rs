@@ -1,8 +1,8 @@
 //! The storage history screen: how the space used moved from one reading to
 //! the next, and the folders that did it (`okapi_store::StorageHistory`).
 //! Nothing is read nor written before the user starts it. A reading is one
-//! whole analysis of the home folder, asked here or made by the disk usage
-//! screen, taken on a thread of its own.
+//! whole analysis of the home folder, asked here, due as Okapi starts, or made
+//! by the disk usage screen, taken on a thread of its own.
 
 mod plot;
 #[cfg(test)]
@@ -41,6 +41,9 @@ const READER_NAME: &str = "okapi-storage-reading";
 const ANSWER_EVERY: Duration = Duration::from_millis(50);
 /// How often a reading under way looks whether it was stopped.
 const STOP_EVERY: Duration = Duration::from_millis(100);
+/// Nobody waits for the reading of the week: it leaves the machine to the
+/// rest.
+const WEEKLY_THREADS: NonZeroUsize = NonZeroUsize::MIN.saturating_add(1);
 /// Followed for less than a month, every period shows the same.
 const PERIODS_AFTER_DAYS: i32 = 30;
 /// The periods offered, in the order the page shows them.
@@ -111,8 +114,20 @@ pub fn inert() -> StorageHistorySeams {
 enum Trigger {
     /// The user, on this screen.
     Asked,
+    /// Okapi, started a week or more after the last reading.
+    Launch,
     /// An analysis of the home folder by the disk usage screen.
     DiskUsage,
+}
+
+impl Trigger {
+    /// The threads its reading runs on: `most`, unless nobody waits for it.
+    const fn threads(self, most: NonZeroUsize) -> NonZeroUsize {
+        match self {
+            Self::Launch => WEEKLY_THREADS,
+            Self::Asked | Self::DiskUsage => most,
+        }
+    }
 }
 
 /// What an analysis of the home folder found.
@@ -282,8 +297,8 @@ struct State {
     /// The readings, as their file is; `None` until the user starts them.
     history: Option<StorageHistory>,
     unreadable: bool,
-    /// The reading asked here, and the one of the disk usage screen, which
-    /// nothing shows.
+    /// The reading asked here or due at launch, and the one of the disk usage
+    /// screen, which nothing shows.
     asked: Option<Job>,
     overheard: Option<Job>,
     failed: bool,
@@ -367,7 +382,7 @@ impl StorageHistoryScreen {
             }
         };
         shown.on_start(on(Self::start));
-        shown.on_read(on(Self::read));
+        shown.on_read(on(|screen| screen.read(Trigger::Asked)));
         shown.on_stop(on(Self::stop));
         shown.on_erase(on(Self::erase));
         shown.on_open_chosen(on(Self::open_chosen));
@@ -417,9 +432,35 @@ impl StorageHistoryScreen {
             tracing::warn!("home folder analyzed without a root: no reading");
             return;
         };
-        let threads = self.0.borrow().seams.threads;
-        let job = self.spawn(Trigger::DiskUsage, threads, Some(analyzed));
+        let job = self.spawn(Trigger::DiskUsage, Some(analyzed));
         self.0.borrow_mut().overheard = job;
+    }
+
+    /// Takes the reading of the week, when the user follows the disk and it is
+    /// due.
+    pub fn read_if_due(&self) {
+        let due = {
+            let state = self.0.borrow();
+            let Some(history) = &state.history else {
+                tracing::debug!(
+                    unreadable = state.unreadable,
+                    "no weekly reading without readings to follow"
+                );
+                return;
+            };
+            let today = day_number((state.seams.now)(), &state.seams.zone);
+            let due = history.is_due(today);
+            tracing::info!(
+                age_days = history.last().map(|last| today.saturating_sub(last.day)),
+                readings = history.len(),
+                due,
+                "weekly reading decided"
+            );
+            due
+        };
+        if due {
+            self.read(Trigger::Launch);
+        }
     }
 
     /// Stops the readings under way, without waiting for them.
@@ -468,7 +509,7 @@ impl StorageHistoryScreen {
             Ok(history) => {
                 tracing::info!("storage readings started");
                 self.0.borrow_mut().history = Some(history);
-                self.read();
+                self.read(Trigger::Asked);
             }
             Err(error) => {
                 tracing::warn!(%error, "storage readings not started");
@@ -478,12 +519,12 @@ impl StorageHistoryScreen {
         }
     }
 
-    fn read(&self) {
+    /// Takes the reading the page shows, unless one is under way.
+    fn read(&self, trigger: Trigger) {
         if self.0.borrow().asked.is_some() {
             return;
         }
-        let threads = self.0.borrow().seams.threads;
-        let job = self.spawn(Trigger::Asked, threads, None);
+        let job = self.spawn(trigger, None);
         {
             let mut state = self.0.borrow_mut();
             state.failed = job.is_none();
@@ -494,12 +535,8 @@ impl StorageHistoryScreen {
     }
 
     /// Takes a reading on a thread; `None`, traced, when none starts.
-    fn spawn(
-        &self,
-        trigger: Trigger,
-        threads: NonZeroUsize,
-        analyzed: Option<Analyzed>,
-    ) -> Option<Job> {
+    fn spawn(&self, trigger: Trigger, analyzed: Option<Analyzed>) -> Option<Job> {
+        let threads = trigger.threads(self.0.borrow().seams.threads);
         let stopped = Arc::new(AtomicBool::new(false));
         let reader = {
             let state = self.0.borrow();

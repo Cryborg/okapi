@@ -9,9 +9,9 @@ import {
     ActionButton, Badge, ButtonKind, Card, CheckMark, Detail, Footer, FocusRing, Icon, LineScroll, LoadingWheel, ModalFrame,
     ScrolledList, SilentDetail, SortHeader, Title,
 } from "widgets.slint";
-import { ChosenDownload, CutName, DownloadRow, Downloads, DownloadsSort, DownloadsState, KeptDownload } from "downloads-model.slint";
+import { ChosenDownload, DownloadRow, Downloads, DownloadsSort, DownloadsState, KeptDownload } from "downloads-model.slint";
 import { FileKindShown, ReceiptWhy, ToolRefusal } from "user-files-model.slint";
-import { FileWords, FilterChoice, FilterList, FilterMenu, ReceiptWords, RefusalBanner, ResultState } from "user-files.slint";
+import { FileWords, FilterChoice, FilterList, FilterMenu, NameLine, ReceiptWords, RefusalBanner, ResultState } from "user-files.slint";
 
 // What the screen says, the same for the eye and the ear.
 global DownloadsWords {
@@ -89,32 +89,6 @@ global DownloadsWords {
             Downloads.current = index;
             Downloads.open-refused = false;
         }
-    }
-}
-
-// A name on one line, never read: too long, its start gives way, its end
-// (the extension) always shows.
-component NameLine inherits HorizontalLayout {
-    in property <CutName> name;
-    // Not shown whole.
-    out property <bool> cut: start.width < start.preferred-width;
-    start := Text {
-        horizontal-stretch: 0;
-        text: root.name.start;
-        accessible-role: none;
-        color: Theme.text;
-        font-weight: Theme.weight-medium;
-        overflow: elide;
-    }
-    Text {
-        horizontal-stretch: 0;
-        text: root.name.end;
-        accessible-role: none;
-        color: Theme.text;
-        font-weight: Theme.weight-medium;
-    }
-    Rectangle {
-        horizontal-stretch: 1;
     }
 }
 

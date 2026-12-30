@@ -5,7 +5,7 @@
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
 use okapi_rules::Language;
@@ -13,12 +13,10 @@ use okapi_tools::downloads::{
     Content, Download, DownloadsReport, KeepReason, MIN_AGE, TrashReceipt, TrashResult,
 };
 
-use slint::SharedString;
-
 use crate::shown::{grouped, name_of, shown, size};
 use crate::sorting::{Column, Sorting};
 use crate::ui;
-use crate::user_files::kind_shown;
+use crate::user_files::{cut_name, kind_shown};
 
 const fn days(count: u64) -> Duration {
     Duration::from_hours(24 * count)
@@ -31,10 +29,6 @@ pub(super) const AGES: [Duration; 5] = [MIN_AGE, days(30), days(90), days(180), 
 pub(super) const FIRST_AGE: usize = 1;
 /// The downloads the confirmation names; the others are counted.
 const CONFIRM_NAMED: usize = 5;
-/// The last characters of a name, always shown: they hold its extension.
-const NAME_END: usize = 12;
-/// A name no longer than this fits wherever it shows: never cut.
-const NAME_FITS: usize = 16;
 
 /// What the screen reads of a download, by its rank in the report.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -97,32 +91,6 @@ pub(super) fn visible(
     ranks
 }
 
-/// The name of `path`, in two parts: its last [`NAME_END`] characters, and
-/// what comes before them; a short one whole in the first.
-fn cut_name(path: &Path) -> ui::CutName {
-    let whole = name_of(path);
-    if whole.chars().count() <= NAME_FITS {
-        return ui::CutName {
-            start: whole.as_str().into(),
-            end: SharedString::new(),
-            whole: whole.into(),
-        };
-    }
-    let at = whole
-        .char_indices()
-        .rev()
-        .nth(NAME_END - 1)
-        .map_or(0, |(at, _)| at);
-    // A space at the end of the first part would not be drawn.
-    let start = whole[..at].trim_end();
-    let end = &whole[start.len()..];
-    ui::CutName {
-        start: start.into(),
-        end: end.into(),
-        whole: whole.as_str().into(),
-    }
-}
-
 /// Whether `content` is a folder, and the kind of a file.
 fn looks(content: Content) -> (bool, ui::FileKindShown) {
     match content {
@@ -149,7 +117,7 @@ pub(super) fn lines(
                 Content::File { .. } => 0,
             };
             ui::DownloadRow {
-                name: cut_name(&download.path),
+                name: cut_name(&name_of(&download.path)),
                 folder,
                 entries: shown(entries),
                 entries_shown: grouped(entries, language).into(),
@@ -196,7 +164,7 @@ pub(super) fn confirmed(downloads: &[Facts], chosen: &[usize], lines: &[usize]) 
             .map(|(rank, download)| {
                 let (folder, kind) = looks(download.content);
                 ui::ChosenDownload {
-                    name: cut_name(&download.path),
+                    name: cut_name(&name_of(&download.path)),
                     folder,
                     kind,
                     size: size(download.on_disk),
@@ -275,7 +243,7 @@ pub(super) fn receipt(report: &DownloadsReport, receipt: &TrashReceipt) -> Recei
         };
         let (folder, kind) = looks(download.content());
         said.kept.push(ui::KeptDownload {
-            name: cut_name(download.path()),
+            name: cut_name(&name_of(download.path())),
             folder,
             kind,
             why,
@@ -355,31 +323,6 @@ mod tests {
         let size = changed.clicked(ui::DownloadsSort::Size);
         assert_eq!(order(size), [1, 3, 0, 2]);
         assert_eq!(order(size.clicked(ui::DownloadsSort::Size)), [2, 0, 1, 3]);
-    }
-
-    #[test]
-    fn a_name_is_cut_before_its_last_characters_and_loses_none() {
-        let cut = |name: &str| {
-            let cut = cut_name(&Path::new("/t").join(name));
-            assert_eq!(cut.whole, name);
-            assert_eq!(format!("{}{}", cut.start, cut.end), name);
-            (cut.start.to_string(), cut.end.to_string())
-        };
-        assert_eq!(cut("court.zip"), ("court.zip".into(), String::new()));
-        // Characters, not bytes.
-        assert_eq!(
-            cut("été-été-été-été.zip"),
-            ("été-été".into(), "-été-été.zip".into())
-        );
-        // The space goes with the end.
-        assert_eq!(
-            cut("facture 2026-03-12a"),
-            ("facture".into(), " 2026-03-12a".into())
-        );
-        assert_eq!(
-            cut("facture 2026-03-12ab"),
-            ("facture".into(), " 2026-03-12ab".into())
-        );
     }
 
     #[test]

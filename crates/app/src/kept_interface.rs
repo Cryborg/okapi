@@ -24,6 +24,7 @@ fn kept_as(group: ui::SidebarGroup) -> SidebarGroup {
         ui::SidebarGroup::Software => SidebarGroup::Software,
         ui::SidebarGroup::Performance => SidebarGroup::Performance,
         ui::SidebarGroup::Storage => SidebarGroup::Storage,
+        ui::SidebarGroup::History => SidebarGroup::History,
     }
 }
 
@@ -39,6 +40,7 @@ fn is_open(window: &AppWindow, group: SidebarGroup) -> bool {
         SidebarGroup::Software => window.get_sidebar_software_open(),
         SidebarGroup::Performance => window.get_sidebar_performance_open(),
         SidebarGroup::Storage => window.get_sidebar_storage_open(),
+        SidebarGroup::History => window.get_sidebar_history_open(),
     }
 }
 
@@ -49,6 +51,7 @@ fn set_open(window: &AppWindow, group: SidebarGroup, open: bool) {
         SidebarGroup::Software => window.set_sidebar_software_open(open),
         SidebarGroup::Performance => window.set_sidebar_performance_open(open),
         SidebarGroup::Storage => window.set_sidebar_storage_open(open),
+        SidebarGroup::History => window.set_sidebar_history_open(open),
     }
 }
 
@@ -305,11 +308,13 @@ mod tests {
         assert!(fourth.get_sidebar_storage_open());
         assert!(!fourth.get_sidebar_software_open());
         assert!(fourth.get_sidebar_cleaning_open());
+        assert!(fourth.get_sidebar_history_open());
 
         // Each group kept for itself: all of them closed.
         toggle(&fourth, "Nettoyage");
         toggle(&fourth, "Performances");
         toggle(&fourth, "Stockage");
+        toggle(&fourth, "Historique");
         kept.shut_down();
         assert_eq!(
             InterfaceState::load(directory.path()).unwrap(),
@@ -320,6 +325,7 @@ mod tests {
         assert!(!fifth.get_sidebar_software_open());
         assert!(!fifth.get_sidebar_performance_open());
         assert!(!fifth.get_sidebar_storage_open());
+        assert!(!fifth.get_sidebar_history_open());
     }
 
     #[test]

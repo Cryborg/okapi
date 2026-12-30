@@ -21,16 +21,18 @@ pub enum SidebarGroup {
     Software,
     Performance,
     Storage,
+    History,
 }
 
 impl SidebarGroup {
     /// Every group, in the sidebar's order: a group missing here is never
     /// kept closed.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Cleaning,
         Self::Software,
         Self::Performance,
         Self::Storage,
+        Self::History,
     ];
 }
 

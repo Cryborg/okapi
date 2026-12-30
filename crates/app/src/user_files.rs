@@ -17,6 +17,7 @@ use jiff::tz::TimeZone;
 use okapi_engine::Exclusions;
 use okapi_platform::{PersonalFolder, PersonalKind, Trash};
 use okapi_tools::large_files::FileKind;
+use slint::SharedString;
 
 use crate::cleaner::Problem;
 use crate::file_manager::{Open, open_in_file_manager};
@@ -28,6 +29,11 @@ const SNAP_FOLDER: &str = okapi_tools::apps::snap::SNAP_DATA;
 /// How long the window's closing waits for a move to the trash or a history
 /// line to end: hundreds of renames take less than a second.
 const CLOSING_WAIT: Duration = Duration::from_secs(5);
+
+/// The last characters of a name, always shown: they hold its extension.
+const NAME_END: usize = 12;
+/// A name no longer than this fits wherever it shows: never cut.
+const NAME_FITS: usize = 16;
 
 /// Reads a list of paths of the settings, once the writes under way are
 /// done (the cleaner's own reading).
@@ -117,6 +123,30 @@ pub(crate) fn kind_shown(kind: FileKind) -> ui::FileKindShown {
         FileKind::Archive => ui::FileKindShown::Archive,
         FileKind::DiskImage => ui::FileKindShown::DiskImage,
         FileKind::Other => ui::FileKindShown::Other,
+    }
+}
+
+/// `name` in two parts: its last [`NAME_END`] characters, and what comes
+/// before them; a short one whole in the first.
+pub(crate) fn cut_name(name: &str) -> ui::CutName {
+    if name.chars().count() <= NAME_FITS {
+        return ui::CutName {
+            start: name.into(),
+            end: SharedString::new(),
+            whole: name.into(),
+        };
+    }
+    let at = name
+        .char_indices()
+        .rev()
+        .nth(NAME_END - 1)
+        .map_or(0, |(at, _)| at);
+    // A space at the end of the first part would not be drawn.
+    let start = name[..at].trim_end();
+    ui::CutName {
+        start: start.into(),
+        end: name[start.len()..].into(),
+        whole: name.into(),
     }
 }
 
@@ -518,7 +548,7 @@ pub(crate) fn settings_paths(read: &ReadPaths) -> Result<Vec<PathBuf>, ui::ToolR
 /// The window closes: the work on `what` heard on `moving` is waited for a
 /// little, and what it said given. A move to the trash is renames, ended in
 /// that time (a cut one leaves at most a `.trashinfo` without its file, or a
-/// file in the trash not read again).
+/// file in the trash not read again), and so is a restoration.
 pub(crate) fn wait_at_closing<T>(moving: &Receiver<T>, what: &str) -> Option<T> {
     let started = Instant::now();
     match moving.recv_timeout(CLOSING_WAIT) {
@@ -544,6 +574,31 @@ pub(crate) fn wait_at_closing<T>(moving: &Receiver<T>, what: &str) -> Option<T> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_name_is_cut_before_its_last_characters_and_loses_none() {
+        let cut = |name: &str| {
+            let cut = cut_name(name);
+            assert_eq!(cut.whole, name);
+            assert_eq!(format!("{}{}", cut.start, cut.end), name);
+            (cut.start.to_string(), cut.end.to_string())
+        };
+        assert_eq!(cut("court.zip"), ("court.zip".into(), String::new()));
+        // Characters, not bytes.
+        assert_eq!(
+            cut("été-été-été-été.zip"),
+            ("été-été".into(), "-été-été.zip".into())
+        );
+        // The space goes with the end.
+        assert_eq!(
+            cut("facture 2026-03-12a"),
+            ("facture".into(), " 2026-03-12a".into())
+        );
+        assert_eq!(
+            cut("facture 2026-03-12ab"),
+            ("facture".into(), " 2026-03-12ab".into())
+        );
+    }
 
     #[test]
     fn a_file_lies_in_the_deepest_personal_folder_that_holds_it() {

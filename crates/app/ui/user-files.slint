@@ -4,7 +4,7 @@
 import { Theme, Screen } from "theme.slint";
 import { Words } from "cleaner-model.slint";
 import { ActionButton, Banner, Card, CheckMark, Detail, FocusRing, Icon, MenuSurface, ScrolledList, SilentDetail } from "widgets.slint";
-import { FileKindShown, FoldersState, KeptShown, PersonalShown, ReceiptWhy, ToolRefusal } from "user-files-model.slint";
+import { CutName, FileKindShown, FoldersState, KeptShown, PersonalShown, ReceiptWhy, ToolRefusal } from "user-files-model.slint";
 
 // What a receipt says of a file that stayed, the same for the eye and the
 // ear.
@@ -124,6 +124,32 @@ export global FileWords {
             return @image-url("../assets/icons/disc.svg");
         }
         return @image-url("../assets/icons/file.svg");
+    }
+}
+
+// A name on one line, never read: too long, its start gives way, its end
+// (the extension) always shows.
+export component NameLine inherits HorizontalLayout {
+    in property <CutName> name;
+    // Not shown whole.
+    out property <bool> cut: start.width < start.preferred-width;
+    start := Text {
+        horizontal-stretch: 0;
+        text: root.name.start;
+        accessible-role: none;
+        color: Theme.text;
+        font-weight: Theme.weight-medium;
+        overflow: elide;
+    }
+    Text {
+        horizontal-stretch: 0;
+        text: root.name.end;
+        accessible-role: none;
+        color: Theme.text;
+        font-weight: Theme.weight-medium;
+    }
+    Rectangle {
+        horizontal-stretch: 1;
     }
 }
 

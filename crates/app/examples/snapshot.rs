@@ -3176,6 +3176,237 @@ fn downloads_receipt(page: &ui::Downloads<'_>, none: bool, language: Language) {
     });
 }
 
+/// What a line of the trash screen says of when its entry was deleted.
+#[derive(Clone, Copy)]
+enum DeletedOn {
+    Today(i32, i32),
+    Yesterday(i32, i32),
+    /// Its day, month and year.
+    Day(i32, i32, i32),
+    Never,
+}
+
+/// The moment `on`, on December 30, 2026.
+fn deleted_on(on: DeletedOn) -> ui::Moment {
+    let (day, day_of_month, month, year, hour, minute) = match on {
+        DeletedOn::Today(hour, minute) => (ui::DayKind::Today, 30, 12, 2026, hour, minute),
+        DeletedOn::Yesterday(hour, minute) => (ui::DayKind::Yesterday, 29, 12, 2026, hour, minute),
+        DeletedOn::Day(day, month, year) => (ui::DayKind::Other, day, month, year, 14, 32),
+        DeletedOn::Never => return ui::Moment::default(),
+    };
+    ui::Moment {
+        day,
+        day_of_month,
+        month,
+        year,
+        hour,
+        minute,
+    }
+}
+
+/// An entry of the trash screen: a file, or a folder without a kind, that
+/// was in `place`; `why` when it cannot go back there.
+fn trash_row(
+    name: &str,
+    kind: Option<(ui::FileKindShown, ui::Size)>,
+    place: &str,
+    on: DeletedOn,
+    why: ui::TrashBinWhy,
+) -> ui::TrashBinRow {
+    let (kind, bytes, folder) = match kind {
+        Some((kind, bytes)) => (kind, bytes, false),
+        None => (
+            ui::FileKindShown::Other,
+            size(0, 0, ui::SizeUnit::Byte),
+            true,
+        ),
+    };
+    // As many characters as the line of a narrow window has room for.
+    let hidden = place.chars().count().saturating_sub(43);
+    let end: String = place.chars().skip(hidden + 1).collect();
+    ui::TrashBinRow {
+        name: cut_name(name),
+        folder,
+        link: false,
+        kind,
+        size: bytes,
+        place: if hidden > 0 {
+            format!("…{end}").into()
+        } else {
+            place.into()
+        },
+        whole_place: place.into(),
+        dated: !matches!(on, DeletedOn::Never),
+        deleted: deleted_on(on),
+        restorable: why == ui::TrashBinWhy::None,
+        checked: false,
+        why,
+    }
+}
+
+/// The list of the trash screen as on the mockup, the last deleted first.
+fn trash_rows(language: Language) -> Vec<ui::TrashBinRow> {
+    use ui::FileKindShown::{Archive, DiskImage, Document, Image, Music, Video};
+    use ui::SizeUnit::{Gigabyte, Kilobyte, Megabyte};
+    use ui::TrashBinWhy::{None as Free, OtherDisk, UnknownOrigin};
+    let said = |french, english| said(language, french, english);
+    let (documents, downloads) = ("~/Documents", said("~/Téléchargements", "~/Downloads"));
+    vec![
+        trash_row(
+            said("photos-ecole", "school-photos"),
+            None,
+            said("~/Images", "~/Pictures"),
+            DeletedOn::Today(14, 32),
+            Free,
+        ),
+        trash_row(
+            "notes.txt",
+            Some((Document, size(2, 0, Kilobyte))),
+            documents,
+            DeletedOn::Today(11, 5),
+            Free,
+        ),
+        trash_row(
+            said("film-vacances.mp4", "holiday-film.mp4"),
+            Some((Video, size(1, 4, Gigabyte))),
+            said(
+                "/run/media/camille/KINGSTON/Vidéos",
+                "/run/media/camille/KINGSTON/Videos",
+            ),
+            DeletedOn::Yesterday(18, 47),
+            Free,
+        ),
+        trash_row(
+            said("polices-affiche.zip", "poster-fonts.zip"),
+            Some((Archive, size(46, 0, Megabyte))),
+            downloads,
+            DeletedOn::Yesterday(9, 10),
+            Free,
+        ),
+        trash_row(
+            said("anciens-scans", "old-scans"),
+            None,
+            "",
+            DeletedOn::Day(27, 12, 2026),
+            UnknownOrigin,
+        ),
+        trash_row(
+            said(
+                "compte-rendu-reunion-copropriete-les-tilleuls-2026-version-signee.pdf",
+                "minutes-of-the-co-owners-meeting-les-tilleuls-2026-signed-version.pdf",
+            ),
+            Some((Document, size(8, 1, Megabyte))),
+            said("~/Documents/Copropriété", "~/Documents/Co-owners"),
+            DeletedOn::Day(21, 12, 2026),
+            Free,
+        ),
+        trash_row(
+            said("affiche-kermesse.png", "fair-poster.png"),
+            Some((Image, size(6, 2, Megabyte))),
+            said(
+                "~/Documents/Association/Kermesse/2026/Affiches/Versions/Imprimeur",
+                "~/Documents/Association/Fair/2026/Posters/All versions/Printer",
+            ),
+            DeletedOn::Day(14, 12, 2026),
+            Free,
+        ),
+        trash_row(
+            said("videos-camescope", "camcorder-videos"),
+            None,
+            said("/media/camescope/Vidéos", "/media/camcorder/Videos"),
+            DeletedOn::Day(2, 12, 2026),
+            OtherDisk,
+        ),
+        trash_row(
+            said("recette-tarte.pdf", "tart-recipe.pdf"),
+            Some((Document, size(340, 0, Kilobyte))),
+            said("~/Documents/Cuisine", "~/Documents/Cooking"),
+            DeletedOn::Day(12, 3, 2026),
+            Free,
+        ),
+        trash_row(
+            said("podcast-jardin-12.mp3", "garden-podcast-12.mp3"),
+            Some((Music, size(18, 0, Megabyte))),
+            said("~/Musique/Podcasts", "~/Music/Podcasts"),
+            DeletedOn::Day(5, 2, 2026),
+            Free,
+        ),
+        trash_row(
+            "ubuntu-26.04-desktop-amd64.iso",
+            Some((DiskImage, size(5, 9, Gigabyte))),
+            downloads,
+            DeletedOn::Day(2, 1, 2026),
+            Free,
+        ),
+        trash_row(
+            said("vieux-disque", "old-disk"),
+            None,
+            "",
+            DeletedOn::Never,
+            UnknownOrigin,
+        ),
+    ]
+}
+
+/// The trash screen at `scene`.
+fn trash_bin(app: &ui::AppWindow, scene: &str, language: Language) {
+    let scene = scene.trim_end_matches("-small");
+    app.set_page(ui::Page::TrashBin);
+    let page = app.global::<ui::TrashBin>();
+    page.set_descending(true);
+    page.set_state(match scene {
+        "trash-bin-reading" => ui::TrashBinState::Reading,
+        "trash-bin-empty" => ui::TrashBinState::Empty,
+        "trash-bin-unreadable" => ui::TrashBinState::Unreadable,
+        _ => ui::TrashBinState::Read,
+    });
+    if page.get_state() != ui::TrashBinState::Read {
+        return;
+    }
+    if scene == "trash-bin-no-result" {
+        page.set_search("zzz".into());
+        return;
+    }
+    let mut rows = trash_rows(language);
+    let checked: &[usize] = match scene {
+        "trash-bin-restored" | "trash-bin-kept" => {
+            for gone in [3, 2, 0] {
+                rows.remove(gone);
+            }
+            page.set_told(true);
+            page.set_restored(3);
+            &[]
+        }
+        "trash-bin-search" => {
+            rows = vec![rows[3].clone(), rows[6].clone()];
+            page.set_search(said(language, "affiche", "poster").into());
+            page.set_chosen_hidden(1);
+            &[0]
+        }
+        "trash-bin-keyboard" => &[8],
+        _ => &[0, 2, 3, 6],
+    };
+    for &line in checked {
+        rows[line].checked = true;
+    }
+    if scene == "trash-bin-kept" {
+        rows[0].why = ui::TrashBinWhy::Taken;
+        rows[3].why = ui::TrashBinWhy::Blocked;
+        page.set_left(2);
+    }
+    page.set_current(match scene {
+        "trash-bin" | "trash-bin-restoring" => 2,
+        "trash-bin-keyboard" => 8,
+        _ => 0,
+    });
+    page.set_checkable(true);
+    page.set_some_checked(!checked.is_empty());
+    let hidden = usize::try_from(page.get_chosen_hidden()).unwrap();
+    page.set_chosen(i32::try_from(checked.len() + hidden).unwrap());
+    page.set_restoring(scene == "trash-bin-restoring");
+    page.set_rows(ModelRc::new(VecModel::from(rows)));
+}
+
 /// The screens reading what they show (the note beside their title), and
 /// the disk usage of an analysis stopped: the last screens `main` looks
 /// for, a name unknown said with them all.
@@ -3244,7 +3475,7 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
             app.global::<ui::OldVersions>().set_finding(true);
         }
         other => panic!(
-            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, sidebar-menu, sidebar-menu-small, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-many, disk-start-many-small, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, disk-health, disk-health-states, disk-health-reading, disk-health-unreadable, disk-health-absent, disk-health-none, home-alert, home-alert-two, home-alert-small, protection, protection-advice, protection-advice-small, protection-unknown, protection-reading, monitor, monitor-unfolded, monitor-first, monitor-nodisks, monitor-nolist, monitor-lost, monitor-keys (each also -small), history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick, duplicates-start-kept, duplicates-start-kept-refused, duplicates-kept, duplicates-quick-kept, duplicates-kept-absent, downloads-list, downloads-long, downloads-ages, downloads-nothing, downloads-empty, downloads-reading, downloads-stopped, downloads-refused, downloads-no-folder, downloads-excluded, downloads-other-disk, downloads-unreadable, downloads-confirm, downloads-trashing, downloads-receipt, downloads-receipt-none (each also -small)"
+            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, sidebar-menu, sidebar-menu-small, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-many, disk-start-many-small, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, disk-health, disk-health-states, disk-health-reading, disk-health-unreadable, disk-health-absent, disk-health-none, home-alert, home-alert-two, home-alert-small, protection, protection-advice, protection-advice-small, protection-unknown, protection-reading, monitor, monitor-unfolded, monitor-first, monitor-nodisks, monitor-nolist, monitor-lost, monitor-keys (each also -small), history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick, duplicates-start-kept, duplicates-start-kept-refused, duplicates-kept, duplicates-quick-kept, duplicates-kept-absent, downloads-list, downloads-long, downloads-ages, downloads-nothing, downloads-empty, downloads-reading, downloads-stopped, downloads-refused, downloads-no-folder, downloads-excluded, downloads-other-disk, downloads-unreadable, downloads-confirm, downloads-trashing, downloads-receipt, downloads-receipt-none, trash-bin, trash-bin-search, trash-bin-keyboard, trash-bin-reading, trash-bin-restoring, trash-bin-restored, trash-bin-kept, trash-bin-empty, trash-bin-no-result, trash-bin-unreadable (each also -small)"
         ),
     }
 }
@@ -3367,6 +3598,7 @@ fn main() {
             duplicates(&app, scene, language);
         }
         scene if scene.starts_with("downloads") => downloads(&app, scene, language),
+        scene if scene.starts_with("trash-bin") => trash_bin(&app, scene, language),
         // Else a screen reading what it shows, an analysis stopped, or none.
         other => reading_scene(&app, other, language),
     }
@@ -3406,7 +3638,7 @@ fn once_shown(
     }
     if screen.starts_with("startup-keys") {
         // The line cut short, the fourth after the sidebar's stops.
-        let stops = if screen.ends_with("-small") { 9 } else { 19 };
+        let stops = if screen.ends_with("-small") { 9 } else { 22 };
         for _ in 0..stops + 4 {
             window.dispatch_event(slint::platform::WindowEvent::KeyPressed {
                 text: slint::platform::Key::Tab.into(),
@@ -3416,7 +3648,7 @@ fn once_shown(
     if screen.starts_with("monitor-keys") {
         // The third line, its name cut short in a small window: after the
         // sidebar's stops and the three headers.
-        let stops = if screen.ends_with("-small") { 9 } else { 20 };
+        let stops = if screen.ends_with("-small") { 9 } else { 22 };
         for key in std::iter::repeat_n(slint::platform::Key::Tab, stops + 4)
             .chain([slint::platform::Key::DownArrow; 2])
         {

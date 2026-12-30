@@ -42,6 +42,7 @@ mod settings;
 mod shown;
 mod sorting;
 mod startup;
+mod trash_bin;
 mod updates;
 mod user_files;
 mod visits;
@@ -58,6 +59,7 @@ use large_files::LargeFilesScreen;
 use protection::ProtectionScreen;
 use settings::SettingsScreen;
 use startup::StartupScreen;
+use trash_bin::TrashBinScreen;
 use updates::UpdatesScreen;
 use visits::Visits;
 
@@ -121,6 +123,7 @@ struct Screens {
     duplicates: DuplicatesScreen,
     large_files: LargeFilesScreen,
     downloads: DownloadsScreen,
+    trash_bin: TrashBinScreen,
     disk_health: DiskHealthScreen,
     startup: StartupScreen,
     updates: UpdatesScreen,
@@ -135,6 +138,34 @@ fn trace_sidebar(window: &AppWindow) {
         let scale = window.as_ref().map(|window| window.window().scale_factor());
         tracing::debug!(chosen_folded, narrow, ?size, ?scale, "sidebar shown");
     });
+}
+
+/// What the cleaner reads of the settings, by `read`: it waits for the
+/// changes `settings` has under way (or, not told to, only looks at them),
+/// and is refused while one is stuck, or once after one failed: an exclusion
+/// just added is never missed by the next cleaning without a word.
+fn reading_settled(
+    read: cleaner::Read,
+    settings: SettingsScreen,
+) -> impl Fn(bool) -> Result<cleaner::Inputs, cleaner::Problem> {
+    move |tell| {
+        let waited = if tell {
+            settings.wait_for_writes()
+        } else {
+            settings.look_at_writes()
+        };
+        if let Err(unsaved) = waited {
+            tracing::error!(
+                ?unsaved,
+                "the last change of the settings is not on the disk: not read, nothing starts"
+            );
+            return Err(match unsaved {
+                settings::Unsaved::Pending => cleaner::Problem::SettingsSaving,
+                settings::Unsaved::Failed => cleaner::Problem::SettingsUnsaved,
+            });
+        }
+        read()
+    }
 }
 
 /// The window in `language`, filled with what it shows of Okapi itself, its
@@ -154,31 +185,7 @@ fn window(
     select_language(language);
     say_okapi(&window);
     let settings = SettingsScreen::attach(&window, seams.settings.clone());
-    // What the cleaner reads of the settings waits for the changes under
-    // way, and is refused while one is stuck, or once after one failed: an
-    // exclusion just added is never missed by the next cleaning without a
-    // word.
-    let read = Rc::clone(&seams.read);
-    let settled = settings.clone();
-    let read_settled = move |tell: bool| {
-        let waited = if tell {
-            settled.wait_for_writes()
-        } else {
-            settled.look_at_writes()
-        };
-        if let Err(unsaved) = waited {
-            tracing::error!(
-                ?unsaved,
-                "the last change of the settings is not on the disk: not read, nothing starts"
-            );
-            return Err(match unsaved {
-                settings::Unsaved::Pending => cleaner::Problem::SettingsSaving,
-                settings::Unsaved::Failed => cleaner::Problem::SettingsUnsaved,
-            });
-        }
-        read()
-    };
-    let read_settled = Rc::new(read_settled);
+    let read_settled = Rc::new(reading_settled(Rc::clone(&seams.read), settings.clone()));
     let telling = Rc::clone(&read_settled);
     seams.read = Rc::new(move || telling(true));
     let disk = DiskUsageScreen::attach(&window, seams.disk.clone(), language);
@@ -202,6 +209,7 @@ fn window(
         language,
     );
     let downloads = DownloadsScreen::attach(&window, seams.downloads.clone(), exclusions, language);
+    let trash_bin = TrashBinScreen::attach(&window, seams.trash_bin.clone());
     let disk_health = DiskHealthScreen::attach(&window, seams.disk_health.clone());
     let history = HistoryScreen::attach(&window, seams.history.clone());
     let startup = StartupScreen::attach(&window, seams.startup.clone(), language);
@@ -237,6 +245,7 @@ fn window(
         duplicates: duplicates.clone(),
         large_files: large_files.clone(),
         downloads: downloads.clone(),
+        trash_bin: trash_bin.clone(),
         updates: updates.clone(),
         disk_health: disk_health.clone(),
         apps: apps.clone(),
@@ -254,6 +263,7 @@ fn window(
         duplicates,
         large_files,
         downloads,
+        trash_bin,
         disk_health,
         startup,
         updates,
@@ -353,6 +363,7 @@ struct Followers {
     duplicates: DuplicatesScreen,
     large_files: LargeFilesScreen,
     downloads: DownloadsScreen,
+    trash_bin: TrashBinScreen,
     disk_health: DiskHealthScreen,
     updates: UpdatesScreen,
     apps: AppsScreen,
@@ -379,6 +390,7 @@ fn attach_home(
         duplicates,
         large_files,
         downloads,
+        trash_bin,
         disk_health,
         updates,
         apps,
@@ -406,6 +418,7 @@ fn attach_home(
         duplicates.page_shown(page);
         large_files.page_shown(page);
         downloads.page_shown(page);
+        trash_bin.page_shown(page);
         disk_health.page_shown(page);
         updates.page_shown(page);
         apps.page_shown(page);
@@ -502,6 +515,7 @@ fn main() -> ExitCode {
         duplicates,
         large_files,
         downloads,
+        trash_bin,
         disk_health,
         startup,
         updates,
@@ -528,6 +542,7 @@ fn main() -> ExitCode {
     duplicates.shut_down();
     large_files.shut_down();
     downloads.shut_down();
+    trash_bin.shut_down();
     apps.shut_down();
     startup.shut_down();
     home.shut_down();
@@ -829,7 +844,7 @@ mod tests {
 
     /// The groups of the sidebar, top to bottom: each one's title, then its
     /// screens and the pages they lead to.
-    const FAMILIES: [(&str, &[(&str, Page)]); 4] = [
+    const FAMILIES: [(&str, &[(&str, Page)]); 5] = [
         (
             "Nettoyage",
             &[
@@ -856,6 +871,10 @@ mod tests {
                 ("Téléchargements", Page::Downloads),
                 ("Santé des disques", Page::DiskHealth),
             ],
+        ),
+        (
+            "Historique",
+            &[("Activité", Page::History), ("Corbeille", Page::TrashBin)],
         ),
     ];
 
@@ -935,13 +954,7 @@ mod tests {
             .iter()
             .flat_map(|(title, screens)| screens.iter().map(|(_, page)| (*title, *page)))
             .collect();
-        let alone = [
-            Page::Home,
-            Page::Protection,
-            Page::History,
-            Page::Settings,
-            Page::About,
-        ];
+        let alone = [Page::Home, Page::Protection, Page::Settings, Page::About];
         for page in grouped
             .iter()
             .map(|(_, page)| *page)
@@ -1048,10 +1061,12 @@ mod tests {
     fn scrolled_entries() -> Vec<&'static str> {
         let mut entries = vec!["Accueil"];
         for (title, screens) in FAMILIES {
+            if title == "Historique" {
+                entries.push("Protection");
+            }
             entries.push(title);
             entries.extend(screens.iter().map(|(label, _)| label));
         }
-        entries.extend(["Protection", "Historique"]);
         entries
     }
 
@@ -1111,6 +1126,7 @@ mod tests {
                 });
             slint::platform::update_timers_and_animations();
         };
+        set_height(&window, 900.0);
         let first = span(&window, "Accueil");
         scroll(-30.0);
         assert_eq!(span(&window, "Accueil"), first, "all of them shown");
@@ -1125,7 +1141,7 @@ mod tests {
         assert!(span(&window, "Accueil").0 < first.0);
         assert_eq!(span(&window, "Réglages"), foot);
         // Room for all of them again: none stays out of view.
-        set_height(&window, 800.0);
+        set_height(&window, 900.0);
         assert_eq!(span(&window, "Accueil"), first);
     }
 
@@ -1447,7 +1463,8 @@ mod tests {
             ("Nettoyeur", "Nettoyeur"),
             ("Réglages", "Réglages"),
             ("Mises à jour", "Mises à jour"),
-            ("Historique", "Historique"),
+            ("Activité", "Activité"),
+            ("Corbeille", "Corbeille"),
             ("Doublons", "Doublons"),
             ("Gros fichiers", "Gros fichiers"),
             ("Téléchargements", "Téléchargements"),
@@ -1816,6 +1833,10 @@ mod tests {
         "BigKindMenu",
         "BigAgeMenu",
         "SortHeader",
+        "TrashBinWords",
+        "EntryList",
+        "EntryPanel",
+        "TrashBinPage",
         "BigList",
         "BigPanel",
         "BigChosenLine",

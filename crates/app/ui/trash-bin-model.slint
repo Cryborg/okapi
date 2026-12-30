@@ -1,0 +1,69 @@
+import { Size } from "cleaner-model.slint";
+import { Moment } from "dashboard-model.slint";
+import { CutName, FileKindShown } from "user-files-model.slint";
+
+// Where the screen stands: the trashes being read, their entries listed,
+// none in them, or the trash of the home folder not readable.
+export enum TrashBinState { reading, read, empty, unreadable }
+
+// The column the list is sorted by (`crates/app/src/sorting.rs`).
+export enum TrashBinSort { deleted, name }
+
+// Why an entry cannot be restored: nothing says where it was, or it was on
+// another disk. Or why it was not when it was asked for: something there has
+// its name, its folder was replaced, it is gone, it changed since the
+// reading, its place is on another disk now, the system refused, Okapi did.
+export enum TrashBinWhy { none, unknown-origin, other-disk, taken, blocked, gone, changed, other-device, refused, okapi }
+
+// One line of the list: an entry of a trash.
+export struct TrashBinRow {
+    name: CutName,
+    folder: bool,
+    link: bool,
+    // A file's.
+    kind: FileKindShown,
+    size: Size,
+    // The folder it was in: cut to the line, and whole. Empty when unknown.
+    place: string,
+    whole-place: string,
+    dated: bool,
+    // Its day, month and year too when it is today or yesterday.
+    deleted: Moment,
+    // Its place is known: it can be checked.
+    restorable: bool,
+    checked: bool,
+    why: TrashBinWhy,
+}
+
+// The trash screen: Rust fills it, the page shows it and calls back. What is
+// restored is named by the boxes checked, never by a path.
+export global TrashBin {
+    in property <TrashBinState> state;
+    in property <TrashBinSort> sort;
+    in property <bool> descending;
+    in-out property <string> search;
+    in property <[TrashBinRow]> rows;
+    in-out property <int> current: 0;
+    // Of the lines shown that can be checked: any, some checked, all.
+    in property <bool> checkable;
+    in property <bool> some-checked;
+    in property <bool> all-checked;
+    in property <int> chosen;
+    // Those of them the search hides.
+    in property <int> chosen-hidden;
+    in property <bool> restoring;
+    // What the last restoration did, until the next one or the next reading.
+    in property <bool> told;
+    in property <int> restored;
+    in property <int> left;
+
+    callback refresh();
+    callback toggle(int);
+    callback toggle-all();
+    callback searched();
+    // A column's header clicked: sorted by it, or the other way.
+    callback sort-by(TrashBinSort);
+    // How many characters the folder of a line may take.
+    callback path-room(int);
+    callback restore();
+}

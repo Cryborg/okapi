@@ -638,7 +638,7 @@ export component HistoryPage inherits VerticalLayout {
         vertical-stretch: 0;
         spacing: Theme.spacing-xs;
         TitleLine {
-            text: @tr("Historique");
+            text: @tr("Activité");
             // Read again under a list shown, it would only flash.
             loading: History.reading == HistoryReading.reading && History.rows.length == 0;
             loading-text: @tr("Lecture de l'historique…");

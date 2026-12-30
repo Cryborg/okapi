@@ -43,7 +43,8 @@
 | **Applications** | Lists installed apps (deb, snap, flatpak) with the space each one really takes, uninstalls them, and finds the folders that uninstalled apps left behind. |
 | **Updates** | Shows pending apt and snap updates, with security updates flagged, and installs them. |
 | **Startup** | Lists the programs started with your session, snaps included, and turns them off or back on without deleting anything. |
-| **History** | The cleanings, uninstallations and updates Okapi keeps, newest first, with each receipt, and the paths removed when the deletion log is on. The oldest go once the history grows past a size limit. |
+| **Trash** | Lists what your trashes hold, those of your USB keys and other disks included, and puts what you pick back where it was. It never writes over anything. |
+| **Activity** | The cleanings, uninstallations and updates Okapi keeps, newest first, with each receipt, and the paths removed when the deletion log is on. The oldest go once the history grows past a size limit. |
 | **Command line** | `okapi` scans and cleans from a terminal or a script, with JSON output and meaningful exit codes. |
 
 The interface is available in French and English, in a light and a dark theme, and is designed to be used with the keyboard and a screen reader.

@@ -734,7 +734,7 @@ fn the_history_open_is_read_again_once_old_versions_are_gone() {
     tab(&window).invoke_toggle(0);
     tab(&window).invoke_retire();
     tab(&window).invoke_confirm();
-    button(&window, "Historique").invoke_accessible_default_action();
+    button(&window, "Activité").invoke_accessible_default_action();
     slint::platform::update_timers_and_animations();
     // These seams know no history: each reading says it unreadable.
     let history = window.global::<ui::History>();

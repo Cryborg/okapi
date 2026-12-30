@@ -6300,3 +6300,237 @@ msgstr "Turn on"
 msgctxt "HistoryWords"
 msgid "Nettoyage automatique"
 msgstr "Automatic cleaning"
+
+msgctxt "Sidebar"
+msgid "Évolution du disque"
+msgstr "Disk history"
+
+msgctxt "ShortDates"
+msgid "janv."
+msgstr "Jan"
+
+msgctxt "ShortDates"
+msgid "févr."
+msgstr "Feb"
+
+msgctxt "ShortDates"
+msgid "mars"
+msgstr "Mar"
+
+msgctxt "ShortDates"
+msgid "avr."
+msgstr "Apr"
+
+msgctxt "ShortDates"
+msgid "mai"
+msgstr "May"
+
+msgctxt "ShortDates"
+msgid "juin"
+msgstr "Jun"
+
+msgctxt "ShortDates"
+msgid "juil."
+msgstr "Jul"
+
+msgctxt "ShortDates"
+msgid "août"
+msgstr "Aug"
+
+msgctxt "ShortDates"
+msgid "sept."
+msgstr "Sep"
+
+msgctxt "ShortDates"
+msgid "oct."
+msgstr "Oct"
+
+msgctxt "ShortDates"
+msgid "nov."
+msgstr "Nov"
+
+msgctxt "ShortDates"
+msgid "déc."
+msgstr "Dec"
+
+msgctxt "ShortDates"
+msgid "{} {}"
+msgstr "{} {}"
+
+msgctxt "StorageWords"
+msgid "Disque entier"
+msgstr "Whole disk"
+
+msgctxt "StorageWords"
+msgid "Le reste du dossier personnel"
+msgstr "The rest of the home folder"
+
+msgctxt "StorageWords"
+msgid "Le reste du disque"
+msgstr "The rest of the disk"
+
+msgctxt "StorageWords"
+msgid "Le reste de {}"
+msgstr "The rest of {}"
+
+msgctxt "StorageWords"
+msgid "Moins de {}"
+msgstr "Less than {}"
+
+msgctxt "StorageWords"
+msgid "moins de {}"
+msgstr "less than {}"
+
+msgctxt "StorageWords"
+msgid "Ce qui a changé depuis le {}"
+msgstr "What changed since {}"
+
+msgctxt "StorageWords"
+msgid "{}, plus {} depuis le {}, {} aujourd'hui"
+msgstr "{}, up {} since {}, {} today"
+
+msgctxt "StorageWords"
+msgid "{}, moins {} depuis le {}, {} aujourd'hui"
+msgstr "{}, down {} since {}, {} today"
+
+msgctxt "StorageWords"
+msgid "{}, {} aujourd'hui"
+msgstr "{}, {} today"
+
+msgctxt "StorageWords"
+msgid "{}, {}"
+msgstr "{}, {}"
+
+msgctxt "StorageFailed"
+msgid "Le relevé n'a pas abouti"
+msgstr "The reading did not finish"
+
+msgctxt "StorageStart"
+msgid "Okapi peut noter une fois par semaine, quand il est ouvert, la taille de vos dossiers. Vous verrez ce qui remplit le disque."
+msgstr "Okapi can note the size of your folders once a week, while it is open. You will see what fills the disk."
+
+msgctxt "StorageStart"
+msgid "Commencer le suivi"
+msgstr "Start tracking"
+
+msgctxt "StorageStart"
+msgid "Relevé en cours"
+msgstr "Reading in progress"
+
+msgctxt "StorageStart"
+msgid "Arrêter"
+msgstr "Stop"
+
+msgctxt "StorageMenu"
+msgid "Plus d'actions"
+msgstr "More actions"
+
+msgctxt "StorageMenu"
+msgid "Arrêter le suivi…"
+msgstr "Stop tracking…"
+
+msgctxt "StorageHeader"
+msgid "Évolution du disque"
+msgstr "Disk history"
+
+msgctxt "StorageHeader"
+msgid "{} libres sur {}"
+msgstr "{} free of {}"
+
+msgctxt "StorageHeader"
+msgid "Relevé le {}"
+msgstr "Read on {}"
+
+msgctxt "StorageHeader"
+msgid "Relevé en cours"
+msgstr "Reading in progress"
+
+msgctxt "StorageHeader"
+msgid "Arrêter"
+msgstr "Stop"
+
+msgctxt "StorageHeader"
+msgid "Réessayer"
+msgstr "Try again"
+
+msgctxt "StorageHeader"
+msgid "Relever maintenant"
+msgstr "Take a reading now"
+
+msgctxt "StorageHeader"
+msgid "Plus d'actions"
+msgstr "More actions"
+
+msgctxt "StoragePlot"
+msgid "Plein"
+msgstr "Full"
+
+msgctxt "StorageCurve"
+msgid "Période"
+msgstr "Period"
+
+msgctxt "StorageCurve"
+msgid "1 mois"
+msgstr "1 month"
+
+msgctxt "StorageCurve"
+msgid "3 mois"
+msgstr "3 months"
+
+msgctxt "StorageCurve"
+msgid "1 an"
+msgstr "1 year"
+
+msgctxt "StorageRow"
+msgid "Ouvrir le dossier"
+msgstr "Open the folder"
+
+msgctxt "StorageChanges"
+msgid "Aucun dossier n'a beaucoup changé"
+msgstr "No folder changed much"
+
+msgctxt "StorageNext"
+msgid "Prochain relevé vers le {}"
+msgstr "Next reading around {}"
+
+msgctxt "StorageStop"
+msgid "Arrêter le suivi ?"
+msgstr "Stop tracking?"
+
+msgctxt "StorageStop"
+msgid "Les relevés seront effacés."
+msgstr "The readings will be erased."
+
+msgctxt "StorageStop"
+msgid "Le relevé sera effacé."
+msgid_plural "Les {n} relevés seront effacés."
+msgstr[0] "The reading will be erased."
+msgstr[1] "The {n} readings will be erased."
+
+msgctxt "StorageStop"
+msgid "Annuler"
+msgstr "Cancel"
+
+msgctxt "StorageStop"
+msgid "Arrêter et effacer"
+msgstr "Stop and erase"
+
+msgctxt "StorageHistoryPage"
+msgid "Évolution du disque"
+msgstr "Disk history"
+
+msgctxt "StorageHistoryPage"
+msgid "Impossible d'effacer les relevés"
+msgstr "The readings cannot be erased"
+
+msgctxt "StorageHistoryPage"
+msgid "Le gestionnaire de fichiers n'a pas pu s'ouvrir."
+msgstr "The file manager could not open."
+
+msgctxt "StorageHistoryPage"
+msgid "Impossible de lire les relevés"
+msgstr "The readings cannot be read"
+
+msgctxt "StorageHistoryPage"
+msgid "Arrêter le suivi…"
+msgstr "Stop tracking…"

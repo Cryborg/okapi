@@ -54,6 +54,9 @@ const VOLUMES_READINGS: u32 = 20;
 /// The volumes the system has, as last read; `None` before a first reading.
 pub type Volumes = Rc<dyn Fn() -> Option<Result<Vec<Volume>, Unavailable>>>;
 
+/// Told each whole analysis of the home folder, once, as it ends.
+pub type HomeAnalyzed = Rc<dyn Fn(&UsageScan)>;
+
 /// Reads the files of a folder of an analysis again, on a thread of its
 /// own.
 pub type ReadFiles = Arc<dyn Fn(&UsageScan, NodeId) -> FilesRead + Send + Sync>;
@@ -185,6 +188,7 @@ struct State {
     seams: DiskSeams,
     language: Language,
     volumes_source: Option<Volumes>,
+    home_analyzed: Option<HomeAnalyzed>,
     /// The volumes offered, as last read whole, and how many readings of
     /// the start they did not come in.
     volumes: Vec<Volume>,
@@ -275,6 +279,7 @@ impl DiskUsageScreen {
             seams,
             language,
             volumes_source: None,
+            home_analyzed: None,
             volumes: Vec::new(),
             volumes_status: ui::DiskVolumes::Reading,
             volumes_waited: 0,
@@ -415,6 +420,10 @@ impl DiskUsageScreen {
     /// Where the volumes are read from: the Home page's readings.
     pub fn read_volumes_from(&self, volumes: Volumes) {
         self.0.borrow_mut().volumes_source = Some(volumes);
+    }
+
+    pub fn tell_home_analyzed(&self, told: HomeAnalyzed) {
+        self.0.borrow_mut().home_analyzed = Some(told);
     }
 
     fn with_window(&self, show: impl FnOnce(&ui::AppWindow)) {
@@ -771,6 +780,9 @@ impl DiskUsageScreen {
                 state.ended_at = Some(now);
             }
             tracing::info!(?outcome, "disk usage ended");
+            if outcome == Outcome::Complete {
+                self.say_home_analyzed(&scan);
+            }
             self.0.borrow_mut().order.sort_next();
             self.with_window(|window| {
                 let disk = window.global::<ui::DiskUsage>();
@@ -810,6 +822,20 @@ impl DiskUsageScreen {
                     self.watch_every(SLOW_READ_EVERY);
                 }
             }
+        }
+    }
+
+    fn say_home_analyzed(&self, scan: &UsageScan) {
+        let told = {
+            let state = self.0.borrow();
+            let of_home = state
+                .target
+                .as_ref()
+                .is_some_and(|target| target.volume.is_none());
+            state.home_analyzed.clone().filter(|_| of_home)
+        };
+        if let Some(told) = told {
+            told(scan);
         }
     }
 

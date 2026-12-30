@@ -16,6 +16,10 @@ import { AgeShown, ChosenFile, KindCount, LargeFileRow, LargeFiles, LargeSort, L
 import {
     DiskDetail, DiskFiles, DiskLine, DiskLineKind, DiskLineState, DiskPhase, DiskRefusal, DiskStep, DiskUnreadable, DiskUsage, DiskVolumes,
 } from "disk-usage-model.slint";
+import { StorageHistoryPage } from "storage-history.slint";
+import {
+    StorageChange, StorageDate, StorageDot, StorageHistory, StorageLine, StorageMark, StoragePart, StoragePoint, StorageReading, StorageStep,
+} from "storage-history-model.slint";
 import { DownloadsPage } from "downloads.slint";
 import { ChosenDownload, DownloadRow, Downloads, DownloadsSort, DownloadsState, KeptDownload } from "downloads-model.slint";
 import { TrashBinPage } from "trash-bin.slint";
@@ -50,6 +54,7 @@ export {
     StopReason, StopShown,
     DiskDetail, DiskFiles, DiskLine, DiskLineKind, DiskLineState, DiskPhase, DiskRefusal, DiskStep, DiskUnreadable, DiskUsage,
     DiskVolumes,
+    StorageChange, StorageDate, StorageDot, StorageHistory, StorageLine, StorageMark, StoragePart, StoragePoint, StorageReading, StorageStep,
     DuplicateRow, Duplicates, KeptWhy, QuickRule, SearchStage,
     FoldersState, KeptShown, PersonalShown, ReceiptWhy, SearchPhase, ToolRefusal, ToolStep,
     AgeShown, ChosenFile, FileKindShown, KindCount, LargeFileRow, LargeFiles, LargeSort, LargeWhy,
@@ -171,6 +176,9 @@ export component AppWindow inherits Window {
                 vertical-stretch: 1;
             }
             if root.page == Page.disk-usage: DiskUsagePage {
+                vertical-stretch: 1;
+            }
+            if root.page == Page.storage-history: StorageHistoryPage {
                 vertical-stretch: 1;
             }
             if root.page == Page.duplicates: DuplicatesPage {

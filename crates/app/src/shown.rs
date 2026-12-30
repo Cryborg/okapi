@@ -34,6 +34,15 @@ pub(crate) fn size(bytes: u64) -> ui::Size {
     }
 }
 
+/// [`size`] without a tenth that is zero: "500 Go", never "500,0 Go".
+pub(crate) fn short_size(bytes: u64) -> ui::Size {
+    let size = size(bytes);
+    ui::Size {
+        has_tenths: size.tenths != 0,
+        ..size
+    }
+}
+
 /// `count` with its thousands apart, as each language writes them.
 pub(crate) fn grouped(count: u64, language: Language) -> String {
     let separator = match language {

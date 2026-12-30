@@ -28,6 +28,9 @@ mod ui {
     slint::include_modules!();
 }
 
+#[path = "../src/storage_history/plot.rs"]
+mod plot;
+
 /// The sizes the mockups draw the window at.
 const LARGE: (u32, u32) = (1280, 800);
 const SMALL: (u32, u32) = (960, 640);
@@ -3703,6 +3706,214 @@ fn window_size(screen: &str) -> (u32, u32) {
     }
 }
 
+/// The size of each reading of a storage history scene, in tenths of a
+/// gigabyte.
+const STORAGE_DISK: [u64; 14] = [
+    3960, 3978, 4024, 4004, 4041, 3978, 3994, 4050, 4056, 4066, 4128, 4100, 4110, 4141,
+];
+const STORAGE_STEAM: [u64; 14] = [
+    228, 228, 256, 256, 257, 257, 259, 298, 298, 301, 334, 334, 336, 340,
+];
+/// The weeks of the scene with a gap, from its first reading.
+const STORAGE_YEAR: [u64; 44] = [
+    4030, 4038, 4051, 4046, 4069, 4092, 4087, 4103, 4128, 4061, 4074, 4099, 4112, 4146, 4138, 4160,
+    4189, 4175, 4122, 4139, 4164, 4198, 4211, 4203, 4236, 4250, 4362, 4370, 4394, 4381, 4416, 4349,
+    4367, 4388, 4402, 4441, 4429, 4453, 4478, 4430, 4456, 4484, 4501, 4520,
+];
+const STORAGE_VOLUME: u64 = 4890;
+const TENTH_OF_GIGABYTE: u64 = 100_000_000;
+
+/// So many tenths of a gigabyte; rounded for a disk.
+fn storage_size(tenths: u64, disk: bool) -> ui::Size {
+    let round = disk && tenths >= 100;
+    let tenths = if round {
+        (tenths + 5) / 10 * 10
+    } else {
+        tenths
+    };
+    ui::Size {
+        whole: i32::try_from(tenths / 10).unwrap(),
+        tenths: i32::try_from(tenths % 10).unwrap(),
+        has_tenths: tenths % 10 != 0,
+        unit: ui::SizeUnit::Gigabyte,
+    }
+}
+
+fn storage_line(
+    part: ui::StoragePart,
+    (name, place): (&str, &str),
+    from: u64,
+    to: u64,
+) -> ui::StorageLine {
+    let disk = part == ui::StoragePart::Disk;
+    ui::StorageLine {
+        part,
+        name: cut_name(name),
+        place: place.into(),
+        change: if to >= from {
+            ui::StorageChange::Grew
+        } else {
+            ui::StorageChange::Shrank
+        },
+        changed_by: storage_size(to.abs_diff(from), disk),
+        today: storage_size(to, disk),
+        today_below: false,
+        openable: !place.is_empty(),
+    }
+}
+
+fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(rows))
+}
+
+/// The storage history screen at `scene`.
+fn storage_history(app: &ui::AppWindow, scene: &str, language: Language) {
+    let is = |part: &str| scene.contains(part);
+    app.set_page(ui::Page::StorageHistory);
+    let history = app.global::<ui::StorageHistory>();
+    let start = if is("-gap") {
+        jiff::civil::date(2026, 1, 5)
+    } else if is("-one") {
+        jiff::civil::date(2026, 12, 29)
+    } else {
+        jiff::civil::date(2026, 9, 28)
+    };
+    let day = move |number: i32| {
+        let date = start.checked_add(jiff::Span::new().days(number)).unwrap();
+        ui::Moment {
+            day: ui::DayKind::Other,
+            day_of_month: date.day().into(),
+            month: date.month().into(),
+            ..ui::Moment::default()
+        }
+    };
+    history.set_step(if is("-starting") {
+        ui::StorageStep::Starting
+    } else if is("-start") {
+        ui::StorageStep::Start
+    } else if is("-unreadable") {
+        ui::StorageStep::Unreadable
+    } else {
+        ui::StorageStep::Followed
+    });
+    history.set_reading(if is("-failed") {
+        ui::StorageReading::Failed
+    } else if is("-reading") || is("-starting") {
+        ui::StorageReading::Running
+    } else {
+        ui::StorageReading::Idle
+    });
+    let weeks = |first: i32, last: i32| (first..=last).map(|week| week * 7);
+    let (days, sizes): (Vec<i32>, &[u64]) = if is("-gap") {
+        let days = weeks(0, 25).chain(weeks(34, 50)).chain([358]);
+        (days.collect(), &STORAGE_YEAR)
+    } else if is("-one") {
+        (vec![0], &STORAGE_DISK[13..])
+    } else if is("-folder") {
+        (weeks(0, 12).chain([92]).collect(), &STORAGE_STEAM)
+    } else {
+        (weeks(0, 12).chain([92]).collect(), &STORAGE_DISK)
+    };
+    let free = if is("-gap") { 120 } else { 500 };
+    let last = *days.last().unwrap();
+    history.set_read_on(day(last));
+    history.set_next(day(last + 7));
+    history.set_since(day(0));
+    history.set_free(storage_size(free, true));
+    history.set_total(storage_size(STORAGE_VOLUME, true));
+    history.set_compared(!is("-one"));
+    history.set_periods_offered(!is("-one"));
+    history.set_period(if is("-gap") { 2 } else { 1 });
+    history.set_readings(i32::try_from(days.len()).unwrap());
+    let folder = is("-folder");
+    history.set_chosen(folder.into());
+    history.set_current(folder.into());
+    let (from, to) = if is("-gap") {
+        (4030, 4520)
+    } else {
+        (3960, 4141)
+    };
+    let mut lines = vec![storage_line(ui::StoragePart::Disk, ("", ""), from, to)];
+    if !is("-one") && !is("-steady") {
+        use ui::StoragePart::{Folder, RestOfDisk};
+        let long = "enregistrements-reunions-association-quartier-des-tilleuls-2026-version-finale";
+        let target = if is("-small") {
+            (long, "~/projets")
+        } else {
+            ("target", "~/projets/atelier")
+        };
+        lines.extend([
+            storage_line(Folder, ("Steam", "~/.local/share"), 228, 340),
+            storage_line(Folder, target, 65, 129),
+            storage_line(Folder, ("uv", "~/.cache"), 63, 94),
+            storage_line(RestOfDisk, ("", ""), 512, 528),
+            storage_line(Folder, (said(language, "Vidéos", "Videos"), "~"), 652, 610),
+        ]);
+    }
+    history.set_lines(model(lines));
+
+    let readings: Vec<(i32, Option<u64>)> = days
+        .into_iter()
+        .zip(sizes)
+        .map(|(day, size)| (day, Some(size * TENTH_OF_GIGABYTE)))
+        .collect();
+    let full = (!folder).then(|| (sizes[sizes.len() - 1] + free) * TENTH_OF_GIGABYTE);
+    let shown = app.as_weak();
+    history.on_plot_sized(move |width, height| {
+        let series = plot::Series {
+            readings: &readings,
+            volume: STORAGE_VOLUME * TENTH_OF_GIGABYTE,
+            full,
+        };
+        let plot = plot::plot(series, width.into(), height.into());
+        let app = shown.unwrap();
+        let history = app.global::<ui::StorageHistory>();
+        let size = |bytes: u64| storage_size(bytes / TENTH_OF_GIGABYTE, !folder);
+        history.set_marks(model(
+            plot.marks
+                .iter()
+                .map(|(bytes, y)| ui::StorageMark {
+                    size: size(*bytes),
+                    y: *y as f32,
+                })
+                .collect(),
+        ));
+        history.set_dates(model(
+            plot.dates
+                .iter()
+                .map(|(number, x)| ui::StorageDate {
+                    day: day(*number),
+                    x: *x as f32,
+                })
+                .collect(),
+        ));
+        history.set_gap_ends(model(
+            plot.gap_ends
+                .iter()
+                .map(|(x, y)| ui::StorageDot {
+                    x: *x as f32,
+                    y: *y as f32,
+                })
+                .collect(),
+        ));
+        history.set_points(model(
+            plot.points
+                .iter()
+                .map(|point| ui::StoragePoint {
+                    day: day(point.day),
+                    size: size(point.size),
+                    x: point.x as f32,
+                    y: point.y as f32,
+                })
+                .collect(),
+        ));
+        history.set_line(plot.line.into());
+        history.set_gaps(plot.gaps.into());
+        history.set_full_shown(plot.full.is_some());
+        history.set_full_y(plot.full.unwrap_or_default() as f32);
+    });
+}
+
 fn main() {
     let mut arguments = std::env::args().skip(1);
     let asked = arguments.next().unwrap_or_else(|| String::from("results"));
@@ -3794,6 +4005,7 @@ fn main() {
             duplicates(&app, scene, language);
         }
         scene if scene.starts_with("downloads") => downloads(&app, scene, language),
+        scene if scene.starts_with("storage-history") => storage_history(&app, scene, language),
         scene if scene.starts_with("trash-bin") => trash_bin(&app, scene, language),
         // Else a screen reading what it shows, an analysis stopped, or none.
         other => reading_scene(&app, other, language),
@@ -3813,6 +4025,16 @@ fn once_shown(
     screen: &str,
     language: Language,
 ) {
+    if screen.starts_with("storage-history") {
+        // Drawn once the page told its room; then the dialog, or a point.
+        slint::platform::update_timers_and_animations();
+        let history = app.global::<ui::StorageHistory>();
+        history.set_confirming(screen.contains("-stop"));
+        if screen.contains("-hover") {
+            history.set_pointed(7);
+        }
+        slint::platform::update_timers_and_animations();
+    }
     if screen == "disk-result-keys" {
         // Ended, the keyboard on the name cut short.
         disk(app, ui::DiskStep::Result, language);

@@ -4,9 +4,9 @@
 
 use std::time::Duration;
 
-use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
+use jiff::{Timestamp, ToSpan as _};
 
 /// Which day an instant fell on, from the day it is now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,20 +43,43 @@ pub(crate) fn moment(seconds: i64, now: Timestamp, zone: &TimeZone) -> Option<Mo
     })
 }
 
+/// The first of the days counted by [`day_number`].
+const FIRST_DAY: Date = Date::constant(1970, 1, 1);
+
+/// The calendar day it is at `now` in `zone`, in days since 1970-01-01.
+pub(crate) fn day_number(now: Timestamp, zone: &TimeZone) -> i32 {
+    let date = now.to_zoned(zone.clone()).date();
+    let days = date.duration_since(FIRST_DAY).as_hours() / HOURS_PER_DAY;
+    i32::try_from(days).unwrap_or(i32::MAX)
+}
+
+/// The day `number` (as [`day_number`] counts) by its date, `today` too,
+/// with its year when it is not today's; `None` when no date holds it.
+pub(crate) fn date_of(number: i32, today: i32) -> Option<Day> {
+    let date = |number: i32| FIRST_DAY.checked_add(number.days()).ok();
+    let day = date(number)?;
+    Some(on(day, date(today)?))
+}
+
+fn on(date: Date, today: Date) -> Day {
+    Day::On {
+        day: date.day(),
+        month: date.month(),
+        year: (date.year() != today.year()).then_some(date.year()),
+    }
+}
+
 fn day_of(date: Date, today: Date) -> Day {
     if date == today {
         Day::Today
     } else if today.yesterday().is_ok_and(|yesterday| yesterday == date) {
         Day::Yesterday
     } else {
-        Day::On {
-            day: date.day(),
-            month: date.month(),
-            year: (date.year() != today.year()).then_some(date.year()),
-        }
+        on(date, today)
     }
 }
 
+const HOURS_PER_DAY: i64 = 24;
 const SECONDS_PER_MINUTE: i64 = 60;
 
 /// How often a screen says again « il y a N min ».
@@ -186,6 +209,25 @@ mod tests {
                 year: None
             })
         );
+    }
+
+    #[test]
+    fn a_day_is_counted_in_the_local_zone_and_said_by_its_date() {
+        // 23:30 UTC on the 12th is the 13th in Paris.
+        let late: Timestamp = "2026-11-12T23:30:00Z".parse().unwrap();
+        let day = day_number(late, &paris());
+        assert_eq!(day, day_number(late, &TimeZone::UTC) + 1);
+        let said = |year| {
+            Some(Day::On {
+                day: 13,
+                month: 11,
+                year,
+            })
+        };
+        assert_eq!(date_of(day, day), said(None), "today by its date");
+        assert_eq!(date_of(day, day + 60), said(Some(2026)));
+        assert_eq!(date_of(i32::MAX, day), None);
+        assert_eq!(day_number(Timestamp::UNIX_EPOCH, &TimeZone::UTC), 0);
     }
 
     #[test]

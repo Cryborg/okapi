@@ -43,6 +43,7 @@ mod settings;
 mod shown;
 mod sorting;
 mod startup;
+mod storage_history;
 mod trash_bin;
 mod updates;
 mod user_files;
@@ -60,6 +61,7 @@ use large_files::LargeFilesScreen;
 use protection::ProtectionScreen;
 use settings::SettingsScreen;
 use startup::StartupScreen;
+use storage_history::StorageHistoryScreen;
 use trash_bin::TrashBinScreen;
 use updates::UpdatesScreen;
 use visits::Visits;
@@ -126,6 +128,7 @@ struct Screens {
     downloads: DownloadsScreen,
     trash_bin: TrashBinScreen,
     disk_health: DiskHealthScreen,
+    storage_history: StorageHistoryScreen,
     startup: StartupScreen,
     updates: UpdatesScreen,
 }
@@ -212,6 +215,7 @@ fn window(
     let downloads = DownloadsScreen::attach(&window, seams.downloads.clone(), exclusions, language);
     let trash_bin = TrashBinScreen::attach(&window, seams.trash_bin.clone());
     let disk_health = DiskHealthScreen::attach(&window, seams.disk_health.clone());
+    let storage_history = StorageHistoryScreen::attach(&window, seams.storage_history.clone());
     let history = HistoryScreen::attach(&window, seams.history.clone());
     let startup = StartupScreen::attach(&window, seams.startup.clone(), language);
     let updates = UpdatesScreen::attach(&window, seams.updates.clone(), history.clone());
@@ -249,6 +253,7 @@ fn window(
         trash_bin: trash_bin.clone(),
         updates: updates.clone(),
         disk_health: disk_health.clone(),
+        storage_history: storage_history.clone(),
         apps: apps.clone(),
         startup: startup.clone(),
         protection,
@@ -266,6 +271,7 @@ fn window(
         downloads,
         trash_bin,
         disk_health,
+        storage_history,
         startup,
         updates,
     })
@@ -366,6 +372,7 @@ struct Followers {
     downloads: DownloadsScreen,
     trash_bin: TrashBinScreen,
     disk_health: DiskHealthScreen,
+    storage_history: StorageHistoryScreen,
     updates: UpdatesScreen,
     apps: AppsScreen,
     startup: StartupScreen,
@@ -393,6 +400,7 @@ fn attach_home(
         downloads,
         trash_bin,
         disk_health,
+        storage_history,
         updates,
         apps,
         startup,
@@ -400,6 +408,8 @@ fn attach_home(
         history,
     } = followers;
     disk.read_volumes_from(Rc::new(move || volumes.volumes()));
+    let told = storage_history.clone();
+    disk.tell_home_analyzed(Rc::new(move |scan| told.home_analyzed(scan)));
     let reading = updates.clone();
     dashboard.read_updates_with(Rc::new(move || reading.read_if_due()));
     let history_told = history.clone();
@@ -421,6 +431,7 @@ fn attach_home(
         downloads.page_shown(page);
         trash_bin.page_shown(page);
         disk_health.page_shown(page);
+        storage_history.page_shown(page);
         updates.page_shown(page);
         apps.page_shown(page);
         startup.page_shown(page);
@@ -518,6 +529,7 @@ fn main() -> ExitCode {
         downloads,
         trash_bin,
         disk_health,
+        storage_history,
         startup,
         updates,
     } = match window(Seams::system(), home_seams(language), language) {
@@ -544,6 +556,7 @@ fn main() -> ExitCode {
     large_files.shut_down();
     downloads.shut_down();
     trash_bin.shut_down();
+    storage_history.shut_down();
     apps.shut_down();
     startup.shut_down();
     home.shut_down();
@@ -851,6 +864,7 @@ mod tests {
             &[
                 ("Nettoyeur", Page::Cleaner),
                 ("Espace disque", Page::DiskUsage),
+                ("Évolution du disque", Page::StorageHistory),
             ],
         ),
         (
@@ -1748,6 +1762,19 @@ mod tests {
 
     /// The components whose texts are translated: each must have some.
     const TRANSLATED_COMPONENTS: &[&str] = &[
+        "ShortDates",
+        "StorageWords",
+        "StorageFailed",
+        "StorageStart",
+        "StorageMenu",
+        "StorageHeader",
+        "StoragePlot",
+        "StorageCurve",
+        "StorageRow",
+        "StorageChanges",
+        "StorageNext",
+        "StorageStop",
+        "StorageHistoryPage",
         "Sidebar",
         "AboutPage",
         "Words",

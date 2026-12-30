@@ -5,95 +5,12 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme, Screen } from "theme.slint";
 import {
     ActionButton, Badge, Banner, ButtonKind, Card, Detail, FocusRing, Icon, IconButton, Line,
-    ModalFrame, ScrolledList, SilentDetail, SilentLine, SwitchTrack, Title,
+    ModalFrame, ScrolledList, Segmented, SilentDetail, SilentLine, SwitchTrack, Title,
 } from "widgets.slint";
 import {
     EntryError, LanguageChoice, PathKind, PathList, PathRow, Preferences, SaveRefusal, SettingsState,
     ThemeChoice,
 } from "settings-model.slint";
-
-// One choice among a few, its segments side by side, the one chosen raised.
-// Each segment is a radio button; Tab reaches each, Enter or Space chooses.
-component Segmented inherits Rectangle {
-    // The group's name, read with each segment.
-    in property <string> label;
-    in property <[string]> options;
-    // None when -1.
-    in property <int> chosen;
-    in property <bool> enabled: true;
-    callback choose(int);
-
-    height: Theme.segment-height + 2 * Theme.segmented-inset;
-    border-radius: Theme.radius-medium;
-    background: Theme.surface-2;
-    border-width: Theme.border-width;
-    border-color: Theme.border;
-    opacity: enabled ? 1 : Theme.disabled-opacity;
-    accessible-role: groupbox;
-    accessible-label: label;
-
-    HorizontalLayout {
-        padding: Theme.segmented-inset;
-        spacing: Theme.segment-gap;
-        for option[index] in root.options: Rectangle {
-            property <bool> pressed: index == root.chosen;
-            height: Theme.segment-height;
-            border-radius: Theme.radius-small;
-            background: pressed ? Theme.surface : touch.has-hover && root.enabled ? Theme.surface-hover : transparent;
-            drop-shadow-color: pressed ? Theme.shadow-1 : transparent;
-            drop-shadow-blur: Theme.shadow-1-blur;
-            drop-shadow-offset-y: Theme.shadow-1-offset;
-            accessible-role: radio-button;
-            accessible-label: option;
-            accessible-checkable: true;
-            accessible-checked: pressed;
-            accessible-enabled: root.enabled;
-            accessible-action-default => {
-                if root.enabled {
-                    root.choose(index);
-                }
-            }
-            forward-focus: keys;
-
-            keys := FocusScope {
-                focus-on-tab-navigation: root.enabled;
-                key-pressed(event) => {
-                    if root.enabled && !event.repeat && (event.text == Key.Return || event.text == Key.Space) {
-                        root.choose(index);
-                        return accept;
-                    }
-                    reject
-                }
-            }
-
-            touch := TouchArea {
-                enabled: root.enabled;
-                clicked => {
-                    root.choose(index);
-                }
-            }
-
-            FocusRing {
-                shown: keys.has-focus;
-                border-radius: parent.border-radius;
-            }
-
-            HorizontalLayout {
-                padding-left: Theme.spacing-m;
-                padding-right: Theme.spacing-m;
-                Text {
-                    text: option;
-                    accessible-role: none;
-                    color: pressed ? Theme.text : Theme.text-2;
-                    font-size: Theme.font-small;
-                    font-weight: pressed ? Theme.weight-semibold : Theme.weight-medium;
-                    vertical-alignment: center;
-                    horizontal-alignment: center;
-                }
-            }
-        }
-    }
-}
 
 // On or off, read as a switch; Enter or Space turns it.
 component Switch inherits SwitchTrack {

@@ -16,7 +16,7 @@ use okapi_tools::disk_health::{
 };
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
-use crate::shown::{show, shown, size};
+use crate::shown::{short_size, show, shown, size};
 use crate::ui;
 
 const READER_NAME: &str = "okapi-disk-health-read";
@@ -310,7 +310,7 @@ fn line(disk: &Disk, now: SystemTime) -> ui::DiskHealthLine {
     let (powered_on, powered_on_unit) = in_whole_units(disk.facts.powered_on_hours.unwrap_or(0));
     ui::DiskHealthLine {
         model: disk.model.as_str().into(),
-        size: disk.size.map(sold_size).unwrap_or_default(),
+        size: disk.size.map(short_size).unwrap_or_default(),
         has_size: disk.size.is_some(),
         state,
         reason,
@@ -362,15 +362,6 @@ fn state_and_reason(health: Health) -> (ui::DiskState, ui::DiskReason) {
             },
         ),
         Health::Fine => (ui::DiskState::Fine, ui::DiskReason::None),
-    }
-}
-
-/// A disk's size as it is sold: "500 Go", never "500,0 Go".
-fn sold_size(bytes: u64) -> ui::Size {
-    let size = size(bytes);
-    ui::Size {
-        has_tenths: size.tenths != 0,
-        ..size
     }
 }
 

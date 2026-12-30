@@ -1373,19 +1373,27 @@ pub(crate) fn moment(seconds: i64, now: Timestamp, zone: &TimeZone) -> Option<ui
         tracing::warn!(seconds, "an instant no date holds");
         return None;
     };
-    let (day, day_of_month, month, year) = match moment.day {
+    Some(ui::Moment {
+        hour: moment.hour.into(),
+        minute: moment.minute.into(),
+        ..day_shown(moment.day)
+    })
+}
+
+/// `day` as the window says it, without an hour.
+pub(crate) fn day_shown(day: Day) -> ui::Moment {
+    let (day, day_of_month, month, year) = match day {
         Day::Today => (ui::DayKind::Today, 0, 0, None),
         Day::Yesterday => (ui::DayKind::Yesterday, 0, 0, None),
         Day::On { day, month, year } => (ui::DayKind::Other, day, month, year),
     };
-    Some(ui::Moment {
+    ui::Moment {
         day,
         day_of_month: day_of_month.into(),
         month: month.into(),
         year: year.map_or(0, i32::from),
-        hour: moment.hour.into(),
-        minute: moment.minute.into(),
-    })
+        ..ui::Moment::default()
+    }
 }
 
 /// What Récupérable says of `summary` at `now` in `zone`: a cleaning of

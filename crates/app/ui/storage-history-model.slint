@@ -1,0 +1,84 @@
+import { Size } from "cleaner-model.slint";
+import { Moment } from "dashboard-model.slint";
+import { CutName } from "user-files-model.slint";
+
+// What the storage history screen shows, set by Rust
+// (`src/storage_history.rs`).
+
+// starting: the first reading under way.
+export enum StorageStep { start, starting, followed, unreadable }
+
+export enum StorageReading { idle, running, failed }
+
+// What a line is about; the rest: what the other lines below it leave.
+export enum StoragePart { disk, folder, rest-of-folder, rest-of-home, rest-of-disk }
+
+export enum StorageChange { same, grew, shrank }
+
+export struct StorageLine {
+    part: StoragePart,
+    // A folder's own, and the folder it is in.
+    name: CutName,
+    place: string,
+    change: StorageChange,
+    changed-by: Size,
+    // The most it may take, when `today-below`.
+    today: Size,
+    today-below: bool,
+    openable: bool,
+}
+
+export struct StorageMark { size: Size, y: length }
+export struct StorageDate { day: Moment, x: length }
+export struct StorageDot { x: length, y: length }
+export struct StoragePoint { day: Moment, size: Size, x: length, y: length }
+
+export global StorageHistory {
+    in property <StorageStep> step;
+    in property <StorageReading> reading;
+    in property <bool> erase-failed;
+    // The last reading: its day, and the volume then.
+    in property <Moment> read-on;
+    in property <Size> free;
+    in property <Size> total;
+    // One reading alone has nothing to compare to.
+    in property <bool> compared;
+    in property <Moment> since;
+    in property <Moment> next;
+    in property <bool> periods-offered;
+    // A month, three, a year.
+    in property <int> period;
+    in property <[StorageLine]> lines;
+    // The line whose curve shows.
+    in property <int> chosen;
+    // The line with the focus of the keyboard.
+    in-out property <int> current;
+    in property <bool> opening;
+    in property <bool> open-refused;
+    in property <int> readings;
+    in-out property <bool> confirming;
+
+    // The curve, in the pixels of its area.
+    in property <[StorageMark]> marks;
+    in property <[StorageDate]> dates;
+    in property <string> line;
+    in property <string> gaps;
+    in property <[StorageDot]> gap-ends;
+    in property <[StoragePoint]> points;
+    in property <bool> full-shown;
+    in property <length> full-y;
+    // The point pointed at, none at -1.
+    in-out property <int> pointed: -1;
+
+    callback start();
+    callback read();
+    callback stop();
+    callback erase();
+    callback choose-period(int);
+    callback choose(int);
+    callback open-chosen();
+    // The size of the area the curve is drawn in.
+    callback plot-sized(width: length, height: length);
+    // The pointer is at `x` over the area.
+    callback point-at(x: length);
+}

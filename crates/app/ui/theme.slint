@@ -424,6 +424,29 @@ export global Theme {
     out property <length> history-row-height: 56px;
     out property <length> history-day-height: 34px;
     out property <length> history-icon-box: 32px;
+
+    // The storage history screen (docs/design/historique-espace/project/).
+    // Its curve and the dots on it.
+    out property <color> storage-line: disk-seen;
+    out property <length> storage-row: 44px;
+    out property <length> storage-change-column: 96px;
+    // « Moins de 489 Mo », and a third more.
+    out property <length> storage-today-column: 128px;
+    // One width for the three labels of the header's button.
+    out property <length> storage-action-width: 208px;
+    out property <length> storage-open: 28px;
+    out property <length> storage-curve-head: 38px;
+    out property <length> storage-plot-height: 200px;
+    out property <length> storage-plot-height-narrow: 118px;
+    // Left of the curve for the sizes, right of it for the last one.
+    out property <length> storage-sizes-width: 56px;
+    out property <length> storage-end-width: 72px;
+    out property <length> storage-end-gap: 10px;
+    out property <length> storage-dot: 8px;
+    out property <length> storage-gap-dot: 6px;
+    // A line of words in the place of the list, or under it.
+    out property <length> storage-note: 52px;
+    out property <length> storage-middle-gap: 20px;
 }
 
 // What the window's width decides for every page. Set by `AppWindow` alone.

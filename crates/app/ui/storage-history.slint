@@ -1,0 +1,930 @@
+// The storage history screen
+// (docs/design/historique-espace/project/StorageHistory.dc.html): how the
+// space used moves from one reading to the next, and the folders that did
+// it, one curve at a time.
+import { ListView } from "std-widgets.slint";
+import { Theme, Screen } from "theme.slint";
+import {
+    ActionButton, Banner, ButtonKind, Card, Detail, FocusRing, Icon, IconButton, LineScroll, LoadingWheel, ModalFrame, NameTip, Segmented,
+    SilentDetail, SilentText, Title,
+} from "widgets.slint";
+import { Size, Words } from "cleaner-model.slint";
+import { Moment } from "dashboard-model.slint";
+import { DashboardWords, ShortDates } from "dashboard-widgets.slint";
+import { CutName } from "user-files-model.slint";
+import { FilterChoice, FilterMenu, NameLine } from "user-files.slint";
+import { StorageChange, StorageHistory, StorageLine, StoragePart, StorageReading, StorageStep } from "storage-history-model.slint";
+
+global StorageWords {
+    pure function whole-name(name: string) -> CutName {
+        { whole: name, start: name, end: "" }
+    }
+
+    pure public function name(line: StorageLine) -> CutName {
+        if line.part == StoragePart.disk {
+            return whole-name(@tr("Disque entier"));
+        }
+        if line.part == StoragePart.rest-of-home {
+            return whole-name(@tr("Le reste du dossier personnel"));
+        }
+        if line.part == StoragePart.rest-of-disk {
+            return whole-name(@tr("Le reste du disque"));
+        }
+        if line.part == StoragePart.rest-of-folder {
+            return { whole: @tr("Le reste de {}", line.name.whole), start: @tr("Le reste de {}", line.name.start), end: line.name.end };
+        }
+        line.name
+    }
+
+    pure public function change(line: StorageLine) -> string {
+        line.change == StorageChange.grew ? "+" + Words.size(line.changed-by)
+            : line.change == StorageChange.shrank ? "−" + Words.size(line.changed-by)
+            : Words.size(line.changed-by)
+    }
+
+    pure public function today(line: StorageLine) -> string {
+        line.today-below ? @tr("Moins de {}", Words.size(line.today)) : Words.size(line.today)
+    }
+
+    pure function today-spoken(line: StorageLine) -> string {
+        line.today-below ? @tr("moins de {}", Words.size(line.today)) : Words.size(line.today)
+    }
+
+    pure public function since() -> string {
+        @tr("Ce qui a changé depuis le {}", DashboardWords.date(StorageHistory.since))
+    }
+
+    pure public function spoken(line: StorageLine) -> string {
+        if line.change == StorageChange.grew {
+            return @tr("{}, plus {} depuis le {}, {} aujourd'hui", name(line).whole, Words.size(line.changed-by), DashboardWords.date(StorageHistory.since), today-spoken(line));
+        }
+        if line.change == StorageChange.shrank {
+            return @tr("{}, moins {} depuis le {}, {} aujourd'hui", name(line).whole, Words.size(line.changed-by), DashboardWords.date(StorageHistory.since), today-spoken(line));
+        }
+        @tr("{}, {} aujourd'hui", name(line).whole, today-spoken(line))
+    }
+
+    pure public function point(index: int) -> string {
+        @tr("{}, {}", DashboardWords.date(StorageHistory.points[index].day), Words.size(StorageHistory.points[index].size))
+    }
+}
+
+// What the screen shows in place of the readings, in its middle.
+component StorageMiddle inherits VerticalLayout {
+    in property <image> icon;
+    in property <color> tone: Theme.text-2;
+    in property <color> tone-soft: Theme.surface-2;
+    alignment: center;
+    spacing: Theme.storage-middle-gap;
+    padding-bottom: Theme.footer-height;
+    HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            width: Theme.startup-state-icon;
+            height: Theme.startup-state-icon;
+            border-radius: Theme.radius-pill;
+            border-width: Theme.border-width;
+            border-color: Theme.border;
+            background: root.tone-soft;
+            Icon {
+                source: root.icon;
+                colorize: root.tone;
+                width: Theme.mark-small;
+                height: Theme.mark-small;
+            }
+        }
+    }
+    @children
+}
+
+// That the last reading came to nothing.
+component StorageFailed inherits HorizontalLayout {
+    spacing: Theme.spacing-s;
+    accessible-role: AccessibleRole.text;
+    accessible-label: note.text;
+    accessible-live-region: polite;
+    Icon {
+        source: @image-url("../assets/icons/triangle-alert.svg");
+        colorize: Theme.warning;
+        width: Theme.icon-small;
+        height: Theme.icon-small;
+        cross-axis-self-alignment: center;
+    }
+    note := SilentDetail {
+        text: @tr("Le relevé n'a pas abouti");
+        color: Theme.text;
+        wrap: no-wrap;
+        vertical-alignment: center;
+    }
+}
+
+component StorageStart inherits StorageMiddle {
+    in property <bool> takes-focus;
+    property <bool> starting: StorageHistory.step == StorageStep.starting;
+    // The keyboard is on a button that may go with the first reading.
+    out property <bool> held: start.focused || root.stop-focused;
+    property <bool> stop-focused;
+    icon: @image-url("../assets/icons/chart-line.svg");
+    init => {
+        if self.takes-focus {
+            start.focus();
+        }
+    }
+    changed starting => {
+        if !self.starting && self.stop-focused {
+            start.focus();
+        }
+        self.stop-focused = false;
+    }
+    HorizontalLayout {
+        alignment: center;
+        Text {
+            width: Theme.modal-width;
+            text: @tr("Okapi peut noter une fois par semaine, quand il est ouvert, la taille de vos dossiers. Vous verrez ce qui remplit le disque.");
+            color: Theme.text;
+            font-size: Theme.font-label;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    Rectangle {
+        height: Theme.control-height;
+        start := ActionButton {
+            width: Theme.storage-action-width;
+            text: root.starting ? "" : @tr("Commencer le suivi");
+            spoken: root.starting ? @tr("Relevé en cours") : self.text;
+            // The wheel turns in its place.
+            icon: root.starting ? @image-url("../assets/icons/refresh-cw.svg") : @image-url("");
+            kind: ButtonKind.primary;
+            busy: root.starting;
+            clicked => {
+                StorageHistory.start();
+            }
+        }
+        // Beside it, which stays in the middle.
+        if root.starting: ActionButton {
+            x: start.x + start.width + Theme.spacing-s;
+            width: self.preferred-width;
+            text: @tr("Arrêter");
+            changed focused => {
+                root.stop-focused = self.focused;
+            }
+            clicked => {
+                StorageHistory.stop();
+            }
+        }
+    }
+    // Empty, it keeps its room: the page never moves.
+    HorizontalLayout {
+        alignment: center;
+        height: Theme.badge-height;
+        if StorageHistory.reading == StorageReading.failed: StorageFailed { }
+    }
+}
+
+// The one choice of « … ». A `FilterMenu` counts its first choice as -1.
+component StorageMenu inherits FilterMenu {
+    label: @tr("Plus d'actions");
+    choices: 0;
+    active: -1;
+    choose(choice) => {
+        StorageHistory.confirming = true;
+    }
+    FilterChoice {
+        text: @tr("Arrêter le suivi…");
+        active: root.active == -1;
+        keyed: root.keyed;
+        chosen => {
+            root.chosen(-1);
+        }
+    }
+}
+
+component StorageHeader inherits HorizontalLayout {
+    property <bool> running: StorageHistory.reading == StorageReading.running;
+    property <bool> failed: StorageHistory.reading == StorageReading.failed;
+    public function take-focus() {
+        action.focus();
+    }
+    spacing: Theme.spacing-s;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: Theme.spacing-xs;
+        Title {
+            text: @tr("Évolution du disque");
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: Theme.spacing-m;
+            Text {
+                text: @tr("{} libres sur {}", Words.size(StorageHistory.free), Words.size(StorageHistory.total));
+                color: Theme.text;
+                font-size: Theme.font-heading;
+                font-weight: Theme.weight-semibold;
+            }
+            Detail {
+                text: @tr("Relevé le {}", DashboardWords.date(StorageHistory.read-on));
+                wrap: no-wrap;
+                vertical-alignment: center;
+            }
+        }
+    }
+    if root.failed: StorageFailed {
+        height: Theme.control-height;
+        cross-axis-self-alignment: start;
+    }
+    if root.running: Rectangle {
+        width: Theme.icon;
+        height: Theme.control-height;
+        cross-axis-self-alignment: start;
+        accessible-role: AccessibleRole.text;
+        accessible-label: @tr("Relevé en cours");
+        accessible-live-region: polite;
+        LoadingWheel {
+            turning: true;
+        }
+    }
+    // One button whatever it says: it keeps the keyboard.
+    action := ActionButton {
+        width: Theme.storage-action-width;
+        cross-axis-self-alignment: start;
+        text: root.running ? @tr("Arrêter") : root.failed ? @tr("Réessayer") : @tr("Relever maintenant");
+        icon: root.running ? @image-url("") : @image-url("../assets/icons/refresh-cw.svg");
+        clicked => {
+            if root.running {
+                StorageHistory.stop();
+            } else {
+                StorageHistory.read();
+            }
+        }
+    }
+    Rectangle {
+        width: Theme.control-height;
+        height: Theme.control-height;
+        cross-axis-self-alignment: start;
+        more := IconButton {
+            width: Theme.control-height;
+            height: Theme.control-height;
+            icon: @image-url("../assets/icons/ellipsis.svg");
+            label: @tr("Plus d'actions");
+            clicked => {
+                menu.show();
+            }
+        }
+        menu := StorageMenu {
+            x: parent.width - self.width;
+            y: parent.height + Theme.spacing-xs;
+        }
+    }
+}
+
+// A dot of the curve, its middle at `at-x` and `at-y`.
+component StorageKnob inherits Rectangle {
+    in property <length> at-x;
+    in property <length> at-y;
+    in property <length> size;
+    x: self.at-x - self.width / 2;
+    y: self.at-y - self.height / 2;
+    width: self.size;
+    height: self.size;
+    border-radius: self.size / 2;
+    background: Theme.storage-line;
+}
+
+// The curve, by the keyboard too: the arrows go from a reading to the next.
+component StoragePlot inherits FocusScope {
+    property <int> last: StorageHistory.points.length - 1;
+    // Fewer points under a pointer that did not move.
+    property <int> pointed: min(StorageHistory.pointed, root.last);
+    property <int> read: root.pointed < 0 ? root.last : root.pointed;
+    height: Theme.spacing-xl + (Screen.narrow ? Theme.storage-plot-height-narrow : Theme.storage-plot-height);
+    accessible-role: slider;
+    accessible-label: StorageWords.name(StorageHistory.lines[StorageHistory.chosen]).whole;
+    accessible-value: root.last < 0 ? "" : StorageWords.point(root.read);
+    accessible-action-increment => {
+        root.move(root.read + 1);
+    }
+    accessible-action-decrement => {
+        root.move(root.read - 1);
+    }
+
+    function move(index: int) {
+        StorageHistory.pointed = clamp(index, 0, root.last);
+    }
+    key-pressed(event) => {
+        if root.last < 0 {
+            return reject;
+        }
+        if event.text == Key.LeftArrow {
+            root.move(root.read - 1);
+            return accept;
+        }
+        if event.text == Key.RightArrow {
+            root.move(root.read + 1);
+            return accept;
+        }
+        if event.text == Key.Home {
+            root.move(0);
+            return accept;
+        }
+        if event.text == Key.End {
+            root.move(root.last);
+            return accept;
+        }
+        reject
+    }
+    changed has-focus => {
+        if !self.has-focus {
+            StorageHistory.pointed = -1;
+        }
+    }
+
+    area := Rectangle {
+        x: Theme.storage-sizes-width;
+        y: 0;
+        width: root.width - Theme.storage-sizes-width - Theme.storage-end-width;
+        height: root.height - Theme.spacing-xl;
+        init => {
+            StorageHistory.plot-sized(self.width, self.height);
+        }
+        changed width => {
+            StorageHistory.plot-sized(self.width, self.height);
+        }
+        changed height => {
+            StorageHistory.plot-sized(self.width, self.height);
+        }
+        for mark in StorageHistory.marks: Rectangle {
+            x: 0;
+            y: mark.y - self.height / 2;
+            height: Theme.border-width;
+            background: Theme.border;
+        }
+        for date in StorageHistory.dates: Rectangle {
+            x: date.x - self.width / 2;
+            y: parent.height;
+            width: Theme.border-width;
+            height: Theme.spacing-xs;
+            background: Theme.border-strong;
+        }
+        if StorageHistory.full-shown: Rectangle {
+            y: StorageHistory.full-y - self.height / 2;
+            height: Theme.border-width;
+            background: Theme.text-2;
+        }
+        if StorageHistory.full-shown: Text {
+            accessible-role: none;
+            x: Theme.spacing-s;
+            y: StorageHistory.full-y - self.height - Theme.spacing-xxs;
+            text: @tr("Plein");
+            color: Theme.text-2;
+            font-size: Theme.font-caption;
+        }
+        if root.pointed >= 0: Rectangle {
+            x: StorageHistory.points[root.pointed].x - self.width / 2;
+            width: Theme.border-width;
+            background: Theme.text-3;
+        }
+        if StorageHistory.gaps != "": Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
+            fit: fill;
+            commands: StorageHistory.gaps;
+            stroke: Theme.text-3;
+            stroke-width: Theme.border-width;
+        }
+        if StorageHistory.line != "": Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: self.width / 1px;
+            viewbox-height: self.height / 1px;
+            fit: fill;
+            commands: StorageHistory.line;
+            stroke: Theme.storage-line;
+            stroke-width: Theme.curve-stroke;
+            stroke-line-join: round;
+            stroke-line-cap: round;
+        }
+        for end in StorageHistory.gap-ends: StorageKnob {
+            at-x: end.x;
+            at-y: end.y;
+            size: Theme.storage-gap-dot;
+        }
+        if root.last >= 0: StorageKnob {
+            at-x: StorageHistory.points[root.last].x;
+            at-y: StorageHistory.points[root.last].y;
+            size: Theme.storage-dot;
+        }
+        if root.last >= 0: Text {
+            accessible-role: none;
+            x: StorageHistory.points[root.last].x + Theme.storage-end-gap;
+            y: StorageHistory.points[root.last].y - self.height / 2;
+            text: Words.size(StorageHistory.points[root.last].size);
+            color: Theme.text;
+            font-size: Theme.font-label;
+            font-weight: Theme.weight-semibold;
+        }
+        if root.pointed >= 0: StorageKnob {
+            at-x: StorageHistory.points[root.pointed].x;
+            at-y: StorageHistory.points[root.pointed].y;
+            size: Theme.storage-dot + 2 * Theme.curve-stroke;
+            border-width: Theme.curve-stroke;
+            border-color: Theme.surface;
+        }
+    }
+    for mark in StorageHistory.marks: Text {
+        accessible-role: none;
+        x: 0;
+        y: mark.y - self.height / 2;
+        width: Theme.storage-sizes-width - Theme.storage-end-gap;
+        text: Words.size(mark.size);
+        color: Theme.text-2;
+        font-size: Theme.font-caption;
+        horizontal-alignment: right;
+    }
+    for date[index] in StorageHistory.dates: Text {
+        accessible-role: none;
+        // The first starts where the curve does.
+        x: area.x + (index == 0 && date.x == 0 ? 0px : date.x - self.width / 2);
+        y: area.height + Theme.spacing-s;
+        text: ShortDates.date(date.day);
+        color: Theme.text-2;
+        font-size: Theme.font-caption;
+    }
+    touch := TouchArea {
+        mouse-cursor: crosshair;
+        changed has-hover => {
+            if self.has-hover {
+                StorageHistory.point-at(self.mouse-x - area.x);
+            } else {
+                StorageHistory.pointed = -1;
+            }
+        }
+        changed mouse-x => {
+            if self.has-hover {
+                StorageHistory.point-at(self.mouse-x - area.x);
+            }
+        }
+    }
+    if root.pointed >= 0: Rectangle {
+        property <length> at: area.x + StorageHistory.points[root.pointed].x;
+        x: StorageHistory.points[root.pointed].x > area.width / 2 ? self.at - Theme.storage-end-gap - self.width : self.at + Theme.storage-end-gap;
+        y: 0;
+        width: tip.preferred-width;
+        height: tip.preferred-height;
+        border-radius: Theme.radius-medium;
+        background: Theme.text;
+        tip := VerticalLayout {
+            padding: Theme.spacing-s;
+            Text {
+                accessible-role: none;
+                text: DashboardWords.date(StorageHistory.points[root.pointed].day);
+                color: Theme.background;
+                font-size: Theme.font-caption;
+            }
+            Text {
+                accessible-role: none;
+                text: Words.size(StorageHistory.points[root.pointed].size);
+                color: Theme.background;
+                font-size: Theme.font-label;
+                font-weight: Theme.weight-semibold;
+            }
+        }
+    }
+    FocusRing {
+        x: -Theme.spacing-xs;
+        y: -Theme.spacing-xs;
+        width: parent.width + 2 * Theme.spacing-xs;
+        height: parent.height + 2 * Theme.spacing-xs;
+        shown: root.has-focus;
+        border-radius: Theme.radius-medium;
+    }
+}
+
+component StorageCurve inherits Card {
+    property <StorageLine> shown: StorageHistory.lines[StorageHistory.chosen];
+    // As high whatever it holds.
+    vertical-stretch: 0;
+    VerticalLayout {
+        padding: Screen.narrow ? Theme.spacing-l : Theme.widget-padding;
+        padding-top: Screen.narrow ? Theme.spacing-m : Theme.spacing-l;
+        padding-bottom: Theme.spacing-m;
+        spacing: Screen.narrow ? Theme.spacing-s : Theme.spacing-m;
+        HorizontalLayout {
+            height: Theme.storage-curve-head;
+            spacing: Theme.spacing-m;
+            SilentText {
+                horizontal-stretch: 0;
+                text: StorageWords.name(root.shown).whole;
+                color: Theme.text-2;
+                font-size: Theme.font-label;
+                font-weight: Theme.weight-medium;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            if StorageHistory.compared: SilentText {
+                horizontal-stretch: 0;
+                text: StorageWords.change(root.shown);
+                color: Theme.text;
+                font-size: Theme.font-title;
+                font-weight: Theme.weight-semibold;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            if StorageHistory.periods-offered: Segmented {
+                cross-axis-self-alignment: center;
+                label: @tr("Période");
+                options: [@tr("1 mois"), @tr("3 mois"), @tr("1 an")];
+                chosen: StorageHistory.period;
+                choose(period) => {
+                    StorageHistory.choose-period(period);
+                }
+            }
+        }
+        StoragePlot { }
+    }
+}
+
+// One line of the list. Its name cut short is said whole: on hover by
+// Slint's tooltip, with the focus by the list (`cut-short`).
+component StorageRow inherits Rectangle {
+    in property <StorageLine> line;
+    in property <int> index;
+    in property <bool> focused;
+    in property <bool> last;
+    callback cut-short(bool);
+    property <bool> chosen: StorageHistory.chosen == root.index;
+    property <bool> focused-cut: root.focused && name.cut;
+    init => {
+        if root.focused-cut {
+            root.cut-short(true);
+        }
+    }
+    changed focused-cut => {
+        root.cut-short(self.focused-cut);
+    }
+
+    // The same for every line: `LineScroll` needs it.
+    height: Theme.storage-row;
+    background: root.chosen ? Theme.accent-soft : touch.has-hover ? Theme.surface-hover : transparent;
+    accessible-role: list-item;
+    accessible-label: StorageWords.spoken(root.line);
+    accessible-item-selectable: true;
+    accessible-item-selected: root.chosen;
+    accessible-action-default => {
+        StorageHistory.choose(root.index);
+    }
+
+    touch := TouchArea {
+        clicked => {
+            StorageHistory.current = root.index;
+            StorageHistory.choose(root.index);
+        }
+    }
+    // The border of the list closes the last one.
+    if !root.last: Rectangle {
+        y: parent.height - self.height;
+        height: Theme.border-width;
+        background: Theme.border;
+    }
+    FocusRing {
+        shown: root.focused;
+        border-radius: Theme.radius-small;
+    }
+    HorizontalLayout {
+        padding-left: Theme.spacing-l;
+        padding-right: Theme.spacing-l;
+        spacing: Theme.spacing-m;
+        Icon {
+            source: root.line.part == StoragePart.disk || root.line.part == StoragePart.rest-of-disk
+                ? @image-url("../assets/icons/hard-drive.svg") : @image-url("../assets/icons/folder.svg");
+            colorize: Theme.text-2;
+            cross-axis-self-alignment: center;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            name := NameLine {
+                name: StorageWords.name(root.line);
+                weight: root.chosen ? Theme.weight-semibold : Theme.weight-medium;
+                font-size: Theme.font-label;
+            }
+            if root.line.place != "": SilentText {
+                text: root.line.place;
+                color: Theme.text-2;
+                font-size: Theme.font-caption;
+                overflow: elide;
+            }
+        }
+        // Its room is kept on every line.
+        Rectangle {
+            width: Theme.storage-open;
+            if root.chosen && root.line.openable: IconButton {
+                width: Theme.storage-open;
+                height: Theme.storage-open;
+                icon: @image-url("../assets/icons/folder-open.svg");
+                label: @tr("Ouvrir le dossier");
+                loading: StorageHistory.opening;
+                clicked => {
+                    StorageHistory.open-chosen();
+                }
+            }
+        }
+        SilentText {
+            width: Theme.storage-change-column;
+            text: StorageWords.change(root.line);
+            color: Theme.text;
+            font-size: Theme.font-label;
+            font-weight: Theme.weight-semibold;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        SilentText {
+            width: Theme.storage-today-column;
+            text: StorageWords.today(root.line);
+            color: Theme.text-2;
+            font-size: Theme.font-small;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+    }
+    if name.cut && touch.has-hover && !root.focused: Tooltip {
+        text: @markdown("\{StorageWords.name(root.line).whole}");
+    }
+}
+
+// The lines, by the keyboard too: the arrows and the pages move, Enter or
+// Space shows the curve of one.
+component StorageLines inherits FocusScope {
+    accessible-role: list;
+    accessible-label: StorageWords.since();
+    // The line whose name, cut short, has the focus; none (-1).
+    property <int> cut: -1;
+    property <length> current-top: StorageHistory.current * Theme.storage-row + view.content-y;
+
+    pure function page() -> int {
+        max(1, floor(view.visible-height / Theme.storage-row))
+    }
+
+    function move(index: int) {
+        // Also from the button in a line.
+        self.focus();
+        StorageHistory.current = clamp(index, 0, StorageHistory.lines.length - 1);
+        view.content-y = LineScroll.showing(StorageHistory.current, Theme.storage-row, view.content-y, view.visible-height);
+    }
+
+    key-pressed(event) => {
+        if event.text == Key.DownArrow {
+            root.move(StorageHistory.current + 1);
+            return accept;
+        }
+        if event.text == Key.UpArrow {
+            root.move(StorageHistory.current - 1);
+            return accept;
+        }
+        if event.text == Key.PageDown {
+            root.move(StorageHistory.current + root.page());
+            return accept;
+        }
+        if event.text == Key.PageUp {
+            root.move(StorageHistory.current - root.page());
+            return accept;
+        }
+        if event.text == Key.Home {
+            root.move(0);
+            return accept;
+        }
+        if event.text == Key.End {
+            root.move(StorageHistory.lines.length - 1);
+            return accept;
+        }
+        if !event.repeat && (event.text == Key.Return || event.text == Key.Space) {
+            StorageHistory.choose(StorageHistory.current);
+            return accept;
+        }
+        reject
+    }
+
+    view := ListView {
+        // Its lines are read as the list's own: a list between them would keep the focus.
+        accessible-role: none;
+        for line[index] in StorageHistory.lines: StorageRow {
+            line: line;
+            index: index;
+            focused: root.has-focus && StorageHistory.current == index;
+            last: index == StorageHistory.lines.length - 1 && index > 0;
+            cut-short(cut) => {
+                if cut {
+                    root.cut = index;
+                } else if root.cut == index {
+                    root.cut = -1;
+                }
+            }
+        }
+    }
+
+    // Under its line, or over it when there is no room below; only while
+    // the line shows whole.
+    if root.has-focus && root.cut == StorageHistory.current && root.current-top >= 0
+        && root.current-top + Theme.storage-row <= view.visible-height: NameTip {
+        x: Theme.spacing-l;
+        y: root.current-top + Theme.storage-row + self.height <= view.visible-height
+            ? root.current-top + Theme.storage-row : root.current-top - self.height;
+        text: StorageWords.name(StorageHistory.lines[StorageHistory.current]).whole;
+        widest: view.visible-width - 2 * Theme.spacing-l;
+    }
+}
+
+component StorageChanges inherits Card {
+    // « Disque entier » alone.
+    property <bool> steady: StorageHistory.lines.length == 1;
+    property <length> lines-height: StorageHistory.lines.length * Theme.storage-row;
+    // As high as its lines, or as the page leaves.
+    out property <length> wanted: head.height + root.lines-height + (root.steady ? Theme.storage-note : 0px) + 2 * Theme.border-width;
+    VerticalLayout {
+        // Within the card's border.
+        padding: Theme.border-width;
+        head := Rectangle {
+            height: Theme.big-filter-height;
+            background: Theme.surface-2;
+            border-top-left-radius: Theme.radius-large - Theme.border-width;
+            border-top-right-radius: Theme.radius-large - Theme.border-width;
+            Text {
+                x: Theme.spacing-l;
+                text: StorageWords.since();
+                color: Theme.text;
+                font-size: Theme.font-label;
+                font-weight: Theme.weight-semibold;
+            }
+            Rectangle {
+                y: parent.height - self.height;
+                height: Theme.border-width;
+                background: Theme.border;
+            }
+        }
+        StorageLines {
+            vertical-stretch: 1;
+        }
+        if root.steady: Rectangle {
+            height: Theme.storage-note;
+            Text {
+                x: Theme.spacing-l + Theme.icon + Theme.spacing-m;
+                text: @tr("Aucun dossier n'a beaucoup changé");
+                color: Theme.text-2;
+                font-size: Theme.font-label;
+            }
+        }
+    }
+}
+
+component StorageNext inherits Card {
+    height: Theme.storage-note;
+    HorizontalLayout {
+        padding-left: Theme.widget-padding;
+        padding-right: Theme.widget-padding;
+        spacing: Theme.spacing-m;
+        Icon {
+            source: @image-url("../assets/icons/clock.svg");
+            colorize: Theme.text-2;
+            cross-axis-self-alignment: center;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: @tr("Prochain relevé vers le {}", DashboardWords.date(StorageHistory.next));
+            color: Theme.text;
+            font-size: Theme.font-label;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component StorageStop inherits ModalFrame {
+    label: title.text;
+    init => {
+        back.focus();
+    }
+    escaped => {
+        StorageHistory.confirming = false;
+    }
+    title := Text {
+        text: @tr("Arrêter le suivi ?");
+        accessible-role: none;
+        color: Theme.text;
+        font-size: Theme.font-title;
+        font-weight: Theme.weight-semibold;
+    }
+    Detail {
+        text: StorageHistory.readings == 0 ? @tr("Les relevés seront effacés.")
+            : @tr("Le relevé sera effacé." | "Les {n} relevés seront effacés." % StorageHistory.readings);
+        color: Theme.text;
+    }
+    HorizontalLayout {
+        alignment: end;
+        spacing: Theme.spacing-s;
+        back := ActionButton {
+            text: @tr("Annuler");
+            clicked => {
+                StorageHistory.confirming = false;
+            }
+        }
+        ActionButton {
+            text: @tr("Arrêter et effacer");
+            kind: ButtonKind.danger;
+            clicked => {
+                StorageHistory.erase();
+            }
+        }
+    }
+}
+
+export component StorageHistoryPage inherits Rectangle {
+    // The keyboard was on what a step takes away: the next one takes it.
+    property <bool> held;
+    property <bool> confirming: StorageHistory.confirming;
+    changed confirming => {
+        if self.confirming {
+            // Its answer may take away the button that opened it.
+            root.held = true;
+            confirmation.show();
+        } else {
+            confirmation.close();
+        }
+    }
+    confirmation := StorageStop {
+        x: (root.width - Theme.modal-width) / 2;
+        y: root.height / 4;
+        width: Theme.modal-width;
+    }
+
+    VerticalLayout {
+        padding: Screen.page-margin;
+        spacing: Screen.narrow ? Theme.spacing-m : Theme.spacing-l;
+        if StorageHistory.step != StorageStep.followed: Title {
+            text: @tr("Évolution du disque");
+        }
+        if StorageHistory.step == StorageStep.followed: StorageHeader {
+            init => {
+                if root.held {
+                    self.take-focus();
+                    root.held = false;
+                }
+            }
+        }
+        if StorageHistory.erase-failed: Banner {
+            warning: true;
+            text: @tr("Impossible d'effacer les relevés");
+        }
+        if StorageHistory.open-refused: Banner {
+            warning: true;
+            text: @tr("Le gestionnaire de fichiers n'a pas pu s'ouvrir.");
+        }
+        if StorageHistory.step == StorageStep.start || StorageHistory.step == StorageStep.starting: StorageStart {
+            vertical-stretch: 1;
+            takes-focus: root.held;
+            init => {
+                root.held = false;
+            }
+            changed held => {
+                root.held = self.held;
+            }
+        }
+        if StorageHistory.step == StorageStep.unreadable: StorageMiddle {
+            vertical-stretch: 1;
+            icon: @image-url("../assets/icons/triangle-alert.svg");
+            tone: Theme.danger;
+            tone-soft: Theme.danger-soft;
+            Text {
+                text: @tr("Impossible de lire les relevés");
+                color: Theme.text;
+                font-size: Theme.font-heading;
+                font-weight: Theme.weight-semibold;
+                horizontal-alignment: center;
+            }
+            HorizontalLayout {
+                alignment: center;
+                ActionButton {
+                    text: @tr("Arrêter le suivi…");
+                    clicked => {
+                        StorageHistory.confirming = true;
+                    }
+                }
+            }
+        }
+        if StorageHistory.step == StorageStep.followed: StorageCurve { }
+        if StorageHistory.step == StorageStep.followed && !StorageHistory.compared: StorageNext { }
+        if StorageHistory.step == StorageStep.followed && !StorageHistory.compared: Rectangle {
+            vertical-stretch: 1;
+        }
+        if StorageHistory.step == StorageStep.followed && StorageHistory.compared: Rectangle {
+            vertical-stretch: 1;
+            min-height: Theme.big-filter-height + Theme.storage-row + Theme.storage-note;
+            StorageChanges {
+                y: 0;
+                height: min(self.wanted, parent.height);
+            }
+        }
+    }
+}

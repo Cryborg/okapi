@@ -131,6 +131,9 @@ export global FileWords {
 // (the extension) always shows.
 export component NameLine inherits HorizontalLayout {
     in property <CutName> name;
+    in property <int> weight: Theme.weight-medium;
+    // The window's own, at zero.
+    in property <length> font-size;
     // Not shown whole.
     out property <bool> cut: start.width < start.preferred-width;
     start := Text {
@@ -138,7 +141,8 @@ export component NameLine inherits HorizontalLayout {
         text: root.name.start;
         accessible-role: none;
         color: Theme.text;
-        font-weight: Theme.weight-medium;
+        font-size: root.font-size;
+        font-weight: root.weight;
         overflow: elide;
     }
     Text {
@@ -146,7 +150,8 @@ export component NameLine inherits HorizontalLayout {
         text: root.name.end;
         accessible-role: none;
         color: Theme.text;
-        font-weight: Theme.weight-medium;
+        font-size: root.font-size;
+        font-weight: root.weight;
     }
     Rectangle {
         horizontal-stretch: 1;

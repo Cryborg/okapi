@@ -149,6 +149,9 @@ pub struct Seams {
     pub trash_bin: crate::trash_bin::TrashBinSeams,
     /// How the disk health screen reads the disks.
     pub disk_health: crate::disk_health::DiskHealthSeams,
+    /// How the storage history screen takes its readings, and where it keeps
+    /// them.
+    pub storage_history: crate::storage_history::StorageHistorySeams,
     /// What the settings screen reads and asks of the machine.
     pub settings: crate::settings::SettingsSeams,
     /// Where the updates screen reads what waits.
@@ -210,6 +213,7 @@ impl Seams {
             downloads: crate::user_files::SearchSeams::system(disk.home.clone()),
             trash_bin: crate::trash_bin::TrashBinSeams::system(disk.home.clone()),
             apps: crate::apps::AppsSeams::system(disk.home.clone()),
+            storage_history: crate::storage_history::StorageHistorySeams::system(disk.home.clone()),
             disk,
             disk_health: crate::disk_health::DiskHealthSeams::system(),
             updates: crate::updates::UpdatesSeams::system(),
@@ -2367,6 +2371,8 @@ pub mod tests {
             trash_bin: crate::trash_bin::inert(),
             // No disk asked of.
             disk_health: crate::disk_health::tests::none(),
+            // No reading taken nor kept.
+            storage_history: crate::storage_history::inert(),
             // No daemon asked: nothing on this system.
             updates: crate::updates::tests::nothing(),
             // Nothing read, nothing uninstalled.
@@ -3926,7 +3932,7 @@ pub mod tests {
     }
 
     /// The screens the unfolded sidebar leads to, each a stop of Tab.
-    pub const SIDEBAR_ENTRIES: usize = 16;
+    pub const SIDEBAR_ENTRIES: usize = 17;
     /// The groups' titles of the unfolded sidebar, each a stop of Tab.
     pub const SIDEBAR_GROUPS: usize = okapi_store::SidebarGroup::ALL.len();
     /// The stops of Tab in the sidebar of a wide window, every group open:

@@ -206,6 +206,50 @@ export global DashboardWords {
     }
 }
 
+// A day on an axis, where a whole month has no room.
+export global ShortDates {
+    pure function month(number: int) -> string {
+        if number == 1 {
+            return @tr("janv.");
+        }
+        if number == 2 {
+            return @tr("févr.");
+        }
+        if number == 3 {
+            return @tr("mars");
+        }
+        if number == 4 {
+            return @tr("avr.");
+        }
+        if number == 5 {
+            return @tr("mai");
+        }
+        if number == 6 {
+            return @tr("juin");
+        }
+        if number == 7 {
+            return @tr("juil.");
+        }
+        if number == 8 {
+            return @tr("août");
+        }
+        if number == 9 {
+            return @tr("sept.");
+        }
+        if number == 10 {
+            return @tr("oct.");
+        }
+        if number == 11 {
+            return @tr("nov.");
+        }
+        return @tr("déc.");
+    }
+
+    pure public function date(at: Moment) -> string {
+        return @tr("{} {}", DashboardWords.day(at.day-of-month), month(at.month));
+    }
+}
+
 // Blocks that pulse where a reading will show.
 component Skeleton inherits Rectangle {
     border-radius: Theme.radius-small;

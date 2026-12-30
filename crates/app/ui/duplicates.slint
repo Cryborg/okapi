@@ -588,6 +588,7 @@ component TreeLine inherits Rectangle {
         accessible-expanded: line.open;
         accessible-item-selectable: true;
         accessible-item-selected: Duplicates.current == root.index;
+        accessible-item-index: root.index;
         accessible-action-default => {
             Duplicates.current = root.index;
             Duplicates.fold(root.index, !line.open);
@@ -603,6 +604,7 @@ component TreeLine inherits Rectangle {
         accessible-enabled: (line.checked || line.checkable) && !Duplicates.frozen;
         accessible-item-selectable: true;
         accessible-item-selected: Duplicates.current == root.index;
+        accessible-item-index: root.index;
         accessible-action-default => {
             Duplicates.current = root.index;
             Duplicates.toggle(root.index);
@@ -716,6 +718,8 @@ component TreeLine inherits Rectangle {
 component Tree inherits FocusScope {
     accessible-role: list;
     accessible-label: @tr("Groupes de doublons, triés par place à gagner");
+    accessible-item-count: Duplicates.rows.length;
+    accessible-delegate-focus: Duplicates.current;
     // The characters a copy's path may take, as the list is wide: its
     // indent, box, fate and their gaps aside.
     property <int> room: max(1, floor((self.width - Theme.duplicate-indent - Theme.icon-box - Theme.duplicate-fate-width
@@ -782,6 +786,8 @@ component Tree inherits FocusScope {
 
     VerticalLayout {
         view := ListView {
+            // Its lines are read as the list's own: a list between them would keep the focus.
+            accessible-role: none;
             vertical-stretch: 1;
             for row[index] in Duplicates.rows: TreeLine {
                 line: row;

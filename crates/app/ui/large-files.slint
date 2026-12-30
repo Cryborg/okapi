@@ -452,6 +452,7 @@ component BigLine inherits Rectangle {
     accessible-enabled: (root.line.checked || root.line.why == LargeWhy.none) && !LargeFiles.frozen;
     accessible-item-selectable: true;
     accessible-item-selected: LargeFiles.current == root.index;
+    accessible-item-index: root.index;
     accessible-action-default => {
         BigWords.focus-on(root.index);
         LargeFiles.toggle(root.index);
@@ -575,6 +576,8 @@ component BigLine inherits Rectangle {
 component BigList inherits FocusScope {
     accessible-role: list;
     accessible-label: @tr("Gros fichiers");
+    accessible-item-count: LargeFiles.rows.length;
+    accessible-delegate-focus: LargeFiles.current;
     // The characters a folder may take, as the list is wide: its box, icon,
     // date, bar, size and their gaps aside.
     property <int> room: max(1, floor((self.width - Theme.icon-box - Theme.big-kind-icon - (Screen.narrow ? Theme.big-date-width-narrow : Theme.big-date-width)
@@ -685,6 +688,8 @@ component BigList inherits FocusScope {
             background: Theme.border;
         }
         view := ListView {
+            // Its lines are read as the list's own: a list between them would keep the focus.
+            accessible-role: none;
             vertical-stretch: 1;
             for row[index] in LargeFiles.rows: BigLine {
                 line: row;

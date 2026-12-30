@@ -2,6 +2,8 @@ use std::cell::Cell;
 use std::sync::Mutex;
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
+use okapi_tools::protection::Setting;
+use slint::Model as _;
 use slint::platform::Key;
 
 use super::*;
@@ -59,6 +61,7 @@ fn calm() -> Protection {
         accesses: Some(Vec::new()),
         firewall: Firewall::UfwOff,
         ufw_installed: true,
+        ssh: Ssh::Absent,
         automatic: None,
     }
 }
@@ -106,6 +109,12 @@ pub fn card(window: &ui::AppWindow, kind: &str) -> String {
         .and_then(|card| card.accessible_label())
         .unwrap_or_else(|| panic!("no {kind}"))
         .into()
+}
+
+fn commands_shown(window: &ui::AppWindow) -> Vec<String> {
+    ElementHandle::find_by_accessible_label(window, "Commande à copier")
+        .filter_map(|field| field.accessible_value().map(String::from))
+        .collect()
 }
 
 fn rows(window: &ui::AppWindow) -> Vec<String> {
@@ -176,12 +185,82 @@ fn the_firewall_card_says_what_it_is_and_what_to_run() {
         screen.read();
         settle(&window, &screen);
         assert_eq!(card(&window, "FirewallCard"), format!("Pare-feu, {said}"));
-        let shown: Vec<String> =
-            ElementHandle::find_by_accessible_label(&window, "Commande à copier")
-                .filter_map(|field| field.accessible_value().map(String::from))
-                .collect();
-        assert_eq!(shown, commands, "{firewall:?}");
+        assert_eq!(commands_shown(&window), commands, "{firewall:?}");
     }
+}
+
+#[test]
+fn the_ssh_card_says_what_its_settings_allow() {
+    let setting = |text: &str| Setting {
+        text: text.to_owned(),
+        file: "/etc/ssh/sshd_config.d/50-exemple.conf".into(),
+        line: 3,
+    };
+    let place = "dans /etc/ssh/sshd_config.d/50-exemple.conf, ligne 3";
+    let cases: [(Ssh, &str, &[&str]); 10] = [
+        (Ssh::Unread, "inconnu, Son état n'a pas pu être lu", &[]),
+        (Ssh::Stopped, "Arrêté", &[]),
+        (
+            Ssh::Refused,
+            "inconnu, Seul l'administrateur peut lire ses réglages",
+            &["sudo sshd -T"],
+        ),
+        (
+            Ssh::Unreadable,
+            "inconnu, Ses réglages n'ont pas pu être lus",
+            &["sudo sshd -T"],
+        ),
+        (
+            Ssh::Varies(setting("Match User exemple")),
+            &format!("inconnu, Dépend du compte ou de l'adresse, Match User exemple, {place}"),
+            &[],
+        ),
+        (
+            Ssh::Combined(setting("AuthenticationMethods publickey,password")),
+            &format!(
+                "inconnu, Plusieurs vérifications sont combinées, AuthenticationMethods publickey,password, {place}"
+            ),
+            &[],
+        ),
+        (
+            Ssh::EmptyPassword(setting("PermitEmptyPasswords yes")),
+            &format!(
+                "à regarder, Connexion sans mot de passe autorisée, PermitEmptyPasswords yes, {place}"
+            ),
+            &[],
+        ),
+        (
+            Ssh::RootPassword(setting("PermitRootLogin yes")),
+            &format!(
+                "à regarder, Connexion de root par mot de passe autorisée, PermitRootLogin yes, {place}"
+            ),
+            &[],
+        ),
+        (Ssh::Password, "Connexion par mot de passe autorisée", &[]),
+        (Ssh::KeyOnly, "bon, Connexion par clé seulement", &[]),
+    ];
+    for (ssh, said, commands) in cases {
+        let (window, _screen) = shown_as(Protection {
+            ssh: ssh.clone(),
+            ..calm()
+        });
+        assert_eq!(card(&window, "SshCard"), format!("Serveur SSH, {said}"));
+        assert_eq!(commands_shown(&window), commands, "{ssh:?}");
+    }
+}
+
+#[test]
+fn no_ssh_card_without_a_server_nor_before_it_is_known() {
+    let cards = |window: &ui::AppWindow| {
+        slint::platform::update_timers_and_animations();
+        ElementHandle::find_by_element_type_name(window, "SshCard").count()
+    };
+    let (window, _screen) = shown_as(calm());
+    assert_eq!(cards(&window), 0);
+    let (window, screen) = opened(nothing());
+    assert_eq!(cards(&window), 0);
+    settle(&window, &screen);
+    assert_eq!(cards(&window), 1);
 }
 
 #[test]
@@ -509,6 +588,7 @@ fn the_keyboard_goes_from_card_to_card_and_scrolls_to_what_it_reaches() {
     let mut protection = exposed(SshAdvice::None);
     let many = (0..30).map(|port| access(Name::Unknown, &[port], true));
     protection.accesses = Some(many.chain([samba(false)]).collect());
+    protection.ssh = Ssh::Refused;
     let (window, _screen) = shown_as(protection);
     let updates = window.global::<ui::Updates>();
     fine(&updates);
@@ -524,4 +604,17 @@ fn the_keyboard_goes_from_card_to_card_and_scrolls_to_what_it_reaches() {
     assert_eq!(fold(), 1);
     press(&window, Key::Space);
     assert!(window.global::<ui::Protection>().get_local_open());
+    // Slint passes over the command, clipped below the window, to its button.
+    let copied = Rc::new(RefCell::new(Vec::new()));
+    let copies = Rc::clone(&copied);
+    window
+        .global::<ui::Protection>()
+        .on_command_copied(move |command| copies.borrow_mut().push(command));
+    assert_eq!(commands_shown(&window), [""; 0], "below what shows");
+    slint::platform::update_timers_and_animations();
+    press(&window, Key::Tab);
+    slint::platform::update_timers_and_animations();
+    assert_eq!(commands_shown(&window), [SAY_SSH]);
+    press(&window, Key::Space);
+    assert_eq!(*copied.borrow(), [SAY_SSH]);
 }

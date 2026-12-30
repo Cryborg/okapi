@@ -1,6 +1,6 @@
 // The protection screen (docs/design/protection/project/Protection.dc.html):
-// the updates, the firewall and the programs the network reaches, a card
-// each. It reads, and changes nothing.
+// the updates, the firewall, the programs the network reaches and the SSH
+// server, a card each. It reads, and changes nothing.
 import { Theme, Screen } from "theme.slint";
 import {
     ActionButton, Badge, ButtonKind, Card, CommandToCopy, Detail, FocusRing, Icon, LoadingWheel, ScrolledList, SilentText, Title,
@@ -9,7 +9,7 @@ import { DashboardWords } from "dashboard-widgets.slint";
 import { DayKind, Moment } from "dashboard-model.slint";
 import { UpdatesWords } from "updates.slint";
 import { InstallStep, RebootState, SourceState, Updates, UpdatesStep } from "updates-model.slint";
-import { AccessKind, AccessLine, FirewallShown, Protection } from "protection-model.slint";
+import { AccessKind, AccessLine, FirewallShown, Protection, SshShown } from "protection-model.slint";
 
 // What a card says before its words: a plain fact calls for none of the
 // others.
@@ -210,6 +210,51 @@ global ProtectionWords {
             return @tr("Aucun programme joignable");
         }
         Protection.filtered ? @tr("Le pare-feu en bloque peut-être une partie.") : ""
+    }
+
+    pure public function ssh-state(ssh: SshShown) -> CardState {
+        if ssh == SshShown.key-only {
+            return CardState.good;
+        }
+        if ssh == SshShown.empty-password || ssh == SshShown.root-password {
+            return CardState.look;
+        }
+        ssh == SshShown.stopped || ssh == SshShown.password ? CardState.fact : CardState.unknown
+    }
+
+    pure public function ssh-fact(ssh: SshShown) -> string {
+        if ssh == SshShown.stopped {
+            return @tr("Arrêté");
+        }
+        if ssh == SshShown.refused {
+            return @tr("Seul l'administrateur peut lire ses réglages");
+        }
+        if ssh == SshShown.unreadable {
+            return @tr("Ses réglages n'ont pas pu être lus");
+        }
+        if ssh == SshShown.varies {
+            return @tr("Dépend du compte ou de l'adresse");
+        }
+        if ssh == SshShown.combined {
+            return @tr("Plusieurs vérifications sont combinées");
+        }
+        if ssh == SshShown.empty-password {
+            return @tr("Connexion sans mot de passe autorisée");
+        }
+        if ssh == SshShown.root-password {
+            return @tr("Connexion de root par mot de passe autorisée");
+        }
+        if ssh == SshShown.password {
+            return @tr("Connexion par mot de passe autorisée");
+        }
+        if ssh == SshShown.key-only {
+            return @tr("Connexion par clé seulement");
+        }
+        @tr("Son état n'a pas pu être lu")
+    }
+
+    pure public function ssh-where() -> string {
+        Protection.ssh-setting == "" ? "" : @tr("{0}, dans {1}, ligne {2}", Protection.ssh-setting, Protection.ssh-file, Protection.ssh-line)
     }
 
     pure public function name(line: AccessLine) -> string {
@@ -435,12 +480,12 @@ component FirewallCard inherits TopicCard {
             if Protection.commands.length > 0: VerticalLayout {
                 padding-top: Theme.protection-under-title;
                 spacing: Theme.protection-under-title;
-                for command[index] in Protection.commands: CommandToCopy {
+                for command in Protection.commands: CommandToCopy {
                     alignment: start;
                     command: command;
                     subject: command;
                     copied => {
-                        Protection.command-copied(index);
+                        Protection.command-copied(command);
                     }
                     reached => {
                         root.reached(self.absolute-position.y, self.height);
@@ -623,6 +668,47 @@ component AccessCard inherits TopicCard {
     }
 }
 
+component SshCard inherits TopicCard {
+    callback reached(top: length, height: length);
+    property <string> fact: ProtectionWords.ssh-fact(Protection.ssh);
+    property <string> place: ProtectionWords.ssh-where();
+    title: @tr("Serveur SSH");
+    icon: @image-url("../assets/icons/square-terminal.svg");
+    state: ProtectionWords.ssh-state(Protection.ssh);
+    spoken: ProtectionWords.joined(root.fact, root.place);
+    CardBody {
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.spacing-xxs;
+            Fact {
+                text: root.fact;
+            }
+            if root.place != "": Text {
+                text: root.place;
+                accessible-role: none;
+                color: Theme.text-2;
+                font-family: Theme.font-fixed-width;
+                font-size: Theme.font-caption;
+                wrap: word-wrap;
+            }
+            if Protection.ssh-command != "": VerticalLayout {
+                padding-top: Theme.protection-under-title;
+                CommandToCopy {
+                    alignment: start;
+                    command: Protection.ssh-command;
+                    subject: Protection.ssh-command;
+                    copied => {
+                        Protection.command-copied(Protection.ssh-command);
+                    }
+                    reached => {
+                        root.reached(self.absolute-position.y, self.height);
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component ProtectionPage inherits Rectangle {
     callback open-updates;
     property <length> cards-width: min(Theme.protection-width, root.width - 2 * Screen.page-margin);
@@ -686,6 +772,12 @@ export component ProtectionPage inherits Rectangle {
                     }
                 }
                 AccessCard {
+                    reached(top, height) => {
+                        list.bring(top, height);
+                    }
+                }
+                // Last and only once known, it moves nothing.
+                if Protection.has-read && Protection.ssh != SshShown.absent: SshCard {
                     reached(top, height) => {
                         list.bring(top, height);
                     }

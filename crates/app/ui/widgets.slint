@@ -971,6 +971,8 @@ export component CommandToCopy inherits HorizontalLayout {
 
 // Checks all the lines of a card, or unchecks them once all are.
 export component AllCheck inherits Rectangle {
+    // Above the boxes of the lines: the box alone, its words in a tooltip.
+    in property <bool> bare;
     in property <bool> checked;
     in property <bool> partial;
     in property <bool> enabled: true;
@@ -999,11 +1001,14 @@ export component AllCheck inherits Rectangle {
             reject
         }
     }
-    TouchArea {
+    touch := TouchArea {
         enabled: root.enabled;
         clicked => {
             root.toggled();
         }
+    }
+    if root.bare && touch.has-hover: Tooltip {
+        text: @markdown("\{@tr("Tout cocher")}");
     }
     FocusRing {
         shown: keys.has-focus;
@@ -1021,7 +1026,7 @@ export component AllCheck inherits Rectangle {
             enabled: root.enabled;
             cross-axis-self-alignment: center;
         }
-        SilentDetail {
+        if !root.bare: SilentDetail {
             text: @tr("Tout cocher");
             wrap: no-wrap;
             vertical-alignment: center;

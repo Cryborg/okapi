@@ -50,7 +50,7 @@ ABOUT = "Environnements flatpak : environ "
 REFUSED = "Rien n'a été retiré : les droits n'ont pas été donnés."
 NOTHING = "Rien n'a été retiré. Le détail est dans le journal."
 FLATPAKS_UNREAD = "Les environnements flatpak n'ont pas pu être vérifiés. Le détail est dans le journal."
-HISTORY_PAGE = "Historique"
+HISTORY_PAGE = "Activité"
 
 
 def revisions(bench: Bench, name: str) -> dict[str, bool]:

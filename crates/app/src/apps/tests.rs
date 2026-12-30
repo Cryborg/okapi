@@ -1205,7 +1205,7 @@ fn history_read_again(writable: bool) -> bool {
     let (window, ..) = on_apps_recording(held, writable);
     ask(&window, "GIMP");
     apps(&window).invoke_confirm();
-    button(&window, "Historique").invoke_accessible_default_action();
+    button(&window, "Activité").invoke_accessible_default_action();
     slint::platform::update_timers_and_animations();
     // These seams know no history: each reading says it unreadable.
     let history = window.global::<ui::History>();

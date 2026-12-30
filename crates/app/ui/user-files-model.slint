@@ -6,6 +6,14 @@ import { Size } from "cleaner-model.slint";
 // What a file is, guessed from its extension.
 export enum FileKindShown { video, image, music, document, archive, disk-image, other }
 
+// A name whose end always shows: its `start` alone gives way. One too short
+// to be cut is all in it.
+export struct CutName {
+    whole: string,
+    start: string,
+    end: string,
+}
+
 // Where such a screen stands.
 export enum ToolStep { start, searching, result, receipt }
 

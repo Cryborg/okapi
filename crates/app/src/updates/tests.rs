@@ -1364,7 +1364,7 @@ fn the_history_open_shows_an_installation_once_its_line_is_written() {
     read(&window);
     updates(&window).invoke_update_snaps();
     installed(&window);
-    button(&window, "Historique").invoke_accessible_default_action();
+    button(&window, "Activité").invoke_accessible_default_action();
     let history = window.global::<ui::History>();
     read_until(&window, |_| {
         history.get_reading() == ui::HistoryReading::Read

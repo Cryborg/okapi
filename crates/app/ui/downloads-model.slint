@@ -1,6 +1,6 @@
 import { Size } from "cleaner-model.slint";
 import { Moment } from "dashboard-model.slint";
-import { FileKindShown, ReceiptWhy, ToolRefusal } from "user-files-model.slint";
+import { CutName, FileKindShown, ReceiptWhy, ToolRefusal } from "user-files-model.slint";
 
 // Where the screen stands. Without a list: the reading stopped by the user,
 // or refused (`Downloads.refused` says why); no such folder; the folder
@@ -10,14 +10,6 @@ export enum DownloadsState { reading, read, stopped, refused, no-folder, exclude
 
 // The column the list is sorted by (`crates/app/src/sorting.rs`).
 export enum DownloadsSort { changed, size }
-
-// A name whose end always shows: its `start` alone gives way. One too short
-// to be cut is all in it.
-export struct CutName {
-    whole: string,
-    start: string,
-    end: string,
-}
 
 // One line of the list: a file, or a folder with all it holds.
 export struct DownloadRow {

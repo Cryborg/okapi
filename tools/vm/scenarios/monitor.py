@@ -94,7 +94,7 @@ def run(bench: Bench) -> None:
     bench.screenshot("moniteur-echange")
 
     paused = len(common.traced(bench, "dashboard sampler paused"))
-    common.open_screen(bench, "Historique")
+    common.open_screen(bench, "Activité")
     bench.user("sleep 1")
     bench.check(len(common.traced(bench, "dashboard sampler paused")) == paused + 1,
                 "MON-002: leaving the page stops the readings")

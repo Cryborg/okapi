@@ -35,7 +35,7 @@ def check_sent(bench: Bench) -> None:
     """What one reading sends the system's systemd. Okapi leaves the bus after
     it: its calls are those of whoever is gone, or its own process."""
     before = len(common.bus_calls(bench, system=True))
-    common.open_screen(bench, "Historique")
+    common.open_screen(bench, "Activité")
     common.open_screen(bench, PAGE)
     bench.ui.wait("Vérifier à nouveau", role="button", state="enabled")
     others = common.bus_names(bench, system=True) - common.bus_names(bench, common.app_pid(bench), system=True)

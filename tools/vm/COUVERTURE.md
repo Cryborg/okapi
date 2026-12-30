@@ -39,8 +39,8 @@ Le banc de `bdae0b3` ne sait que cliquer, attendre, lancer des commandes et avan
 | Id | Vérifie | Montage en VM | Scénario | VM |
 |---|---|---|---|---|
 | NAV-001 | La page de départ est « Accueil » | lancer → la page « Accueil » a la description « page affichée » | `nav_sidebar` | oui |
-| NAV-002 | Chaque entrée ouvre sa page : « Accueil », « Nettoyeur », « Espace disque », « Applications », « Mises à jour », « Moniteur », « Démarrage », « Doublons », « Gros fichiers », « Téléchargements », « Santé des disques », « Protection », « Historique », « Réglages », « À propos » | cliquer chacune → titre de la page affiché, description « page affichée » | `nav_sidebar` | oui |
-| NAV-003 | Un groupe (« Nettoyage », « Logiciels », « Performances », « Stockage ») se ferme et s'ouvre ; fermé sur la page affichée, il dit « contient la page affichée » | clic sur le titre → état `expanded` change, ses entrées disparaissent | `nav_sidebar` | oui |
+| NAV-002 | Chaque entrée ouvre sa page : « Accueil », « Nettoyeur », « Espace disque », « Applications », « Mises à jour », « Moniteur », « Démarrage », « Doublons », « Gros fichiers », « Téléchargements », « Santé des disques », « Protection », « Activité », « Corbeille », « Réglages », « À propos » | cliquer chacune → titre de la page affiché, description « page affichée » | `nav_sidebar` | oui |
+| NAV-003 | Un groupe (« Nettoyage », « Logiciels », « Performances », « Stockage », « Historique ») se ferme et s'ouvre ; fermé sur la page affichée, il dit « contient la page affichée » | clic sur le titre → état `expanded` change, ses entrées disparaissent | `nav_sidebar` | oui |
 | NAV-004 | « Replier la barre latérale » / « Déplier la barre latérale » | clic → libellés absents, icônes seules | `nav_sidebar` | oui |
 | NAV-005 | Repli et groupes fermés persistent | replier, fermer « Stockage », relancer → même état ; `interface.json` dit `sidebarFolded`, `closedGroups` | `nav_sidebar` | oui |
 | NAV-006 | `interface.json` illisible : barre dépliée, groupes ouverts, fichier jamais réécrit | ssh : écrire `{` → lancer, replier → fichier toujours `{` (somme identique) | `nav_sidebar` | oui |
@@ -377,6 +377,19 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | TEL-005 | États sans liste : aucun dossier déclaré, dossier exclu dans les Réglages, dossier sur un autre disque | `user-dirs.dirs` sans `XDG_DOWNLOAD_DIR`, puis exclusion, puis lien vers une boucle ext4 → chaque phrase ; `~/Downloads` jamais lu à la place | `downloads_states` | oui (BIB-11) |
 | TEL-006 | « Montrer dans le dossier », « Ouvrir le dossier » (portail) | fenêtre Fichiers | `downloads_list` | oui |
 
+### CRB : corbeille
+
+| Id | Vérifie | Montage en VM | Scénario | VM |
+|---|---|---|---|---|
+| CRB-001 | Une seule liste pour toutes les corbeilles, la dernière suppression d'abord, chaque élément avec son dossier d'origine | `gio trash` dans le dossier personnel, sur un disque ext4, une clé FAT et une clé exFAT en boucle → l'ordre et les noms des lignes | `trash_restore` | oui |
+| CRB-002 | Tout revient à sa place, entier, dossiers d'origine disparus compris, et `gio trash --list` est vide ; sur FAT et exFAT aussi quand le noyau a oublié les numéros d'inode | `drop_caches` entre la lecture et « Restaurer » → sommes de contrôle | `trash_restore` | oui |
+| CRB-003 | Un nom repris depuis n'est jamais écrasé ; libéré, l'élément revient | écrire un fichier à la place avant « Restaurer » → « Un élément porte déjà ce nom à cet endroit », fichier intact | `trash_restore` | oui |
+| CRB-004 | Le dossier d'origine remplacé par un fichier : l'élément reste, sa raison dite | `rmdir`, puis un fichier du même nom | `trash_restore` | oui |
+| CRB-005 | Volume démonté entre la lecture et « Restaurer » : « Introuvable », et l'élément est toujours là une fois le volume remonté | `umount` avant l'appui, puis remonter | `trash_restore` | oui |
+| CRB-006 | Un élément posé à la main dans `files/`, sans `.trashinfo` : listé, impossible à cocher | `echo > ~/.local/share/Trash/files/x` | `trash_restore` | oui |
+| CRB-007 | Clé FAT ou exFAT arrachée juste après une restauration : une fois rebranchée, chaque fichier est entier et à un seul endroit | clé USB de QEMU arrachée (`pull_key`), écriture différée du noyau suspendue ; un fichier déplacé à la main au même moment, lui, revient à son ancienne place | `trash_restore` | oui |
+| CRB-008 | Clé arrachée pendant la restauration, entre deux écritures | — | — | non : une fenêtre de quelques millisecondes, que le banc ne vise pas |
+
 ### DSK : espace disque
 
 | Id | Vérifie | Montage en VM | Scénario | VM |
@@ -607,6 +620,7 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 | HIS | 9 | 0 |
 | DBL | 15 | 0 |
 | GRF | 7 | 0 |
+| CRB | 8 | 1 |
 | DSK | 9 | 0 |
 | SAN | 7 | 0 |
 | APP | 18 | 0 |
@@ -619,7 +633,7 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 | LNG | 6 | 0 |
 | CLV | 10 | 0 |
 | PKG | 9 | 0 |
-| **Total** | **374** | **12** |
+| **Total** | **382** | **13** |
 
 INV se répartit en 8 (invariant 1), 9 (2), 10 (3), 8 (4), 6 (5), 9 (6), 19 (7).
 
@@ -646,5 +660,6 @@ Chaque lot est un ensemble de scénarios qu'une session écrit seule, en une jou
 | L15 `protection` | PRO | 2 : `protection`, `protection_ssh` | PRO | ufw est déjà dans l'image, désactivé |
 | L16 `telechargements` | TEL | 2 : `downloads_list`, `downloads_states` | TEL | BIB-11 |
 | L17 `moniteur` | MON | 1 : `monitor` | MON | rien |
+| L18 `corbeille` | CRB | 1 : `trash_restore` | CRB | les clés USB de la machine (`plug_key`) |
 
 Ordre conseillé : la bibliothèque (BIB-01 à 06) d'abord, car presque tous les lots en ont besoin ; puis L01 et L02, qui fixent la manière d'écrire un scénario du nettoyeur ; les autres en parallèle. L07 et L08 attendent la même image de base (flatpak) : la préparer une seule fois avant de les lancer. Chaque scénario se lance seul (`okapi-vm run <nom>`) ; les entrées d'un même scénario se suivent sur la même VM, donc une entrée qui casse l'état d'une autre (`chmod 000`, démon arrêté) passe en dernier ou rétablit l'état.

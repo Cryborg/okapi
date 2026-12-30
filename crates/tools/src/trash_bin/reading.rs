@@ -67,7 +67,11 @@ impl Places {
     }
 
     /// Those given, of the session or of a test.
-    pub(super) fn new(
+    ///
+    /// # Errors
+    ///
+    /// [`ReadError::Mounts`].
+    pub fn new(
         data: PathBuf,
         volumes: Vec<VolumeTrashFolder>,
         mounts: io::Result<MountList>,

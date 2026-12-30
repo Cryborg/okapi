@@ -43,6 +43,8 @@
 | **Applications** | Liste les applis installées (deb, snap, flatpak) avec la place que chacune prend vraiment, les désinstalle, et retrouve les dossiers laissés par les applis désinstallées. |
 | **Mises à jour** | Montre les mises à jour apt et snap en attente, celles de sécurité signalées, et les installe. |
 | **Démarrage** | Liste les programmes lancés à l'ouverture de votre session, ceux des snaps compris, et les coupe ou les remet sans rien supprimer. |
+| **Corbeille** | Liste ce que contiennent vos corbeilles, celles de vos clés USB et de vos autres disques comprises, et remet à leur place les éléments que vous choisissez. Rien n'est jamais écrasé. |
+| **Activité** | Les nettoyages, les désinstallations et les mises à jour qu'Okapi garde, les plus récents d'abord, chacun avec son reçu, et les chemins supprimés quand le journal des suppressions est activé. Les plus anciens partent quand l'historique dépasse une taille limite. |
 | **Ligne de commande** | `okapi` analyse et nettoie depuis un terminal ou un script, avec une sortie JSON et des codes de sortie parlants. |
 
 L'interface existe en français et en anglais, en thème clair et sombre, et elle est pensée pour s'utiliser au clavier et avec un lecteur d'écran.

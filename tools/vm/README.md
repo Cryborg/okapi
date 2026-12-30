@@ -129,6 +129,7 @@ Et `okapivm.common`, pour ce qui revient partout :
 - `scope_unit(id_du_lanceur, kind=GNOME_SCOPE | FLATPAK_SCOPE | OWN_SCOPE, number=N)` (le nom d'un scope comme GNOME, flatpak ou Chromium nomment les leurs), `open_in_scope(bench, scope, commande, environment)`, `scope_running(bench, scope)` : une appli lancée dans un scope systemd de la session ;
 - `watch_bus(bench, règle, system=...)` puis `bus_calls(bench, system=...)` (des `BusCall` : expéditeur, interface, méthode, arguments) : dbus-monitor écoute le bus de la session ou du système dès l'appel ; `bus_names(bench, app_pid(bench))` : les noms uniques de l'interface sur le bus (sans processus, ceux de tous), pour reconnaître les appels d'Okapi ;
 - `open_fake_browser(bench, firefox_profile=..., chromium_profile=...)`, `close_fake_browser(bench)` : un processus qui tient un profil comme un navigateur ouvert (`.parentlock` verrouillé, le nom sous Linux, visible dans `/proc/locks` ; `SingletonLock` qui le nomme) ; `stubborn=True`, il ignore SIGTERM (et `close_fake_browser` le tue par SIGKILL).
+- `bench.machine.plug_key(nom, octets)` : branche une clé USB vide et rend son `/dev/disk/by-id/...` (sans `octets`, la clé de ce nom arrachée plus tôt, avec ce qu'elle porte) ; `bench.machine.pull_key(nom)` : l'arrache d'un coup, ce que la VM n'y avait pas encore écrit est perdu.
 
 Et `okapivm.disk_health`, pour la santé des disques. La machine a trois disques : le principal, virtio, qui ne donne pas son état, un SATA (`config.SATA_MODEL`) et un NVMe (`config.NVME_MODEL`), sains et vides :
 

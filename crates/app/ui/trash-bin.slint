@@ -1,0 +1,570 @@
+// The trash screen (docs/design/corbeille/project/TrashBin*.dc.html): what
+// the trashes hold, the last deleted first, and what of it goes back where
+// it was. It never deletes.
+import { LineEdit, ListView } from "std-widgets.slint";
+import { Theme, Screen } from "theme.slint";
+import { Words } from "cleaner-model.slint";
+import { DayKind, Moment } from "dashboard-model.slint";
+import { DashboardWords } from "dashboard-widgets.slint";
+import {
+    ActionButton, AllCheck, Banner, ButtonKind, Card, CheckMark, Detail, Footer, FocusRing, Icon, LineScroll, LoadingWheel,
+    SilentDetail, SortHeader, Title,
+} from "widgets.slint";
+import { TrashBin, TrashBinRow, TrashBinSort, TrashBinState, TrashBinWhy } from "trash-bin-model.slint";
+import { ReceiptWhy } from "user-files-model.slint";
+import { FileWords, NameLine, ReceiptWords, ResultState } from "user-files.slint";
+
+// What the screen says, the same for the eye and the ear.
+global TrashBinWords {
+    pure public function icon(row: TrashBinRow) -> image {
+        return row.folder ? @image-url("../assets/icons/folder.svg")
+            : row.link ? @image-url("../assets/icons/link.svg") : FileWords.icon(row.kind);
+    }
+
+    pure public function kind(row: TrashBinRow) -> string {
+        return row.folder ? @tr("Dossier") : row.link ? @tr("Lien") : FileWords.kind(row.kind);
+    }
+
+    pure public function count(count: int) -> string {
+        return @tr("{n} élément" | "{n} éléments" % count);
+    }
+
+    // When it was deleted, on its line.
+    pure public function when(at: Moment) -> string {
+        if at.day == DayKind.today {
+            return @tr("Aujourd'hui, {}", DashboardWords.time(at));
+        }
+        if at.day == DayKind.yesterday {
+            return @tr("Hier, {}", DashboardWords.time(at));
+        }
+        return DashboardWords.date(at);
+    }
+
+    // The same whole, whatever the day.
+    pure public function when-whole(at: Moment) -> string {
+        return @tr("{} à {}", DashboardWords.date(at), DashboardWords.time(at));
+    }
+
+    pure public function why(why: TrashBinWhy) -> string {
+        if why == TrashBinWhy.unknown-origin {
+            return @tr("Emplacement d'origine inconnu");
+        }
+        if why == TrashBinWhy.other-disk || why == TrashBinWhy.other-device {
+            return @tr("Vient d'un autre disque");
+        }
+        if why == TrashBinWhy.taken {
+            return @tr("Un élément porte déjà ce nom à cet endroit");
+        }
+        if why == TrashBinWhy.blocked {
+            return @tr("Son dossier d'origine a été remplacé");
+        }
+        if why == TrashBinWhy.changed {
+            return @tr("A changé depuis la lecture");
+        }
+        return ReceiptWords.why(why == TrashBinWhy.gone ? ReceiptWhy.gone : why == TrashBinWhy.refused ? ReceiptWhy.refused : ReceiptWhy.okapi);
+    }
+
+    // What a line is, as a screen reader says it.
+    pure public function spoken(row: TrashBinRow) -> string {
+        let entry = row.dated ? @tr("{}, {}, supprimé le {}", row.name.whole, kind(row).to-lowercase(), when-whole(row.deleted))
+            : @tr("{}, {}", row.name.whole, kind(row).to-lowercase());
+        if !row.restorable {
+            return @tr("{}, {}, ne peut pas être coché", entry, why(row.why).to-lowercase());
+        }
+        let placed = row.why == TrashBinWhy.none ? @tr("{}, de {}", entry, row.whole-place)
+            : @tr("{}, de {}, {}", entry, row.whole-place, why(row.why).to-lowercase());
+        return @tr("{}, {}", placed, row.checked ? @tr("coché") : @tr("non coché"));
+    }
+
+    // What the last restoration did.
+    pure public function told() -> string {
+        if TrashBin.restored == 0 {
+            return @tr("Rien n'a été restauré");
+        }
+        let restored = @tr("{n} élément restauré" | "{n} éléments restaurés" % TrashBin.restored);
+        return TrashBin.left == 0 ? restored
+            : @tr("{}, {}", restored, @tr("{n} resté dans la corbeille" | "{n} restés dans la corbeille" % TrashBin.left));
+    }
+}
+
+component EntryIcon inherits Icon {
+    in property <TrashBinRow> line;
+    source: TrashBinWords.icon(root.line);
+    colorize: Theme.text-2;
+    width: Theme.big-kind-icon;
+    height: Theme.big-kind-icon;
+}
+
+// One line of the list: an entry.
+component EntryLine inherits Rectangle {
+    in property <TrashBinRow> line;
+    in property <int> index;
+    in property <bool> focused;
+    // Chosen with the pointer: the list takes the keyboard's focus.
+    callback chosen;
+    property <bool> usable: root.line.restorable && !TrashBin.restoring;
+    // Asked for, it stayed.
+    property <bool> stayed: root.line.restorable && root.line.why != TrashBinWhy.none;
+
+    height: Theme.big-row-height;
+    background: TrashBin.current == root.index ? Theme.accent-soft
+        : touch.has-hover ? Theme.surface-hover : transparent;
+    accessible-role: checkbox;
+    accessible-label: TrashBinWords.spoken(root.line);
+    accessible-checkable: true;
+    accessible-checked: root.line.checked;
+    accessible-enabled: root.usable;
+    accessible-item-selectable: true;
+    accessible-item-selected: TrashBin.current == root.index;
+    accessible-item-index: root.index;
+    accessible-action-default => {
+        TrashBin.current = root.index;
+        TrashBin.toggle(root.index);
+    }
+
+    touch := TouchArea {
+        clicked => {
+            TrashBin.current = root.index;
+            root.chosen();
+        }
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: Theme.border-width;
+        background: Theme.border;
+    }
+    FocusRing {
+        shown: root.focused;
+        border-radius: Theme.radius-small;
+    }
+    HorizontalLayout {
+        padding-left: Theme.spacing-l;
+        padding-right: Theme.spacing-l;
+        spacing: Theme.spacing-m;
+        Rectangle {
+            width: Theme.checkbox;
+            CheckMark {
+                checked: root.line.checked;
+                enabled: root.usable;
+            }
+            // Wider than the box, as high as the line.
+            TouchArea {
+                x: -Theme.spacing-l;
+                width: parent.width + Theme.spacing-l + Theme.spacing-s;
+                clicked => {
+                    TrashBin.current = root.index;
+                    root.chosen();
+                    TrashBin.toggle(root.index);
+                }
+            }
+        }
+        EntryIcon {
+            line: root.line;
+            cross-axis-self-alignment: center;
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: Theme.spacing-xxs;
+            name := NameLine {
+                name: root.line.name;
+            }
+            HorizontalLayout {
+                spacing: Theme.spacing-xs;
+                if root.stayed: Icon {
+                    source: @image-url("../assets/icons/triangle-alert.svg");
+                    colorize: Theme.warning;
+                    width: Theme.icon-small;
+                    height: Theme.icon-small;
+                    cross-axis-self-alignment: center;
+                }
+                SilentDetail {
+                    horizontal-stretch: 1;
+                    text: root.line.why == TrashBinWhy.none ? root.line.place : TrashBinWords.why(root.line.why);
+                    color: root.stayed ? Theme.text : Theme.text-2;
+                    wrap: no-wrap;
+                    overflow: elide;
+                }
+            }
+        }
+        SilentDetail {
+            width: Theme.trash-date-width;
+            text: root.line.dated ? TrashBinWords.when(root.line.deleted) : "";
+            vertical-alignment: center;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+    }
+    if name.cut && touch.has-hover: Tooltip {
+        text: @markdown("\{root.line.name.whole}");
+    }
+}
+
+// The entries, by the keyboard too: the arrows move, Space checks one.
+component EntryList inherits FocusScope {
+    accessible-role: list;
+    accessible-label: @tr("Corbeille");
+    accessible-item-count: TrashBin.rows.length;
+    accessible-delegate-focus: TrashBin.current;
+    // The characters a folder may take, as the list is wide: its box, icon,
+    // date and their gaps aside.
+    property <int> room: max(1, floor((self.width - Theme.checkbox - Theme.big-kind-icon - Theme.trash-date-width
+        - 2 * Theme.spacing-l - 3 * Theme.spacing-m) / Theme.path-character));
+    // Said once the list has its width: none before.
+    init => {
+        if self.width > 0 {
+            TrashBin.path-room(self.room);
+        }
+        root.reveal();
+    }
+    changed room => {
+        if self.width > 0 {
+            TrashBin.path-room(self.room);
+        }
+    }
+
+    // Some stayed: the first of them has the line, the list the keyboard.
+    property <bool> restoring: TrashBin.restoring;
+    changed restoring => {
+        if !self.restoring && TrashBin.told && TrashBin.left > 0 {
+            self.focus();
+            root.reveal();
+        }
+    }
+
+    function move(index: int) {
+        TrashBin.current = clamp(index, 0, TrashBin.rows.length - 1);
+    }
+
+    // Line `current` brought into view: moved by the keyboard, or followed
+    // by Rust when the search or the order moves its entry.
+    function reveal() {
+        view.content-y = LineScroll.showing(TrashBin.current, Theme.big-row-height, view.content-y, view.visible-height);
+    }
+    property <int> current: TrashBin.current;
+    changed current => {
+        root.reveal();
+    }
+
+    key-pressed(event) => {
+        if TrashBin.rows.length == 0 {
+            return reject;
+        }
+        if event.text == Key.DownArrow {
+            root.move(TrashBin.current + 1);
+            return accept;
+        }
+        if event.text == Key.UpArrow {
+            root.move(TrashBin.current - 1);
+            return accept;
+        }
+        if event.text == Key.Home {
+            root.move(0);
+            return accept;
+        }
+        if event.text == Key.End {
+            root.move(TrashBin.rows.length - 1);
+            return accept;
+        }
+        if event.text == Key.Space && !event.repeat {
+            TrashBin.toggle(TrashBin.current);
+            return accept;
+        }
+        reject
+    }
+
+    VerticalLayout {
+        // Within the card's border.
+        padding: Theme.border-width;
+        Rectangle {
+            height: Theme.big-filter-height;
+            background: Theme.surface-2;
+            border-top-left-radius: Theme.radius-large - Theme.border-width;
+            border-top-right-radius: Theme.radius-large - Theme.border-width;
+            HorizontalLayout {
+                padding-left: Theme.spacing-l;
+                padding-right: Theme.spacing-l;
+                spacing: Theme.spacing-m;
+                AllCheck {
+                    bare: true;
+                    card: @tr("Corbeille");
+                    checked: TrashBin.all-checked;
+                    partial: TrashBin.some-checked && !TrashBin.all-checked;
+                    enabled: TrashBin.checkable && !TrashBin.restoring;
+                    cross-axis-self-alignment: center;
+                    toggled => {
+                        TrashBin.toggle-all();
+                    }
+                }
+                Rectangle {
+                    width: Theme.big-kind-icon;
+                }
+                SortHeader {
+                    horizontal-stretch: 1;
+                    height: Theme.big-filter-height;
+                    text: @tr("Nom");
+                    applied: TrashBin.sort == TrashBinSort.name;
+                    descending: TrashBin.descending;
+                    enabled: !TrashBin.restoring;
+                    sorted => {
+                        TrashBin.sort-by(TrashBinSort.name);
+                    }
+                }
+                SortHeader {
+                    width: Theme.trash-date-width;
+                    height: Theme.big-filter-height;
+                    text: @tr("Supprimé");
+                    applied: TrashBin.sort == TrashBinSort.deleted;
+                    descending: TrashBin.descending;
+                    enabled: !TrashBin.restoring;
+                    sorted => {
+                        TrashBin.sort-by(TrashBinSort.deleted);
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: Theme.border-width;
+            background: Theme.border;
+        }
+        view := ListView {
+            // Its lines are read as the list's own: a list between them would keep the focus.
+            accessible-role: none;
+            vertical-stretch: 1;
+            for row[index] in TrashBin.rows: EntryLine {
+                line: row;
+                index: index;
+                focused: root.has-focus && TrashBin.current == index;
+                chosen => {
+                    root.focus();
+                }
+            }
+        }
+    }
+}
+
+// What the panel says of an entry, under its label: a long path has the
+// whole width.
+component Fact inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    spacing: Theme.spacing-xxs;
+    Detail {
+        text: root.label;
+    }
+    Text {
+        text: root.value;
+        color: Theme.text;
+        font-size: Theme.font-small;
+        font-weight: Theme.weight-medium;
+        wrap: word-wrap;
+    }
+}
+
+// What the panel says of the entry with the focus. Its name goes to the
+// next line rather than being cut, as long as the panel has room.
+component EntryPanel inherits Card {
+    // The line shown: the one with the focus, within the lines.
+    property <int> at: clamp(TrashBin.current, 0, max(0, TrashBin.rows.length - 1));
+    property <TrashBinRow> line: TrashBin.rows[root.at];
+    width: Screen.narrow ? Theme.tool-panel-width-narrow : Theme.tool-panel-width;
+    // A name and a path as long as they come never push the footer out.
+    min-height: 0;
+    clip: true;
+    accessible-role: groupbox;
+    accessible-label: @tr("Détails");
+    VerticalLayout {
+        alignment: start;
+        HorizontalLayout {
+            padding: Theme.spacing-l;
+            padding-top: Theme.spacing-m;
+            padding-bottom: Theme.spacing-m;
+            spacing: Theme.spacing-s;
+            EntryIcon {
+                line: root.line;
+                cross-axis-self-alignment: start;
+            }
+            Text {
+                horizontal-stretch: 1;
+                text: root.line.name.whole;
+                color: Theme.text;
+                font-size: Theme.font-heading;
+                font-weight: Theme.weight-semibold;
+                wrap: word-wrap;
+            }
+        }
+        Rectangle {
+            height: Theme.border-width;
+            background: Theme.border;
+        }
+        VerticalLayout {
+            padding: Theme.spacing-l;
+            spacing: Theme.spacing-m;
+            Fact {
+                label: @tr("Type");
+                value: TrashBinWords.kind(root.line);
+            }
+            if !root.line.folder && !root.line.link: Fact {
+                label: @tr("Taille");
+                value: Words.size(root.line.size);
+            }
+            Fact {
+                label: @tr("Emplacement d'origine");
+                value: root.line.whole-place == "" ? @tr("Inconnu") : root.line.whole-place;
+            }
+            if root.line.dated: Fact {
+                label: @tr("Supprimé");
+                value: TrashBinWords.when-whole(root.line.deleted);
+            }
+        }
+    }
+}
+
+export component TrashBinPage inherits VerticalLayout {
+    property <bool> reading: TrashBin.state == TrashBinState.reading;
+    property <bool> listed: TrashBin.state == TrashBinState.read && TrashBin.rows.length > 0;
+    property <bool> no-result: TrashBin.state == TrashBinState.read && TrashBin.rows.length == 0;
+    // The list built again under the search leaves it the keyboard.
+    property <bool> typing;
+
+    VerticalLayout {
+        vertical-stretch: 1;
+        padding: Screen.page-margin;
+        padding-bottom: Theme.spacing-l;
+        spacing: Theme.spacing-l;
+        HorizontalLayout {
+            spacing: Theme.spacing-s;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: Theme.spacing-xs;
+                Title {
+                    text: @tr("Corbeille");
+                }
+                // Empty, it keeps its room: the page never moves.
+                Detail {
+                    text: root.listed ? TrashBinWords.count(TrashBin.rows.length) : "";
+                    color: Theme.text;
+                    font-weight: Theme.weight-medium;
+                }
+            }
+            // Never beside « Réessayer », which does the same.
+            if TrashBin.state != TrashBinState.unreadable: ActionButton {
+                text: @tr("Actualiser");
+                icon: @image-url("../assets/icons/refresh-cw.svg");
+                enabled: !root.reading && !TrashBin.restoring;
+                cross-axis-self-alignment: center;
+                clicked => {
+                    TrashBin.refresh();
+                }
+            }
+        }
+        if root.listed || root.reading || root.no-result: HorizontalLayout {
+            alignment: start;
+            LineEdit {
+                width: Theme.trash-search-width;
+                placeholder-text: @tr("Chercher dans la corbeille");
+                enabled: !root.reading && !TrashBin.restoring;
+                text <=> TrashBin.search;
+                edited => {
+                    root.typing = true;
+                    TrashBin.searched();
+                }
+                // Gone with the focus, the one before it said nothing.
+                init => {
+                    root.typing = false;
+                }
+                changed has-focus => {
+                    root.typing = self.has-focus;
+                }
+            }
+        }
+        if TrashBin.told: Banner {
+            warning: TrashBin.restored == 0 || TrashBin.left > 0;
+            text: TrashBinWords.told();
+        }
+        if root.listed: HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: Theme.spacing-l;
+            Card {
+                horizontal-stretch: 1;
+                EntryList {
+                    init => {
+                        if !root.typing {
+                            self.focus();
+                        }
+                    }
+                }
+            }
+            EntryPanel { }
+        }
+        if root.reading: Card {
+            vertical-stretch: 1;
+            accessible-role: progress-indicator;
+            accessible-label: @tr("Lecture en cours");
+            accessible-live-region: polite;
+            LoadingWheel {
+                turning: true;
+                width: Theme.icon-large;
+                height: Theme.icon-large;
+            }
+        }
+        if root.no-result: ResultState {
+            icon: @image-url("../assets/icons/search.svg");
+            title: @tr("Aucun résultat");
+        }
+        if TrashBin.state == TrashBinState.empty: ResultState {
+            icon: @image-url("../assets/icons/trash-2.svg");
+            title: @tr("La corbeille est vide");
+        }
+        if TrashBin.state == TrashBinState.unreadable: ResultState {
+            takes-focus: true;
+            icon: @image-url("../assets/icons/triangle-alert.svg");
+            warning: true;
+            title: @tr("La corbeille n'a pas pu être lue");
+            action: @tr("Réessayer");
+            action-icon: @image-url("../assets/icons/refresh-cw.svg");
+            acted => {
+                TrashBin.refresh();
+            }
+        }
+    }
+    if root.listed || root.reading || root.no-result: Footer {
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.spacing-s;
+            alignment: start;
+            if !root.reading: Detail {
+                text: @tr("Choisi :");
+                vertical-alignment: center;
+            }
+            if !root.reading: Detail {
+                text: TrashBin.chosen-hidden > 0 ? @tr("{n} élément, hors de la recherche" | "{n} éléments, dont {} hors de la recherche" % TrashBin.chosen, TrashBin.chosen-hidden)
+                    : TrashBinWords.count(TrashBin.chosen);
+                color: Theme.text;
+                font-weight: Theme.weight-medium;
+                vertical-alignment: center;
+            }
+        }
+        // The wheel in the button, said aloud.
+        Rectangle {
+            width: 0;
+            accessible-role: AccessibleRole.text;
+            accessible-label: TrashBin.restoring ? @tr("Restauration…") : "";
+            accessible-live-region: polite;
+        }
+        ActionButton {
+            text: @tr("Restaurer");
+            icon: @image-url("../assets/icons/undo-2.svg");
+            kind: ButtonKind.primary;
+            large: true;
+            busy: TrashBin.restoring;
+            enabled: !root.reading && TrashBin.chosen > 0;
+            cross-axis-self-alignment: center;
+            clicked => {
+                // What stays then has the keyboard, even in a list made again.
+                root.typing = false;
+                TrashBin.restore();
+            }
+        }
+    }
+}

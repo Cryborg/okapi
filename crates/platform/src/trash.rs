@@ -310,6 +310,8 @@ impl From<Unreached> for RestoreError {
 /// is created.
 #[derive(Debug)]
 pub struct TrashContents {
+    /// The trash itself, which holds `files`.
+    trash: Directory,
     files: Directory,
     /// `None` when the trash has none: nothing says where its entries were.
     info: Option<Directory>,
@@ -322,8 +324,12 @@ impl TrashContents {
     ///
     /// # Errors
     ///
-    /// Those of [`reach_path`], for its `files` or its `info` folder.
+    /// Those of [`reach_path`], for the trash, its `files` or its `info`
+    /// folder.
     pub fn open(files: &Path) -> Result<Option<Self>, Unreached> {
+        let Some(trash) = files.parent().map_or(Ok(None), reach_path)? else {
+            return Ok(None);
+        };
         let Some(opened) = reach_path(files)? else {
             return Ok(None);
         };
@@ -332,6 +338,7 @@ impl TrashContents {
             None => None,
         };
         Ok(Some(Self {
+            trash,
             files: opened,
             info,
         }))
@@ -418,10 +425,13 @@ impl TrashContents {
         // The new name first: were the old one gone alone from the disk, both
         // would be lost. The old one next: on FAT, a disk taken away with both
         // names has two files on the same clusters, and emptying the trash
-        // would free those of the restored one.
+        // would free those of the restored one. By the trash too: Linux's FAT
+        // keeps what is written in a new folder with the one it was made in
+        // (`fat_alloc_new_dir`), and syncing `files` alone writes nothing.
         if let Err(error) = arrival
             .sync(name)
             .and_then(|()| self.files.sync().map_err(Unreached::Io))
+            .and_then(|()| self.trash.sync().map_err(Unreached::Io))
         {
             tracing::warn!(to = ?to, trashed = ?trashed, %error, code = error.code(), "restored, but not known to be on the disk: its trash information left");
             return Ok(());
@@ -443,6 +453,8 @@ impl TrashContents {
 
 /// The folder an entry goes back to, and what was created to reach it.
 struct Arrival {
+    /// The folder the deepest one there is in, when on the same volume.
+    above: Option<Directory>,
     /// The deepest folder that was there.
     existing: Directory,
     /// Those below it down to the folder of arrival, which were missing.
@@ -485,6 +497,7 @@ impl Arrival {
             return Err(RestoreError::OtherDevice);
         }
         let mut arrival = Self {
+            above: folder_above(there, device),
             existing,
             missing: Vec::new(),
         };
@@ -559,8 +572,29 @@ impl Arrival {
         for (parent, _) in self.created() {
             parent.sync()?;
         }
+        // One made since the volume was mounted, on FAT: see `restore`.
+        if let Some(above) = &self.above {
+            above.sync()?;
+        }
         Ok(())
     }
+}
+
+/// The folder `folder` is in; `None` when it is on another device than
+/// `device`, or cannot be opened: only the durability of a name asks for it.
+fn folder_above(folder: &Path, device: u64) -> Option<Directory> {
+    let above = folder.parent()?;
+    let opened = reach_path(above).and_then(|opened| {
+        let Some(opened) = opened else {
+            return Ok(None);
+        };
+        let here = opened.status()?.identity.device() == device;
+        Ok(here.then_some(opened))
+    });
+    opened.unwrap_or_else(|error| {
+        tracing::debug!(folder = ?above, %error, code = error.code(), "folder above an arrival not opened: not synced");
+        None
+    })
 }
 
 /// What a `.trashinfo` holds: where the file was, its path escaped as in an

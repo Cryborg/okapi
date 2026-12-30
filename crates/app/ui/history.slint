@@ -37,6 +37,10 @@ global HistoryWords {
         if operation.kind == HistoryKind.update {
             return @tr("Mise à jour");
         }
+        // Listed only when something went: never "stopped".
+        if operation.automatic {
+            return @tr("Nettoyage automatique");
+        }
         return operation.stops.length > 0 ? @tr("Nettoyage arrêté") : @tr("Nettoyage");
     }
 

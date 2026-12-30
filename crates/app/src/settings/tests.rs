@@ -26,6 +26,7 @@ pub fn nowhere() -> SettingsSeams {
         directory: None,
         home: None,
         state_directory: None,
+        automatic_installed: false,
         save: |_, _, _| Written::Failed,
         choose_folder: Rc::new(|_, done| done(Chosen::Unavailable)),
         desktop_theme: Rc::new(|done| done(None)),
@@ -147,6 +148,7 @@ impl Sandbox {
             directory: Some(self.directory()),
             home: Some(self.home.path().to_path_buf()),
             state_directory: Some(self.home.path().join(".local/state/okapi")),
+            automatic_installed: false,
             save: self.save,
             choose_folder: Rc::new(move |_, done| {
                 done(

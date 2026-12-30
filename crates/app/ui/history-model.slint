@@ -44,6 +44,8 @@ export enum HistoryAdmin { none, done, not-done }
 // One operation, newest first.
 export struct HistoryRow {
     kind: HistoryKind,
+    // A cleaning Okapi did by itself.
+    automatic: bool,
     at: Moment,
     // The first of its day: the day is said above it.
     day-first: bool,

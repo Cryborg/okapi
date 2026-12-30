@@ -2,10 +2,11 @@
 
 Needs `run --deb`. The session opened again, the timer is there without
 anyone turning it on; without a consent, its service writes nothing. With
-one, a pass stopped halfway leaves no failure and a history line that says
-exactly what went, then the timer makes up for a missed week and cleans the
-rest. Masked, the timer waits no more; the package removed, none of its files stays
-(PKG-005 to PKG-009).
+one, given by the switch of the settings, a pass stopped halfway leaves no
+failure and a history line that says exactly what went, which the history
+screen names; then the timer makes up for a missed week and cleans the rest.
+Masked, the timer waits no more; the package removed, none of its files stays
+(PKG-005 to PKG-010).
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ from okapivm.bench import Bench, ScenarioFailure
 
 from scenarios import cli_automatic
 
-TAGS = ["package", "cli"]
+TAGS = ["package", "cli", "settings"]
 
 UNITS = "/usr/lib/systemd/user"
 TIMER = "okapi-automatic.timer"
@@ -41,6 +42,12 @@ AGING_SECONDS = 40 * 24 * 60 * 60
 MANY = "~/.cache/vlc"
 MANY_COUNT = 40_000
 STOPPING_SECONDS = 120
+
+SWITCH = "Nettoyage automatique"
+AGREE = "Activer"
+HISTORY_PAGE = "Activité"
+HISTORY_ITEM_PATTERN = r"^Nettoyage automatique, .+ libérés"
+CONSENT_SECONDS = 10
 
 
 def systemctl(bench: Bench, *arguments: str, check: bool = True) -> str:
@@ -101,6 +108,31 @@ def stopped_halfway(bench: Bench) -> None:
     bench.check(said == gone, f"PKG-006: the history says exactly what went ({len(said)} said, {len(gone)} gone)")
 
 
+def turned_on(bench: Bench) -> None:
+    bench.launch_app()
+    common.open_screen(bench, "Réglages")
+    bench.ui.click(SWITCH, role="toggle-button")
+    bench.ui.click(AGREE, role="button")
+    wanted = common.expand_home(bench, common.store_path(common.SETTINGS))
+    deadline = time.monotonic() + CONSENT_SECONDS
+    while (given := common.read_store(bench, cli_automatic.CONSENT)) is None:
+        if time.monotonic() > deadline:
+            raise ScenarioFailure(f"PKG-010: no consent {CONSENT_SECONDS} s after « {AGREE} »")
+        time.sleep(POLL_SECONDS)
+    bench.check(given.get("settingsFile") == wanted, f"PKG-010: the switch gives the consent ({given})")
+    bench.screenshot("reglage-allume")
+    bench.stop_app()
+
+
+def named_in_history(bench: Bench) -> None:
+    bench.launch_app()
+    common.open_screen(bench, HISTORY_PAGE)
+    items = bench.ui.wait(pattern=HISTORY_ITEM_PATTERN, role="list-item")
+    bench.screenshot("historique")
+    bench.check(len(items) == 1, f"PKG-010: the history names the pass ({[item['name'] for item in items]})")
+    bench.stop_app()
+
+
 def missed_week(bench: Bench) -> None:
     drop_in = common.shell_path(DROP_IN)
     bench.user(f'mkdir -p -- "$(dirname -- {drop_in})" && printf "[Timer]\\nRandomizedDelaySec=0\\n" > {drop_in}')
@@ -136,8 +168,9 @@ def run(bench: Bench) -> None:
     # Else it could catch up on the weeks the clock skipped, amid the next pass.
     systemctl(bench, "stop", TIMER)
     common.write_settings(bench, {"deletionLog": True})
-    cli_automatic.consent(bench, common.store_path(common.SETTINGS))
+    turned_on(bench)
     stopped_halfway(bench)
+    named_in_history(bench)
     missed_week(bench)
     masked(bench)
 

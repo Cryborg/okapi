@@ -76,6 +76,12 @@ export global Preferences {
     in property <string> min-age-written;
     in property <bool> deletion-log;
     in property <bool> admin-operations;
+    // The automatic cleaning: offered only with the package's timer; known
+    // false when its consent cannot be read or kept.
+    in property <bool> automatic-available;
+    in property <bool> automatic-known;
+    in property <bool> automatic-cleaning;
+    in property <int> automatic-days;
     // Where the history lives, and the settings file, as shown; empty
     // when unknown.
     in property <string> state-directory;
@@ -103,6 +109,9 @@ export global Preferences {
     callback choose-min-age(int);
     callback toggle-deletion-log();
     callback toggle-admin-operations();
+    // Turned on only after the user agreed, in the dialog.
+    callback set-automatic-cleaning(bool);
+    callback decline-automatic-cleaning();
     callback choose-language(LanguageChoice);
     callback choose-theme(ThemeChoice);
     // Read again: as the page shows, or as the user asks (`read-again`,

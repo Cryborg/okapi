@@ -1,6 +1,6 @@
 use std::path::Path;
 
-use i_slint_backend_testing::{AccessibleRole, ElementHandle};
+use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use okapi_rules::Language;
 use okapi_store::{
     AdminRecord, HistoryEntry, HistoryOutcome, UninstallEntry, UninstallPart, UpdateEntry,
@@ -1004,4 +1004,33 @@ fn the_line_of_the_keyboard_stays_in_view() {
             "the day of line {line} cut"
         );
     }
+}
+
+#[test]
+fn an_automatic_cleaning_is_named_in_the_history() {
+    i_slint_backend_testing::init_no_event_loop();
+    let directory = tempfile::tempdir().unwrap();
+    record(directory.path(), &cleaning(before(30), 5, None));
+    record(
+        directory.path(),
+        &HistoryEntry {
+            automatic: true,
+            ..cleaning(before(26), 5, None)
+        },
+    );
+    let (window, _screen) = shown_history(seams(directory.path()));
+    let rows = rows(&window);
+    assert_eq!(
+        rows.iter().map(|row| row.automatic).collect::<Vec<_>>(),
+        [true, false]
+    );
+    let names: Vec<_> = ElementQuery::from_root(&window)
+        .match_accessible_role(AccessibleRole::ListItem)
+        .find_all()
+        .iter()
+        .filter_map(ElementHandle::accessible_label)
+        .filter(|label| label.starts_with("Nettoyage"))
+        .map(|label| label.split(',').next().unwrap_or_default().to_owned())
+        .collect();
+    assert_eq!(names, ["Nettoyage automatique", "Nettoyage"]);
 }

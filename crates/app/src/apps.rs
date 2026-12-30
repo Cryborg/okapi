@@ -756,7 +756,7 @@ impl AppsScreen {
                 state.reading.is_some()
                     || state.operation.is_some()
                     || state.leftovers.busy()
-                    || state.old_versions.busy(),
+                    || state.old_versions.awaited(),
             )
         };
         if owed {

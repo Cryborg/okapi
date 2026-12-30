@@ -585,7 +585,7 @@ export component Footer inherits Rectangle {
 // How far a key scrolls what shows `visible` of `content`, towards the top
 // above 0: the arrows a step, the pages a page, Home and End all the way; 0
 // for another key, or when nothing can scroll.
-global ScrollKeys {
+export global ScrollKeys {
     public pure function step(event: KeyEvent, visible: length, content: length) -> length {
         if content <= visible {
             return 0px;

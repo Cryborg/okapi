@@ -349,6 +349,18 @@ export global Theme {
     out property <length> app-sum-height: 52px;
     out property <length> app-seg-height: 32px;
     out property <length> app-tab-height: 40px;
+    // The old versions (okapi.css, `--ok-old-*`): the line of a kernel to
+    // remove, of one that stays, the gauge of `/boot`; the question, and how
+    // many lines of what goes it shows, fewer in a low window.
+    out property <length> old-kernel-height: 44px;
+    out property <length> old-kept-height: 36px;
+    out property <length> old-boot-width: 120px;
+    out property <length> old-modal-width: 480px;
+    out property <length> old-modal-height: 476px;
+    out property <int> old-packages-shown: 8;
+    out property <int> old-going-shown: 6;
+    out property <int> old-going-shown-low: 4;
+    out property <length> old-low-below: 700px;
     // The startup screen (okapi.css, `--ok-start-w`, `.st-*`): the widest its
     // cards get, the card and the round icon that say a state in place of
     // the list, and how far the icon of a program turned off fades. Its

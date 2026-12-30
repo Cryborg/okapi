@@ -4816,6 +4816,42 @@ msgctxt "OldWords"
 msgid "{}, version {}"
 msgstr "{}, version {}"
 
+msgctxt "OldWords"
+msgid "Noyau {}"
+msgstr "Kernel {}"
+
+msgctxt "OldWords"
+msgid "En cours"
+msgstr "In use"
+
+msgctxt "OldWords"
+msgid "Le plus récent"
+msgstr "Newest"
+
+msgctxt "OldWords"
+msgid "De secours"
+msgstr "Fallback"
+
+msgctxt "OldWords"
+msgid "Retenu"
+msgstr "On hold"
+
+msgctxt "OldWords"
+msgid "Demandé par {}"
+msgstr "Needed by {}"
+
+msgctxt "OldWords"
+msgid "Une installation précédente a été interrompue. Elle doit être terminée avant toute autre : lancez « sudo dpkg --configure -a » dans un terminal."
+msgstr "A previous installation was interrupted. It must be finished before any other: run “sudo dpkg --configure -a” in a terminal."
+
+msgctxt "OldWords"
+msgid "Une autre installation est en cours. Réessayez dans un moment."
+msgstr "Another installation is running. Try again in a moment."
+
+msgctxt "OldRow"
+msgid "{}, {}"
+msgstr "{}, {}"
+
 msgctxt "OldRow"
 msgid "{}, {}, {}"
 msgstr "{}, {}, {}"
@@ -4831,6 +4867,22 @@ msgstr "partly selected"
 msgctxt "AllCheck"
 msgid "Tout cocher"
 msgstr "Check all"
+
+msgctxt "KeptRow"
+msgid "{}, {}, gardé"
+msgstr "{}, {}, kept"
+
+msgctxt "KernelsCard"
+msgid "Anciens noyaux"
+msgstr "Old kernels"
+
+msgctxt "KernelsCard"
+msgid "/boot : {} sur {}"
+msgstr "/boot: {} of {}"
+
+msgctxt "OldVersionsView"
+msgid "Les paquets devenus inutiles n'ont pas pu être cherchés. Le détail est dans le journal."
+msgstr "The packages no longer needed could not be looked for. The details are in the log."
 
 msgctxt "OldVersionsView"
 msgid "Les anciennes versions des snaps n'ont pas pu être lues. Le détail est dans le journal."
@@ -4869,6 +4921,10 @@ msgid "Rien n'a été retiré. Le détail est dans le journal."
 msgstr "Nothing was removed. The details are in the log."
 
 msgctxt "OldVersionsView"
+msgid " Le système a aussi retiré : {}."
+msgstr " The system also removed: {}."
+
+msgctxt "OldVersionsView"
 msgid " Flatpak n'a pas encore rendu la place des environnements."
 msgstr " Flatpak has not given back the runtimes' room yet."
 
@@ -4883,6 +4939,20 @@ msgstr "Close the message"
 msgctxt "OldVersionsView"
 msgid "Retrait en cours…"
 msgstr "Removing…"
+
+msgctxt "OldVersionsView"
+msgid "Une autre installation est en cours : Okapi attend son tour."
+msgstr "Another installation is under way: Okapi waits its turn."
+
+msgctxt "OldVersionsView"
+msgid "Paquets devenus inutiles"
+msgstr "Packages no longer needed"
+
+msgctxt "OldVersionsView"
+msgid "{n} paquet, {}"
+msgid_plural "{n} paquets, {}"
+msgstr[0] "{n} package, {}"
+msgstr[1] "{n} packages, {}"
 
 msgctxt "OldVersionsView"
 msgid "Anciennes versions des snaps"
@@ -4900,6 +4970,32 @@ msgctxt "OldVersionsView"
 msgid "Aucune ancienne version à retirer"
 msgstr "No old version to remove"
 
+msgctxt "GoingRow"
+msgid "{n} paquet"
+msgid_plural "{n} paquets"
+msgstr[0] "{n} package"
+msgstr[1] "{n} packages"
+
+msgctxt "GoingRow"
+msgid "En dépend"
+msgstr "Depends on it"
+
+msgctxt "OldVersionsConfirm"
+msgid "Vérification…"
+msgstr "Checking…"
+
+msgctxt "OldVersionsConfirm"
+msgid "Le système retirerait aussi des paquets utiles."
+msgstr "The system would also remove useful packages."
+
+msgctxt "OldVersionsConfirm"
+msgid "Une installation est restée inachevée."
+msgstr "An installation was left unfinished."
+
+msgctxt "OldVersionsConfirm"
+msgid "Les paquets n'ont pas pu être vérifiés. Rien n'a été modifié. Le détail est dans le journal."
+msgstr "The packages could not be checked. Nothing was changed. The details are in the log."
+
 msgctxt "OldVersionsConfirm"
 msgid "Retirer un élément ?"
 msgstr "Remove one item?"
@@ -4907,6 +5003,14 @@ msgstr "Remove one item?"
 msgctxt "OldVersionsConfirm"
 msgid "Retirer {} éléments ?"
 msgstr "Remove {} items?"
+
+msgctxt "OldVersionsConfirm"
+msgid "Place libérée : environ {}."
+msgstr "Space freed: about {}."
+
+msgctxt "OldVersionsConfirm"
+msgid "Un logiciel installé à la main peut encore en avoir besoin."
+msgstr "Software installed by hand may still need them."
 
 msgctxt "OldVersionsConfirm"
 msgid "Vous ne pourrez plus revenir à ces versions. Les données de ces versions partent aussi, pour tous les comptes."
@@ -4933,6 +5037,22 @@ msgid "Votre mot de passe peut vous être demandé, parfois plusieurs fois."
 msgstr "Your password may be asked for, sometimes more than once."
 
 msgctxt "OldVersionsConfirm"
+msgid "Rien n'a été modifié."
+msgstr "Nothing was changed."
+
+msgctxt "OldVersionsConfirm"
+msgid "Lancez cette commande dans un terminal. Elle retire les noyaux cochés, puis termine l'installation :"
+msgstr "Run this command in a terminal. It removes the ticked kernels, then finishes the installation:"
+
+msgctxt "OldVersionsConfirm"
+msgid "Lancez cette commande dans un terminal :"
+msgstr "Run this command in a terminal:"
+
+msgctxt "OldVersionsConfirm"
+msgid "Fermer"
+msgstr "Close"
+
+msgctxt "OldVersionsConfirm"
 msgid "Annuler"
 msgstr "Cancel"
 
@@ -4951,6 +5071,14 @@ msgstr "Old version removed"
 msgctxt "HistoryWords"
 msgid "Environnement retiré"
 msgstr "Runtime removed"
+
+msgctxt "HistoryWords"
+msgid "Ancien noyau retiré"
+msgstr "Old kernel removed"
+
+msgctxt "HistoryWords"
+msgid "Paquets inutiles retirés"
+msgstr "Unneeded packages removed"
 
 msgctxt "HistoryWords"
 msgid "{} · {} rendus plus tard"

@@ -29,6 +29,8 @@ use crate::cleaner::tests::{
     button, checkbox, press, seams_never_scanning, shows, shows_a_text_starting,
 };
 
+mod debs;
+
 const WAIT: Duration = Duration::from_secs(20);
 
 /// Neither dpkg nor PackageKit.
@@ -72,6 +74,7 @@ pub(crate) fn inert() -> OldVersionSeams {
             )
         }),
         retire: Arc::new(|_, _, _| false),
+        debs: Arc::new(NoDebs),
     }
 }
 
@@ -107,6 +110,7 @@ struct Fake {
     searches: Arc<AtomicUsize>,
     /// A removal waits for a word here before it ends, when set.
     held: Option<Arc<Mutex<mpsc::Receiver<()>>>>,
+    debs: Arc<dyn DebService>,
 }
 
 impl Fake {
@@ -119,6 +123,7 @@ impl Fake {
             asked: Arc::default(),
             searches: Arc::default(),
             held: None,
+            debs: Arc::new(NoDebs),
         }
     }
 
@@ -132,7 +137,7 @@ impl Fake {
                     Ok(listed()),
                     InstalledPlaces::new(searched.files.clone(), Vec::new(), None),
                     Path::new("/nonexistent"),
-                    &NoDebs,
+                    &*searched.debs,
                     stop,
                 )
             }),
@@ -147,6 +152,7 @@ impl Fake {
                 }
                 removing.withheld
             }),
+            debs: Arc::clone(&self.debs),
         }
     }
 
@@ -162,6 +168,11 @@ fn read_once() {
 
 fn tab(window: &ui::AppWindow) -> ui::OldVersions<'_> {
     window.global::<ui::OldVersions>()
+}
+
+/// Whether the question before a removal is open.
+fn asking(window: &ui::AppWindow) -> bool {
+    tab(window).get_ask() != ui::OldAsk::None
 }
 
 fn read_until(window: &ui::AppWindow, done: impl Fn(&ui::AppWindow) -> bool) {
@@ -317,7 +328,7 @@ fn a_revision_says_since_when_the_one_in_use_is() {
     // has no day of the month.
     let (window, _) = on_page(inert(), writable());
     let line = |day, day_of_month| ui::OldVersionLine {
-        source: ui::AppSource::Snap,
+        kind: ui::OldCardKind::Snaps,
         revision: "29".into(),
         has_since: true,
         since: ui::Moment {
@@ -358,7 +369,7 @@ fn the_list_of_applications_shown_leaves_the_confirmation_the_keyboard() {
     tab(&window).invoke_toggle(0);
     tab(&window).invoke_retire();
     slint::platform::update_timers_and_animations();
-    assert!(tab(&window).get_confirming());
+    assert!(asking(&window));
     // A screen reader's action on the tabs, behind the confirmation.
     let apps = window.global::<ui::Apps>();
     apps.set_tab(ui::AppsTab::Installed);
@@ -368,7 +379,7 @@ fn the_list_of_applications_shown_leaves_the_confirmation_the_keyboard() {
     assert_eq!(apps.get_current(), current, "the list has no focus");
     press(&window, slint::platform::Key::Return);
     slint::platform::update_timers_and_animations();
-    assert!(!tab(&window).get_confirming(), "« Annuler » has it");
+    assert!(!asking(&window), "« Annuler » has it");
 }
 
 #[test]
@@ -385,10 +396,7 @@ fn nothing_goes_unchecked_and_what_is_checked_goes_once_confirmed_each_in_the_hi
     let recorded = writable();
     let (window, _) = on_page(fake.seams(), Arc::clone(&recorded));
     tab(&window).invoke_retire();
-    assert!(
-        !tab(&window).get_confirming(),
-        "nothing checked: nothing asked"
-    );
+    assert!(!asking(&window), "nothing checked: nothing asked");
     tab(&window).invoke_toggle(0);
     tab(&window).invoke_toggle(1);
     tab(&window).invoke_toggle(2);
@@ -400,7 +408,7 @@ fn nothing_goes_unchecked_and_what_is_checked_goes_once_confirmed_each_in_the_hi
     };
     assert_eq!(lines_enabled(), [Some(true); 3]);
     tab(&window).invoke_retire();
-    assert!(tab(&window).get_confirming());
+    assert!(asking(&window));
     slint::platform::update_timers_and_animations();
     assert_eq!(lines_enabled(), [Some(false); 3]);
     assert_eq!(
@@ -425,7 +433,7 @@ fn nothing_goes_unchecked_and_what_is_checked_goes_once_confirmed_each_in_the_hi
     assert_eq!(tab(&window).get_checked_now(), crate::shown::size(8192));
     assert_eq!(tab(&window).get_checked_later(), crate::shown::size(16384));
     tab(&window).invoke_cancel();
-    assert!(!tab(&window).get_confirming());
+    assert!(!asking(&window));
     assert!(
         fake.asked.lock().unwrap().is_empty(),
         "cancelled: nothing asked"
@@ -485,7 +493,7 @@ fn all_is_checked_then_unchecked_at_once_and_never_behind_the_confirmation() {
     assert_eq!(count(), 3, "a part checked: the rest is too");
     assert_eq!(all().accessible_checked(), Some(true));
     tab(&window).invoke_retire();
-    tab(&window).invoke_toggle_all(ui::AppSource::Snap);
+    tab(&window).invoke_toggle_all(ui::OldCardKind::Snaps);
     assert_eq!(count(), 3, "nothing changes behind the question");
     tab(&window).invoke_cancel();
     all().invoke_accessible_default_action();
@@ -505,7 +513,7 @@ fn the_cards_take_the_height_of_the_window_and_scroll_to_the_keyboard() {
     let (window, _) = on_page(inert(), writable());
     tab(&window).set_snaps(ModelRc::from(std::array::from_fn::<_, LINES, _>(|rank| {
         ui::OldVersionLine {
-            source: ui::AppSource::Snap,
+            kind: ui::OldCardKind::Snaps,
             revision: format!("r{rank}.").into(),
             ..ui::OldVersionLine::default()
         }
@@ -653,7 +661,7 @@ fn old_versions_wait_for_what_is_under_way_on_the_leftovers() {
     tab(&window).invoke_toggle(1);
     assert_eq!(tab(&window).get_checked_count(), 1, "refused until the yes");
     tab(&window).invoke_retire();
-    assert!(!tab(&window).get_confirming());
+    assert!(!asking(&window));
 
     leftovers.invoke_cancel();
     assert!(!tab(&window).get_busy());
@@ -830,10 +838,7 @@ fn an_uninstallation_and_a_removal_of_old_versions_never_run_together() {
         "none ticked while an uninstallation is open"
     );
     tab(&window).invoke_retire();
-    assert!(
-        !tab(&window).get_confirming(),
-        "refused while an uninstallation is open"
-    );
+    assert!(!asking(&window), "refused while an uninstallation is open");
 }
 
 #[test]

@@ -7,7 +7,7 @@ import { DiskUsagePage } from "disk-usage.slint";
 import { SettingsPage } from "settings.slint";
 import { EntryError, LanguageChoice, PathKind, PathList, PathRow, Preferences, SaveRefusal, SettingsState, ThemeChoice } from "settings-model.slint";
 import { AppsPage } from "apps.slint";
-import { AppData, AppDetail, AppLine, AppOrigin, AppSource, Apps, AppsFilter, AppsTab, CopyLine, ForgetOutcome, LeftoverLine, Leftovers, LeftoversBlock, OldOutcome, OldRoom, OldVersionLine, OldVersions, SourceShown, UninstallStep, UninstallWhy } from "apps-model.slint";
+import { AppData, AppDetail, AppLine, AppOrigin, AppSource, Apps, AppsFilter, AppsTab, CopyLine, ForgetOutcome, KeptKernelLine, KeptReason, LeftoverLine, Leftovers, LeftoversBlock, OldAsk, OldCardKind, OldDebs, OldOutcome, OldRoom, OldVersionLine, OldVersions, SourceShown, UninstallStep, UninstallWhy } from "apps-model.slint";
 import { DuplicatesPage } from "duplicates.slint";
 import { DuplicateRow, Duplicates, KeptWhy, QuickRule, SearchStage } from "duplicates-model.slint";
 import { CutName, FileKindShown, FoldersState, KeptShown, PersonalShown, ReceiptWhy, SearchPhase, ToolRefusal, ToolStep } from "user-files-model.slint";
@@ -64,7 +64,7 @@ export {
     Startup, StartupLine, StartupReading, StartupRefusal, StartupService,
     AccessKind, AccessLine, FirewallShown, Protection,
     DeletionLog, History, HistoryAdmin, HistoryKind, HistoryReading, HistoryRow, HistoryStop, RemovedPart,
-    AppData, AppDetail, AppLine, AppOrigin, AppSource, Apps, AppsFilter, AppsTab, CopyLine, ForgetOutcome, LeftoverLine, Leftovers, LeftoversBlock, OldOutcome, OldRoom, OldVersionLine, OldVersions, SourceShown, UninstallStep, UninstallWhy,
+    AppData, AppDetail, AppLine, AppOrigin, AppSource, Apps, AppsFilter, AppsTab, CopyLine, ForgetOutcome, KeptKernelLine, KeptReason, LeftoverLine, Leftovers, LeftoversBlock, OldAsk, OldCardKind, OldDebs, OldOutcome, OldRoom, OldVersionLine, OldVersions, SourceShown, UninstallStep, UninstallWhy,
 }
 
 export component AppWindow inherits Window {

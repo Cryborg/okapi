@@ -84,7 +84,7 @@ impl Services {
 /// The one identifier of `resolved` (PackageKit's answer) that is `package`
 /// installed for `architecture`, however often the answer repeats it: none is [`Why::NotFound`]; several, or one
 /// unreadable, [`Why::Unclear`]: which would go is not known.
-fn installed_once(
+pub(super) fn installed_once(
     resolved: Vec<packagekit::Package>,
     package: &str,
     architecture: &str,
@@ -382,7 +382,7 @@ pub fn snaps(home: Option<&Path>, reading: &Reading) -> SourceReading {
 }
 
 /// Why, as the screen says it, PackageKit gave no answer.
-fn why_packagekit(error: &PackageKitError) -> Why {
+pub(super) fn why_packagekit(error: &PackageKitError) -> Why {
     match error {
         PackageKitError::Absent => Why::Absent,
         error if error.rights_refused() => Why::NotAuthorized,

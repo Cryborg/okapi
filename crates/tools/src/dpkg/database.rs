@@ -89,7 +89,7 @@ impl DebPackage {
 
 /// What a `status` file says of its packages, and how many of its paragraphs
 /// could not be read.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Status {
     pub installed: Vec<DebPackage>,
     pub unreadable: usize,

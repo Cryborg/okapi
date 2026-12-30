@@ -1,8 +1,11 @@
 use std::cell::RefCell;
 
 use super::*;
+use crate::apps::debs::removal::check_debs;
+use crate::apps::debs::removal::fake::{Fake, INSTALLED, without};
 use crate::apps::flatpak::Installation;
 use crate::packages::flatpak::tests::{Answer, fake_helper};
+use crate::packages::packagekit::PackageKitError;
 
 /// A revision as snapd lists it.
 fn revision(name: &str, number: &str, kind: &str, status: &str) -> Value {
@@ -25,6 +28,11 @@ fn places(snap_files: &Path) -> InstalledPlaces {
         runtime: None,
         confined: None,
     }
+}
+
+/// Nothing no longer needed among the packages.
+fn no_debs() -> Fake {
+    Fake::new(&["app"])
 }
 
 /// What `listed` offers, by snap and revision.
@@ -143,6 +151,7 @@ fn okapi_confined_or_without_snapd_proposes_nothing_and_says_why() {
         Ok(listed.clone()),
         places(root.path()),
         Path::new(ACCOUNTS),
+        &no_debs(),
         &go,
     );
     assert_eq!(found.report.versions().len(), 1);
@@ -153,7 +162,7 @@ fn okapi_confined_or_without_snapd_proposes_nothing_and_says_why() {
         confined: Some("/.flatpak-info".to_owned()),
         ..places(root.path())
     };
-    let found = find(Ok(listed), confined, Path::new(ACCOUNTS), &go);
+    let found = find(Ok(listed), confined, Path::new(ACCOUNTS), &no_debs(), &go);
     assert_eq!(found.report.versions(), []);
     assert!(matches!(found.snaps, OldReading::Unread(_)));
     assert!(matches!(found.flatpaks, OldReading::Unread(_)));
@@ -162,10 +171,22 @@ fn okapi_confined_or_without_snapd_proposes_nothing_and_says_why() {
         socket: PathBuf::from("/run/snapd.socket"),
         source: std::io::ErrorKind::NotFound.into(),
     });
-    let found = find(absent, places(root.path()), Path::new(ACCOUNTS), &go);
+    let found = find(
+        absent,
+        places(root.path()),
+        Path::new(ACCOUNTS),
+        &no_debs(),
+        &go,
+    );
     assert_eq!(found.snaps, OldReading::Absent);
     let silent = Err(SnapdError::Malformed("x"));
-    let found = find(silent, places(root.path()), Path::new(ACCOUNTS), &go);
+    let found = find(
+        silent,
+        places(root.path()),
+        Path::new(ACCOUNTS),
+        &no_debs(),
+        &go,
+    );
     assert!(matches!(found.snaps, OldReading::Unread(_)));
 }
 
@@ -190,6 +211,7 @@ fn report_of_two(snap_files: &Path) -> (OldVersionReport, Vec<Value>) {
         Ok(Value::from(revisions.clone())),
         places(snap_files),
         Path::new(ACCOUNTS),
+        &no_debs(),
         &AtomicBool::new(false),
     );
     (found.report, revisions)
@@ -213,6 +235,8 @@ fn retired(
             let name = match version.kind() {
                 OldKind::Revision(revision) => revision.revision.clone(),
                 OldKind::Runtime(runtime) => runtime.reference.to_string(),
+                OldKind::Kernel(kernel) => kernel.shown.clone(),
+                OldKind::Package(package) => package.id.name.clone(),
             };
             told.borrow_mut().push((name, retired.clone()));
         },
@@ -405,6 +429,7 @@ fn found_in(places: InstalledPlaces) -> OldVersions {
         Err(SnapdError::Malformed("no snapd here")),
         places,
         Path::new(ACCOUNTS),
+        &no_debs(),
         &AtomicBool::new(false),
     )
 }
@@ -458,7 +483,7 @@ fn a_runtime_still_unused_goes_one_used_or_deployed_again_since_stays() {
         .iter()
         .map(|version| match version.kind() {
             OldKind::Runtime(runtime) => runtime.bytes,
-            OldKind::Revision(_) => None,
+            _ => None,
         })
         .collect();
     assert!(
@@ -591,4 +616,111 @@ fn a_prune_refused_when_nothing_went_withholds_no_room() {
     let (told, withheld) = retired_runtimes(&found.report, &|| Ok(helper.clone()));
     assert_eq!(told.len(), 1);
     assert!(!withheld);
+}
+
+/// What is found with `service`, no snapd nor flatpak there, `confined` or
+/// not.
+fn found_by(service: &Fake, confined: Option<String>) -> OldVersions {
+    let places = InstalledPlaces {
+        confined,
+        ..places(Path::new("/nonexistent"))
+    };
+    find(
+        Err(SnapdError::Malformed("no snapd here")),
+        places,
+        Path::new(ACCOUNTS),
+        service,
+        &AtomicBool::new(false),
+    )
+}
+
+#[test]
+fn the_kernels_and_packages_are_proposed_as_packagekit_tells_them() {
+    let service = Fake::new(&INSTALLED);
+    let found = found_by(&service, None);
+    let told: Vec<(&str, &str)> = found
+        .report
+        .versions()
+        .iter()
+        .map(|version| match version.kind() {
+            OldKind::Kernel(kernel) => (kernel.shown.as_str(), ""),
+            OldKind::Package(package) => (package.id.name.as_str(), package.summary.as_str()),
+            OldKind::Revision(_) | OldKind::Runtime(_) => ("neither", ""),
+        })
+        .collect();
+    assert_eq!(
+        told,
+        [
+            ("7.0.0-42", ""),
+            ("7.0.0-44", ""),
+            ("old-lib", "What old-lib is"),
+            ("old-tool", "What old-tool is"),
+        ]
+    );
+    assert_eq!(service.names_asked.lock().unwrap().len(), 1);
+    assert!(found.debs.is_ok());
+}
+
+#[test]
+fn a_kernel_alone_is_proposed_without_any_unneeded_package() {
+    let service = Fake::new(&without(&["old-"]));
+    assert_eq!(found_by(&service, None).report.versions().len(), 2);
+}
+
+#[test]
+fn packages_that_could_not_go_are_not_proposed() {
+    let without_packagekit = || {
+        let service = Fake::new(&INSTALLED);
+        let answers = &service.resolved;
+        answers
+            .lock()
+            .unwrap()
+            .push_back(Err(PackageKitError::Absent));
+        service
+    };
+    let confined = Some("/.flatpak-info".to_owned());
+    for (service, confined) in [
+        (without_packagekit(), None),
+        (Fake::new(&INSTALLED), confined),
+    ] {
+        let found = found_by(&service, confined);
+        assert_eq!(found.report.versions(), []);
+        assert!(matches!(found.debs, Err(DebUnread::Failed(_))));
+    }
+    let locked_out = Fake::new(&INSTALLED);
+    let waited = Err(PackageKitError::TimedOut {
+        waited: Duration::from_secs(1),
+        waiting: true,
+    });
+    locked_out.resolved.lock().unwrap().push_back(waited);
+    assert_eq!(found_by(&locked_out, None).debs, Err(DebUnread::Busy));
+    let nothing = no_debs();
+    assert!(found_by(&nothing, None).debs.is_ok());
+    assert_eq!(
+        nothing.names_asked.lock().unwrap().len(),
+        0,
+        "PackageKit is not started for nothing"
+    );
+}
+
+#[test]
+fn the_snaps_asked_with_packages_do_not_keep_them_from_being_checked() {
+    let root = tempfile::tempdir().unwrap();
+    let service = Fake::new(&without(&["7.0.0", "old-tool"]));
+    let listed = Value::from(vec![
+        revision("gimp", "1", "app", "installed"),
+        revision("gimp", "2", "app", "active"),
+    ]);
+    let report = find(
+        Ok(listed),
+        places(root.path()),
+        Path::new(ACCOUNTS),
+        &service,
+        &AtomicBool::new(false),
+    )
+    .report;
+    let asked = ids(&report);
+    assert_eq!(asked.len(), 2);
+    let check = check_debs(&report, &asked, &service).unwrap();
+    assert_eq!(check.packages().len(), 1);
 }

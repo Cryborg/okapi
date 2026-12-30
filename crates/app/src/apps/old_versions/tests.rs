@@ -9,8 +9,14 @@ use std::time::{Duration, Instant};
 
 use okapi_rules::Language;
 use okapi_store::HistoryUnavailable;
+use okapi_tools::apps::debs::removal::DebService;
+use okapi_tools::apps::debs::{DebUnread, Debs};
+use okapi_tools::apps::kernels::OldKernel;
 use okapi_tools::apps::leftovers::InstalledPlaces;
 use okapi_tools::apps::old_versions::find;
+use okapi_tools::dpkg::Activity;
+use okapi_tools::dpkg::database::DebId;
+use okapi_tools::packages::packagekit::{Package, PackageKitError};
 use okapi_tools::packages::snapd::SnapdError;
 use serde_json::Value;
 use slint::Model as _;
@@ -25,7 +31,32 @@ use crate::cleaner::tests::{
 
 const WAIT: Duration = Duration::from_secs(20);
 
-/// No snapd, no flatpak: nothing found.
+/// Neither dpkg nor PackageKit.
+struct NoDebs;
+
+impl DebService for NoDebs {
+    fn activity(&self) -> std::io::Result<Activity> {
+        Ok(Activity::Idle)
+    }
+
+    fn read(&self) -> Result<Debs, DebUnread> {
+        Err(DebUnread::Absent)
+    }
+
+    fn resolve(&self, _: &[&str]) -> Result<Vec<Package>, PackageKitError> {
+        Err(PackageKitError::Absent)
+    }
+
+    fn simulate(&self, _: &[String]) -> Result<Vec<Package>, PackageKitError> {
+        Err(PackageKitError::Absent)
+    }
+
+    fn remove(&self, _: &[String], _: &dyn Fn(bool)) -> Result<(), PackageKitError> {
+        Err(PackageKitError::Absent)
+    }
+}
+
+/// No snapd, no flatpak, no dpkg: nothing found.
 pub(crate) fn inert() -> OldVersionSeams {
     OldVersionSeams {
         find: Arc::new(|stop| {
@@ -36,6 +67,7 @@ pub(crate) fn inert() -> OldVersionSeams {
                 }),
                 InstalledPlaces::new(PathBuf::from("/nonexistent"), Vec::new(), None),
                 Path::new("/nonexistent"),
+                &NoDebs,
                 stop,
             )
         }),
@@ -100,6 +132,7 @@ impl Fake {
                     Ok(listed()),
                     InstalledPlaces::new(searched.files.clone(), Vec::new(), None),
                     Path::new("/nonexistent"),
+                    &NoDebs,
                     stop,
                 )
             }),
@@ -845,4 +878,46 @@ fn everything_gone_already_is_no_failure() {
         ui::OldOutcome::None,
         "gone already: nothing to say but the list read again"
     );
+}
+
+#[test]
+fn a_kernel_gone_writes_its_line_and_the_packages_one_for_all() {
+    let id = |name: &str| DebId {
+        name: name.to_owned(),
+        architecture: "amd64".to_owned(),
+        version: "44".to_owned(),
+    };
+    let kernel = OldKind::Kernel(OldKernel {
+        version: "7.0.0-44-generic".to_owned(),
+        shown: "7.0.0-44".to_owned(),
+        packages: vec![
+            id("linux-image-7.0.0-44-generic"),
+            id("linux-modules-7.0.0-44-generic"),
+        ],
+        bytes: 700,
+    });
+    let line = entry_of(&kernel, "7.0.0-44", 5);
+    assert_eq!(
+        (line.part, line.source),
+        (UninstallPart::OldKernel, PackageSource::Deb)
+    );
+    assert_eq!(
+        (line.name.as_str(), line.freed_bytes),
+        ("7.0.0-44", Some(700))
+    );
+    assert_eq!(line.packages.len(), 2);
+
+    let line = packages_entry(
+        &[
+            ("libsmall", Some(3)),
+            ("libbig", Some(9)),
+            ("libtiny", Some(1)),
+        ],
+        5,
+    );
+    assert_eq!(line.part, UninstallPart::UnneededPackage);
+    assert_eq!((line.name.as_str(), line.freed_bytes), ("libbig", Some(13)));
+    assert_eq!(line.packages, ["libsmall", "libbig", "libtiny"]);
+    let line = packages_entry(&[("libsmall", None), ("libbig", Some(9))], 5);
+    assert_eq!(line.freed_bytes, None, "a size is not known");
 }

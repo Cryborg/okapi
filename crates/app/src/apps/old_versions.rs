@@ -147,9 +147,9 @@ impl State {
     }
 }
 
-/// The history line of `version`, gone; `shown` its name.
-fn entry_of(version: &OldVersion, shown: &str, time: i64) -> UninstallEntry {
-    match version.kind() {
+/// The history line of what is `kind`, gone; `shown` its name.
+fn entry_of(kind: &OldKind, shown: &str, time: i64) -> UninstallEntry {
+    match kind {
         OldKind::Revision(revision) => {
             let (freed, later) = match revision.room {
                 Room::Now(bytes) => (Some(bytes), None),
@@ -180,6 +180,39 @@ fn entry_of(version: &OldVersion, shown: &str, time: i64) -> UninstallEntry {
             part: UninstallPart::UnusedRuntime,
             later_bytes: None,
         },
+        OldKind::Kernel(kernel) => UninstallEntry {
+            time,
+            source: PackageSource::Deb,
+            name: shown.to_owned(),
+            packages: kernel.packages.iter().map(|id| id.name.clone()).collect(),
+            freed_bytes: Some(kernel.bytes),
+            data_removed: false,
+            part: UninstallPart::OldKernel,
+            later_bytes: None,
+        },
+        OldKind::Package(package) => packages_entry(&[(shown, package.bytes)], time),
+    }
+}
+
+/// The one history line of all the `packages` a removal took, by name and
+/// size: named after the largest.
+fn packages_entry(packages: &[(&str, Option<u64>)], time: i64) -> UninstallEntry {
+    UninstallEntry {
+        time,
+        source: PackageSource::Deb,
+        name: packages
+            .iter()
+            .max_by_key(|(_, bytes)| *bytes)
+            .map(|(name, _)| (*name).to_owned())
+            .unwrap_or_default(),
+        packages: packages
+            .iter()
+            .map(|(name, _)| (*name).to_owned())
+            .collect(),
+        freed_bytes: packages.iter().map(|(_, bytes)| *bytes).sum(),
+        data_removed: false,
+        part: UninstallPart::UnneededPackage,
+        later_bytes: None,
     }
 }
 
@@ -188,6 +221,7 @@ const fn source_of(version: &OldVersion) -> ui::AppSource {
     match version.kind() {
         OldKind::Revision(_) => ui::AppSource::Snap,
         OldKind::Runtime(_) => ui::AppSource::Flatpak,
+        OldKind::Kernel(_) | OldKind::Package(_) => ui::AppSource::Deb,
     }
 }
 
@@ -209,6 +243,8 @@ fn title(
                 |entry| entry.app.name.clone(),
             ),
         OldKind::Runtime(runtime) => runtime.reference.id().to_owned(),
+        OldKind::Kernel(kernel) => kernel.shown.clone(),
+        OldKind::Package(package) => package.id.name.clone(),
     }
 }
 
@@ -220,6 +256,8 @@ const fn bytes_of(version: &OldVersion) -> Option<u64> {
             Room::Shared(_) | Room::Unknown => None,
         },
         OldKind::Runtime(runtime) => runtime.bytes,
+        OldKind::Kernel(kernel) => Some(kernel.bytes),
+        OldKind::Package(package) => package.bytes,
     }
 }
 
@@ -277,6 +315,25 @@ fn line_of(
             since: ui::Moment::default(),
             checked: false,
         },
+        OldKind::Kernel(kernel) => deb_line(index, &kernel.shown, Some(kernel.bytes)),
+        OldKind::Package(package) => deb_line(index, &package.id.name, package.bytes),
+    }
+}
+
+/// The line of a kernel or a package, ranked `index`: the version that
+/// tells it from another is in its name.
+fn deb_line(index: i32, name: &str, bytes: Option<u64>) -> ui::OldVersionLine {
+    ui::OldVersionLine {
+        index,
+        source: ui::AppSource::Deb,
+        name: name.into(),
+        room: if bytes.is_some() {
+            ui::OldRoom::About
+        } else {
+            ui::OldRoom::Unknown
+        },
+        size: size(bytes.unwrap_or_default()),
+        ..ui::OldVersionLine::default()
     }
 }
 
@@ -286,7 +343,7 @@ fn show_checked(global: &ui::OldVersions<'_>, checked: &[&OldVersion]) {
     let rooms = || {
         checked.iter().filter_map(|version| match version.kind() {
             OldKind::Revision(revision) => Some(revision.room),
-            OldKind::Runtime(_) => None,
+            OldKind::Runtime(_) | OldKind::Kernel(_) | OldKind::Package(_) => None,
         })
     };
     let room_sum =
@@ -745,7 +802,7 @@ fn retire_and_record(
                 let name = rank
                     .and_then(|rank| names.get(rank))
                     .map_or("", String::as_str);
-                let entry = entry_of(version, name, now().as_second());
+                let entry = entry_of(version.kind(), name, now().as_second());
                 if let Err(error) = record(&entry) {
                     tracing::warn!(%error, name, "an old version removed: its history line not written");
                     ended.unrecorded = true;
@@ -771,6 +828,7 @@ mod system {
     use std::sync::atomic::AtomicBool;
 
     use okapi_rules::Variable;
+    use okapi_tools::apps::debs::removal::SystemDebs;
     use okapi_tools::apps::leftovers::InstalledPlaces;
     use okapi_tools::apps::leftovers::installed::SNAP_FILES;
     use okapi_tools::apps::old_versions::{
@@ -796,7 +854,13 @@ mod system {
             okapi_tools::apps::flatpak::installations(data_home.as_deref()),
             None,
         );
-        old_versions::find(Snapd::system().snaps(), places, Path::new(ACCOUNTS), stop)
+        old_versions::find(
+            Snapd::system().snaps(),
+            places,
+            Path::new(ACCOUNTS),
+            &SystemDebs::session(),
+            stop,
+        )
     }
 
     pub(crate) fn retire(

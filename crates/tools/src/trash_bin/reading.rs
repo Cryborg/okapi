@@ -135,7 +135,7 @@ pub fn read(places: &Places) -> Result<BinReport, ReadError> {
         elapsed = ?started.elapsed(),
         "trashes read"
     );
-    Ok(BinReport::new(entries))
+    Ok(BinReport::new(entries, places.data.clone()))
 }
 
 /// The trashes of `places`, each once: two mounts may show the same.
@@ -189,7 +189,7 @@ fn home_bin(data: &Path) -> Result<Option<(Bin, FileIdentity)>, Unreached> {
 }
 
 /// The real path of `path`, `None` when it is not there.
-fn canonical(path: &Path) -> io::Result<Option<PathBuf>> {
+pub(super) fn canonical(path: &Path) -> io::Result<Option<PathBuf>> {
     match fs::canonicalize(path) {
         Ok(path) => Ok(Some(path)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),

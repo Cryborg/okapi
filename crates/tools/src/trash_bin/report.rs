@@ -142,11 +142,13 @@ impl BinItem {
 pub struct BinReport {
     id: u64,
     items: Vec<BinItem>,
+    /// The user's data folder, whose trash takes nothing back.
+    data: PathBuf,
 }
 
 impl BinReport {
     /// Orders `entries` as they go back ([`Entry::rank`]), and numbers them.
-    pub(super) fn new(mut entries: Vec<Entry>) -> Self {
+    pub(super) fn new(mut entries: Vec<Entry>, data: PathBuf) -> Self {
         let id = report_nonce();
         entries.sort_by(|left, right| left.rank().cmp(&right.rank()));
         let items = entries
@@ -157,13 +159,17 @@ impl BinReport {
                 entry,
             })
             .collect();
-        Self { id, items }
+        Self { id, items, data }
     }
 
     /// The entries, the last trashed first, those without a date at the end.
     #[must_use]
     pub fn items(&self) -> &[BinItem] {
         &self.items
+    }
+
+    pub(super) fn data(&self) -> &Path {
+        &self.data
     }
 
     /// The entry `id` names, if it is of this report.

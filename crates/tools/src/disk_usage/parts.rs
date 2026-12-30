@@ -41,9 +41,21 @@ fn shows_snapshots(mount: &Mount) -> bool {
         || mount.root.iter().any(|name| Some(name) == snapshots)
 }
 
+/// Whether `mount` covers the very place where `holder` would show the same
+/// folder of the disk.
+fn is_in_place(mount: &Mount, holder: &Mount) -> bool {
+    match (
+        mount.root.strip_prefix(&holder.root),
+        mount.mount_point.strip_prefix(&holder.mount_point),
+    ) {
+        (Ok(root), Ok(point)) => root == point,
+        _ => false,
+    }
+}
+
 /// The mounts below `folder` that an analysis of it enters: of its disk, as
 /// is every mount on the way down to them, and showing nothing of what its
-/// own mount or another one entered shows.
+/// own mount or another one entered shows, unless it covers that very place.
 pub(super) fn parts_below(folder: &Path, mounts: &[Mount]) -> Parts {
     let Some(start) = mount_of(folder, mounts) else {
         return Parts::new();
@@ -63,17 +75,17 @@ pub(super) fn parts_below(folder: &Path, mounts: &[Mount]) -> Parts {
             !holder.shares_disk_with(start) && mount.mount_point.starts_with(&holder.mount_point)
         })
     };
-    let mut shown = vec![&start.root];
+    let mut shown = vec![start];
     let mut parts = Parts::new();
     for mount in &below {
         let left_out = if on_other_disk(mount) {
             Some("on or below another disk")
         } else if shows_snapshots(mount) {
             Some("snapshots")
-        } else if shown
-            .iter()
-            .any(|root| root.starts_with(&mount.root) || mount.root.starts_with(root))
-        {
+        } else if shown.iter().any(|holder| {
+            holder.root.starts_with(&mount.root)
+                || (mount.root.starts_with(&holder.root) && !is_in_place(mount, holder))
+        }) {
             Some("shown by another mount")
         } else {
             None
@@ -90,7 +102,7 @@ pub(super) fn parts_below(folder: &Path, mounts: &[Mount]) -> Parts {
             );
             continue;
         }
-        shown.push(&mount.root);
+        shown.push(mount);
         parts.insert(
             mount.mount_point.clone(),
             Part {
@@ -189,6 +201,46 @@ mod tests {
             ),
             ["/boot/grub2/i386-pc", "/home", "/usr/local", "/var"]
         );
+    }
+
+    #[test]
+    fn those_of_opensuse_without_snapshots_are_entered() {
+        assert_eq!(
+            entered(
+                "/",
+                &[
+                    ("/@", "/"),
+                    ("/@/boot/grub2/i386-pc", "/boot/grub2/i386-pc"),
+                    ("/@/home", "/home"),
+                    ("/@/opt", "/opt"),
+                    ("/@/root", "/root"),
+                    ("/@/srv", "/srv"),
+                    ("/@/usr/local", "/usr/local"),
+                    ("/@/var", "/var"),
+                ]
+            ),
+            [
+                "/boot/grub2/i386-pc",
+                "/home",
+                "/opt",
+                "/root",
+                "/srv",
+                "/usr/local",
+                "/var"
+            ]
+        );
+    }
+
+    #[test]
+    fn a_mount_at_its_own_place_is_entered_but_not_its_copy() {
+        let mounts = [
+            ("/@", "/"),
+            ("/@/home", "/mnt/copy"),
+            ("/@/home", "/home"),
+            ("/@/home/ana/games", "/home/ana/games"),
+        ];
+        assert_eq!(entered("/", &mounts), ["/home", "/home/ana/games"]);
+        assert_eq!(entered("/home/ana", &mounts), ["/home/ana/games"]);
     }
 
     #[test]

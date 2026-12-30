@@ -54,11 +54,13 @@ okapi-store = { path = "crates/store" }
 okapi-helper = { path = "crates/helper" }
 okapi-tools = { path = "crates/tools" }
 
-# Slint's winit backend, copied from crates.io as it is but for two changes: one
-# line of its Cargo.toml (said there), as Slint has no feature to leave out the
-# window frame that runs commands, and `retired_component_ids` in accesskit.rs,
-# without which a screen reader misses lines of a dialog that changes. Copied
-# again, the same way, with each version of Slint.
+# Slint's winit backend, copied from crates.io as it is but for three changes:
+# one line of its Cargo.toml (said there), as Slint has no feature to leave out
+# the window frame that runs commands, and two of Slint's own fixes in
+# accesskit.rs, without which a screen reader misses lines of a dialog that
+# changes and loses the line of the keyboard in a list: slint#13425, no longer
+# to be copied from Slint 1.19, and slint#14852, from the first version that has
+# it. Copied again, the same way, with each version of Slint.
 [patch.crates-io]
 i-slint-backend-winit = { path = "vendor/i-slint-backend-winit" }
 

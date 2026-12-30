@@ -1683,3 +1683,41 @@ fn the_line_of_the_keyboard_stays_in_view() {
     }
     .keeps_the_line_of_the_keyboard_in_view();
 }
+
+#[test]
+fn every_line_says_its_place_in_the_list() {
+    let sandbox = Sandbox::new();
+    for (name, seed) in [("d.zip", 10), ("e.zip", 11)] {
+        sandbox.write(&format!("Documents/{name}"), seed, 1);
+        sandbox.write(&format!("Images/{name}"), seed, 5);
+    }
+    let window = on_duplicates(seams(&sandbox, &Rc::default(), &no_exclusion(), None));
+    searched(&window);
+    // The lines below a folded group have moved up.
+    duplicates(&window).invoke_fold(0, false);
+    slint::platform::update_timers_and_animations();
+    let rows = rows(&window);
+    assert_eq!(rows.len(), 4);
+    let list = ElementHandle::find_by_accessible_label(
+        &window,
+        "Groupes de doublons, triés par place à gagner",
+    )
+    .next()
+    .unwrap();
+    assert_eq!(list.accessible_item_count(), Some(rows.len()));
+    let lines = list
+        .query_descendants()
+        .match_predicate(|element| element.accessible_item_selectable() == Some(true))
+        .find_all();
+    assert_eq!(lines.len(), rows.len());
+    for line in lines {
+        let row = &rows[line.accessible_item_index().unwrap()];
+        let words = if row.is_head {
+            &row.name
+        } else {
+            &row.full_path
+        };
+        let label = line.accessible_label().unwrap();
+        assert!(label.starts_with(words.as_str()), "{label}: {words}");
+    }
+}

@@ -85,8 +85,8 @@ unstable-wgpu-30 = [
     "i-slint-renderer-femtovg?/unstable-wgpu-30",
     "i-slint-renderer-skia?/unstable-wgpu-30",
 ]
-# One of Okapi's two changes to Slint's crate (the other: `retired_component_ids`
-# in accesskit.rs): no "winit/wayland-csd-adwaita", whose frame runs dbus-send,
+# One of Okapi's changes to Slint's crate (the others: slint#14852 and
+# slint#13425 in accesskit.rs): no "winit/wayland-csd-adwaita", whose frame runs dbus-send,
 # gsettings and fc-match (Okapi's invariant 4). winit draws SCTK's fallback
 # frame instead.
 wayland = [

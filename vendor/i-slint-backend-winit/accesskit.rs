@@ -68,8 +68,6 @@ impl AccessKitAdapter {
             window_adapter_weak: window_adapter_weak.clone(),
             nodes: NodeCollection {
                 next_component_id: 1,
-                free_component_ids: Default::default(),
-                retired_component_ids: Default::default(),
                 root_node_id: NodeId(0),
                 components_by_id: Default::default(),
                 component_ids: Default::default(),
@@ -225,7 +223,6 @@ impl AccessKitAdapter {
         let component_ptr = ItemTreeRef::as_ptr(component);
         if let Some(component_id) = self.nodes.component_ids.remove(&component_ptr) {
             self.nodes.components_by_id.remove(&component_id);
-            self.nodes.retired_component_ids.push(component_id);
         }
         self.nodes.text_state.component_destroyed(component);
         self.reload_tree();
@@ -371,12 +368,26 @@ fn wraps_text_input(role: Role) -> bool {
     is_text_input_role(role) || role == Role::SpinButton
 }
 
+/// Okapi's copy of slint#13425: the item of `parent` whose `accessible-item-index` is `index`,
+/// as a `ListView` builds only the lines in view. The `index`-th item when none says its index.
+fn delegate_focus_item(parent: &ItemRc, index: usize) -> Option<ItemRc> {
+    let mut any_indexed = false;
+    let indexed = i_slint_core::accessibility::accessible_descendents(parent).find(|item| {
+        let item_index = item
+            .accessible_string_property(AccessibleStringProperty::ItemIndex)
+            .and_then(|s| s.parse::<usize>().ok());
+        any_indexed |= item_index.is_some();
+        item_index == Some(index)
+    });
+    if any_indexed {
+        indexed
+    } else {
+        i_slint_core::accessibility::accessible_descendents(parent).nth(index)
+    }
+}
+
 struct NodeCollection {
     next_component_id: u32,
-    free_component_ids: Vec<u32>,
-    /// Okapi's change: ids still in the last tree sent, free only once the next one is built.
-    /// Given again in that very update, their nodes end unregistered from the AT-SPI bus.
-    retired_component_ids: Vec<u32>,
     components_by_id: HashMap<u32, ItemTreeWeak>,
     component_ids: HashMap<NonNull<u8>, u32>,
     all_nodes: Vec<CachedNode>,
@@ -413,9 +424,7 @@ impl NodeCollection {
                                 )
                             })
                             .and_then(|s| s.parse::<usize>().ok())
-                            .and_then(|i| {
-                                i_slint_core::accessibility::accessible_descendents(&parent).nth(i)
-                            })
+                            .and_then(|i| delegate_focus_item(&parent, i))
                             .unwrap_or(parent)
                     })
                     .or_else(|| window_inner.try_component().map(ItemRc::new_root))
@@ -437,12 +446,16 @@ impl NodeCollection {
         self.encode_item_node_id(&item)
     }
 
+    /// Okapi's copy of slint#14852: an id freed is given again only once all the others have been.
+    /// Assistive technologies hold a node that left for dead, even back under the same id.
     fn alloc_component_id(&mut self) -> u32 {
-        self.free_component_ids.pop().unwrap_or_else(|| {
+        loop {
             let id = self.next_component_id;
-            self.next_component_id += 1;
-            id
-        })
+            self.next_component_id = id % NODE_ID_COMPONENT_MASK as u32 + 1;
+            if !self.components_by_id.contains_key(&id) {
+                return id;
+            }
+        }
     }
 
     fn encode_item_node_id(&mut self, item: &ItemRc) -> NodeId {
@@ -458,10 +471,6 @@ impl NodeCollection {
             }
         };
 
-        debug_assert!(
-            (component_id as u64) <= NODE_ID_COMPONENT_MASK,
-            "component_id exceeds {NODE_ID_COMPONENT_BITS} bits"
-        );
         let index = item.index();
         NodeId((component_id as u64) << NODE_ID_INDEX_BITS | (index as u64 & NODE_ID_INDEX_MASK))
     }
@@ -663,7 +672,6 @@ impl NodeCollection {
             )
         });
         self.root_node_id = root_id;
-        self.free_component_ids.append(&mut self.retired_component_ids);
 
         TreeUpdate {
             nodes,

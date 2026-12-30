@@ -605,6 +605,7 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 | PKG-007 | Une semaine manquée est rattrapée par le minuteur | date du dernier passage reculée de 8 jours, délai mis à 0, minuteur relancé → le reste part, une ligne d'historique avec `automatic` | `package_automatic` | oui |
 | PKG-008 | `systemctl --user mask` arrête le minuteur, dans cette session et la suivante | → n'attend plus ; session rouverte → `masked`, `inactive` | `package_automatic` | oui |
 | PKG-009 | `apt remove` ne laisse ni les deux unités ni leur lien | retrait → aucun des trois chemins | `package_automatic` | oui |
+| PKG-010 | L'interrupteur des Réglages donne l'accord, et le passage qui suit s'appelle « Nettoyage automatique » dans l'Historique | Réglages → interrupteur, « Activer » ; service démarré ; écran « Activité » | `package_automatic` | oui |
 
 ## Comptes par domaine
 
@@ -632,8 +633,8 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 | CLI | 23 | 0 |
 | LNG | 6 | 0 |
 | CLV | 10 | 0 |
-| PKG | 9 | 0 |
-| **Total** | **382** | **13** |
+| PKG | 10 | 0 |
+| **Total** | **383** | **13** |
 
 INV se répartit en 8 (invariant 1), 9 (2), 10 (3), 8 (4), 6 (5), 9 (6), 19 (7).
 

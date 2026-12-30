@@ -14,6 +14,7 @@ use std::sync::mpsc::{self, Receiver, RecvError, TryRecvError};
 
 use okapi_store::{PackageSource, UninstallEntry, UninstallPart};
 
+use okapi_tools::apps::debs::removal::PackageName;
 use okapi_tools::apps::old_versions::{
     OldKind, OldReading, OldVersion, OldVersionId, OldVersionReport, OldVersions, Retired, Room,
 };
@@ -214,6 +215,24 @@ fn packages_entry(packages: &[(&str, Option<u64>)], time: i64) -> UninstallEntry
         part: UninstallPart::UnneededPackage,
         later_bytes: None,
     }
+}
+
+/// The command that repairs an installation left unfinished, shown to copy and
+/// never run (invariant 4): only the names of the `kernels` asked come from
+/// the system, and [`PackageName`] holds no other character than a package's.
+/// They go first, by dpkg: apt refuses all until the repair, which fails for
+/// want of room without them.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "shown by the dialog, which comes with the screen")
+)]
+fn repair_command(kernels: &[PackageName]) -> String {
+    const REPAIR: &str = "sudo apt --fix-broken install";
+    if kernels.is_empty() {
+        return REPAIR.to_owned();
+    }
+    let names: Vec<&str> = kernels.iter().map(PackageName::as_str).collect();
+    format!("sudo dpkg --remove {} && {REPAIR}", names.join(" "))
 }
 
 /// Which card of the tab lists `version`.

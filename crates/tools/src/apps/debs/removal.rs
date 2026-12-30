@@ -161,6 +161,27 @@ impl DebCheck {
     }
 }
 
+/// The name of a Debian package, safe in a command: lowercase letters
+/// without accents, digits, `+`, `-` and `.`, a letter or a digit first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PackageName(String);
+
+impl PackageName {
+    /// `name`, unless it holds any other character.
+    #[must_use]
+    pub fn checked(name: &str) -> Option<Self> {
+        let plain = |byte: &u8| byte.is_ascii_lowercase() || byte.is_ascii_digit();
+        let safe = |byte: u8| plain(&byte) || matches!(byte, b'+' | b'-' | b'.');
+        (name.as_bytes().first().is_some_and(plain) && name.bytes().all(safe))
+            .then(|| Self(name.to_owned()))
+    }
+
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 /// Why nothing may go.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DebRefusal {
@@ -168,8 +189,11 @@ pub enum DebRefusal {
     Nothing,
     /// The system would also remove these, which still serve.
     Useful(Vec<String>),
-    /// Packages were left half installed: they must be repaired first.
-    Unfinished,
+    /// Packages were left half installed: they must be repaired first, with
+    /// the room that `kernels`, the packages of the kernels asked, would give.
+    Unfinished {
+        kernels: Vec<PackageName>,
+    },
     /// dpkg was cut short: it must finish first.
     Interrupted,
     /// Another installation is at work.
@@ -441,7 +465,7 @@ fn simulated(
     let simulated = service.simulate(&ids).map_err(|error| match error {
         PackageKitError::NotOnlyRemoving { .. } if !unsettled.is_empty() => {
             tracing::warn!(unsettled = ?names_of(unsettled), "an installation left unfinished: nothing may go");
-            DebRefusal::Unfinished
+            unfinished(asked)
         }
         error => refusal(&error),
     })?;
@@ -471,7 +495,7 @@ fn simulated(
                 .iter()
                 .any(|package| useful.contains(&package.name))
             {
-                DebRefusal::Unfinished
+                unfinished(asked)
             } else {
                 DebRefusal::Useful(useful.into_iter().collect())
             },
@@ -482,6 +506,25 @@ fn simulated(
         return Err(DebRefusal::Failed(Why::Unclear));
     }
     Ok(going)
+}
+
+/// An installation left unfinished, `asked` having been asked.
+fn unfinished(asked: &Asked) -> DebRefusal {
+    let kernels = asked
+        .kernels
+        .iter()
+        .flat_map(|(_, kernel)| &kernel.packages)
+        .map(|id| {
+            let name = PackageName::checked(&id.name);
+            if name.is_none() {
+                tracing::warn!(package = ?id, "a package name unsafe in a command");
+            }
+            name
+        })
+        .collect::<Option<Vec<PackageName>>>();
+    kernels.map_or(DebRefusal::Failed(Why::Unclear), |kernels| {
+        DebRefusal::Unfinished { kernels }
+    })
 }
 
 /// Whether `name`, an identifier of `PackageKit`, is the package `id`.

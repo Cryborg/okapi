@@ -921,3 +921,17 @@ fn a_kernel_gone_writes_its_line_and_the_packages_one_for_all() {
     let line = packages_entry(&[("libsmall", None), ("libbig", Some(9))], 5);
     assert_eq!(line.freed_bytes, None, "a size is not known");
 }
+
+#[test]
+fn the_repair_removes_the_kernels_asked_first_when_there_are_some() {
+    assert_eq!(repair_command(&[]), "sudo apt --fix-broken install");
+    let kernels = [
+        "linux-image-7.0.0-42-generic",
+        "linux-modules-7.0.0-42-generic",
+    ]
+    .map(|name| PackageName::checked(name).unwrap());
+    assert_eq!(
+        repair_command(&kernels),
+        "sudo dpkg --remove linux-image-7.0.0-42-generic linux-modules-7.0.0-42-generic && sudo apt --fix-broken install"
+    );
+}

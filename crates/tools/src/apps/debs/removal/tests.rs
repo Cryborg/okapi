@@ -379,12 +379,18 @@ fn a_package_of_a_kernel_offered_but_not_asked_is_useful() {
 #[test]
 fn an_installation_left_unfinished_is_told_apart_from_a_useful_package() {
     let unfinished = || Fake::new(&with(INSTALLED.to_vec(), &[UNPACKED]));
+    let kernel = DebRefusal::Unfinished {
+        kernels: vec![
+            PackageName("linux-image-7.0.0-42-generic".to_owned()),
+            PackageName("linux-modules-7.0.0-42-generic".to_owned()),
+        ],
+    };
     assert_eq!(
         checked(
             &["7.0.0-42", "old-lib"],
             &unfinished().simulates(Err(not_only_removing()))
         ),
-        Err(DebRefusal::Unfinished)
+        Err(kernel.clone())
     );
     let taken = Ok(removing(&[
         ("linux-image-7.0.0-42-generic", "42"),
@@ -393,14 +399,16 @@ fn an_installation_left_unfinished_is_told_apart_from_a_useful_package() {
     ]));
     assert_eq!(
         checked(&["7.0.0-42"], &unfinished().simulates(taken)),
-        Err(DebRefusal::Unfinished)
+        Err(kernel)
     );
     assert_eq!(
         checked(
             &["old-lib"],
             &unfinished().simulates(Err(not_only_removing()))
         ),
-        Err(DebRefusal::Unfinished)
+        Err(DebRefusal::Unfinished {
+            kernels: Vec::new()
+        })
     );
     let useful = Ok(removing(&[("old-lib", "1"), ("app", "1")]));
     assert_eq!(
@@ -411,6 +419,21 @@ fn an_installation_left_unfinished_is_told_apart_from_a_useful_package() {
         checked(&["7.0.0-42"], &unfinished()).is_ok(),
         "one waiting keeps nothing that only removes from going"
     );
+}
+
+#[test]
+fn only_a_debian_package_s_name_enters_a_command() {
+    for name in ["linux-image-7.0.0-42-generic", "libstdc++6", "0ad"] {
+        assert_eq!(
+            PackageName::checked(name).as_ref().map(PackageName::as_str),
+            Some(name)
+        );
+    }
+    for name in [
+        "", "-f", ".a", "a b", "a;reboot", "a$b", "A", "é", "a\nb", "a:amd64",
+    ] {
+        assert_eq!(PackageName::checked(name), None, "{name}");
+    }
 }
 
 #[test]

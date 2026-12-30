@@ -7,13 +7,15 @@
 //! large (the one set aside before then lost), the summary of the last analysis
 //! beside it (`last-analysis.json`), how the user last left the interface
 //! (`interface.json`, there too: the sidebar's fold and its groups closed),
-//! what they unchecked among the results (`selections.json`, there too), the
+//! what they unchecked among the results (`selections.json`, there too), their
+//! consent to the automatic cleaning (`automatic.json`, there too), the
 //! applications seen installed (`seen-apps.json`, there too), the readings of
 //! the disk's space when the user has it followed (`storage-history.json`,
 //! there too), and every trace in the journal. A cleaning's receipt becomes
 //! its history line here, the one form both interfaces write; nothing here
 //! depends on an interface.
 
+mod automatic;
 mod dashboard;
 mod file;
 mod history;
@@ -30,6 +32,7 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
+pub use automatic::AutomaticConsent;
 pub use dashboard::{DashboardLayout, DashboardWidget, LoadedLayout, WidgetSize};
 pub use history::{
     AdminRecord, Deletions, History, HistoryEntry, HistoryOutcome, HistoryRead, HistoryRecord,

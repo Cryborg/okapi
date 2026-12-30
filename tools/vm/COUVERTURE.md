@@ -543,6 +543,11 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | CLI-015 | Pipe fermé (`\| head -1`) silencieux, exit 0 | cas | `cli_options` | oui |
 | CLI-016 | Langue du CLI : `LANG=en_US.UTF-8` → messages anglais | `LANG=` | `cli_options` | oui |
 | CLI-017 | Les invariants valent aussi par le CLI : lien planté, fichier rajeuni, `TMPDIR` sous `/tmp/user` | refaire INV-301, INV-601 en `okapi --clean` | `cli_clean` | oui |
+| CLI-018 | `okapi automatic` sans accord : exit 0, rien écrit (pas même le journal), rien retiré ; accord donné avec d'autres réglages : exit 1, rien retiré | fichiers vieillis de 40 jours → lancer sans `automatic.json`, puis avec un `settingsFile` d'ailleurs | `cli_automatic` | oui |
+| CLI-019 | `okapi automatic` avec accord : ce qui n'a pas changé depuis 30 jours part, une ligne d'historique avec `automatic` | miniature de 40 jours (deux avances de 20 jours) → partie, une ligne | `cli_automatic` | oui |
+| CLI-020 | `okapi automatic` laisse ce qui a moins de 30 jours, ce que l'utilisateur exclut, un groupe décoché au Nettoyeur, l'historique local d'un IDE et l'administrateur, jamais parcouru | miniature de 20 jours, une autre exclue, pip dans `selections.json`, `LocalHistory` de JetBrains, `/var/crash` → là ; journal sans groupe `needs_admin` | `cli_automatic` | oui |
+| CLI-021 | `okapi automatic` garde le cache d'un navigateur ouvert, le prend une fois fermé | faux Chrome ouvert → là ; fermé → parti au passage suivant | `cli_automatic` | oui |
+| CLI-022 | Un passage automatique qui ne retire rien n'ajoute pas de ligne d'historique | second passage → `history.jsonl` inchangé | `cli_automatic` | oui |
 
 ### LNG : langue anglaise
 
@@ -627,7 +632,7 @@ Chaque lot est un ensemble de scénarios qu'une session écrit seule, en une jou
 | L08 `restes-et-versions` | RST, OLD, INV 7 (restes), INV 4 (snapd, flatpak) | 4 : `apps_leftovers`, `apps_snap_copies`, `apps_old_versions`, `inv_leftovers` | RST, OLD, INV-408, 711 à 714 | BIB-07, 10 ; même runtime flatpak que L07 (plus un second runtime orphelin) ; partage la fabrique de snap local avec L07 : dans la bibliothèque |
 | L09 `mises-a-jour` | MAJ | 5 : `updates_check`, `updates_closing`, `updates_install`, `updates_security`, `updates_snaps` | MAJ-001 à 012, MAJ-014, ACC-018 | BIB-07, 10 (dépôt apt local signé) ; `dpkg-dev` et `gnupg` dans l'image ; MAJ-011 seulement si la VM a le réseau au moment du scénario |
 | L10 `accueil-reglages-historique` | ACC, RGG, HIS | 8 : `home_layout`, `home_recoverable`, `home_monitor`, `settings_basics`, `settings_exclusions`, `settings_custom_folders`, `settings_files`, `history_view` | ACC (sauf 018), RGG, HIS, INV-607, 608 | BIB-01, 03, 06, 11 ; `nfs-kernel-server` pour ACC-014 (facultatif) |
-| L11 `cli-docker-disque` | CLI, DCK, DSK | 6 : `cli_scan`, `cli_clean`, `cli_options`, `cli_exit_codes`, `docker_prune`, `disk_usage_browse` | CLI, DCK, DSK, INV-107, 404 | BIB-05, 09 (groupe docker) ; Docker est déjà dans l'image |
+| L11 `cli-docker-disque` | CLI, DCK, DSK | 7 : `cli_scan`, `cli_clean`, `cli_options`, `cli_exit_codes`, `cli_automatic`, `docker_prune`, `disk_usage_browse` | CLI, DCK, DSK, INV-107, 404 | BIB-05, 09 (groupe docker) ; Docker est déjà dans l'image |
 | L12 `navigation-langue-clavier` | NAV, LNG, CLV | 6 : `nav_sidebar`, `nav_closing`, `lang_english`, `keyboard_modals`, `keyboard_tour`, `keyboard_orca` | NAV (sauf 011), LNG, CLV | BIB-01, 02, 04 ; le pilote doit accepter les noms anglais (il cherche par nom affiché : rien à changer) ; CLV-001 passe par les modales des autres écrans, ouvertes par ses propres préparations |
 | L13 `demarrage` | DEM | 3 : `startup_programs`, `startup_snap`, `startup_services` | DEM | le réseau pour `startup_snap` (base `core24`) et `startup_services` (`mysql-server`) |
 | L14 `sante-disques` | SAN | 1 : `disk_health` | SAN | les disques SATA et NVMe de la machine |

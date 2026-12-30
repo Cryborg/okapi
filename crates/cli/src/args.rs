@@ -28,6 +28,9 @@ pub enum Verbosity {
 #[derive(Debug, PartialEq, Eq)]
 pub struct Run {
     pub clean: bool,
+    /// The cleaning nobody watches (`okapi automatic`): it needs the user's
+    /// consent, and takes less than `--clean` ([`crate::automatic`]).
+    pub automatic: bool,
     pub json: bool,
     pub verbosity: Verbosity,
     /// Empty means every category.
@@ -46,6 +49,8 @@ pub enum ArgumentError {
     VerboseAndQuiet,
 }
 
+const LICENSES: &str = "licenses";
+const AUTOMATIC: &str = "automatic";
 const CLEAN: &str = "--clean";
 const JSON: &str = "--json";
 const VERBOSE: &str = "--verbose";
@@ -71,6 +76,7 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, A
     let mut arguments = arguments.into_iter();
     let mut run = Run {
         clean: false,
+        automatic: false,
         json: false,
         verbosity: Verbosity::Normal,
         categories: BTreeSet::new(),
@@ -82,14 +88,21 @@ pub fn parse(arguments: impl IntoIterator<Item = OsString>) -> Result<Command, A
     while let Some(argument) = arguments.next() {
         let text = argument.to_string_lossy();
         match text.as_ref() {
-            "licenses" if first => {
+            command @ (LICENSES | AUTOMATIC) if first => {
                 // Nothing may follow it: an argument would be silently ignored.
-                return match arguments.next() {
-                    None => Ok(Command::Licenses),
-                    Some(extra) => {
-                        Err(ArgumentError::Unknown(extra.to_string_lossy().into_owned()))
-                    }
-                };
+                if let Some(extra) = arguments.next() {
+                    return Err(ArgumentError::Unknown(extra.to_string_lossy().into_owned()));
+                }
+                return Ok(if command == LICENSES {
+                    Command::Licenses
+                } else {
+                    Command::Run(Run {
+                        clean: true,
+                        automatic: true,
+                        verbosity: Verbosity::Quiet,
+                        ..run
+                    })
+                });
             }
             CLEAN => run.clean = true,
             JSON => run.json = true,
@@ -214,6 +227,34 @@ mod tests {
             Err(ArgumentError::Unknown("licenses".to_owned())),
             "a command comes first"
         );
+    }
+
+    #[test]
+    fn automatic_takes_no_other_argument() {
+        assert_eq!(
+            parsed_run(&["automatic"]),
+            Run {
+                clean: true,
+                automatic: true,
+                json: false,
+                verbosity: Verbosity::Quiet,
+                categories: BTreeSet::new(),
+                exclusions: Vec::new(),
+                min_age: None,
+            }
+        );
+        for extra in ["--min-age", "--custom", "--clean", "automatic"] {
+            assert_eq!(
+                parse_text(&["automatic", extra]),
+                Err(ArgumentError::Unknown(extra.to_owned()))
+            );
+        }
+        assert_eq!(
+            parse_text(&["--clean", "automatic"]),
+            Err(ArgumentError::Unknown("automatic".to_owned())),
+            "a command comes first"
+        );
+        assert!(!parsed_run(&["--clean", "-q"]).automatic);
     }
 
     #[test]

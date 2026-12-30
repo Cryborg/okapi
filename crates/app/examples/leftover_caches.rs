@@ -215,8 +215,8 @@ fn main() {
     let installed: BTreeSet<String> = status
         .installed
         .iter()
+        .chain(&status.unsettled)
         .map(|package| package.name.clone())
-        .chain(status.unsettled.iter().cloned())
         .collect();
     let owners = former_owners(&status);
     println!(

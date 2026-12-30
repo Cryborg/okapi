@@ -64,8 +64,8 @@ impl DebPackage {
     }
 }
 
-/// What a `status` file says: the packages installed, and how many of its
-/// paragraphs could not be read.
+/// What a `status` file says of its packages, and how many of its paragraphs
+/// could not be read.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Status {
     pub installed: Vec<DebPackage>,
@@ -74,8 +74,8 @@ pub struct Status {
     /// only dpkg itself can purge, by name.
     pub residual: Vec<String>,
     /// Packages neither installed nor gone (unpacked, half-configured,
-    /// half-installed...): their files may be there, by name.
-    pub unsettled: Vec<String>,
+    /// half-installed...): their files may be there.
+    pub unsettled: Vec<DebPackage>,
 }
 
 /// The fields of one paragraph, a field continued on the next lines kept to
@@ -126,15 +126,15 @@ pub fn parse_status(text: &str) -> Status {
         // `want flag state`: only the state says it is there, its triggers
         // run or not.
         let state = state.split_whitespace().nth(2);
-        match state {
-            Some(RESIDUAL) => status.residual.push((*name).to_owned()),
-            Some(NOT_INSTALLED) => {}
-            Some(state) if INSTALLED.contains(&state) => {}
-            _ => status.unsettled.push((*name).to_owned()),
-        }
-        if !state.is_some_and(|state| INSTALLED.contains(&state)) {
-            continue;
-        }
+        let packages = match state {
+            Some(RESIDUAL) => {
+                status.residual.push((*name).to_owned());
+                continue;
+            }
+            Some(NOT_INSTALLED) => continue,
+            Some(state) if INSTALLED.contains(&state) => &mut status.installed,
+            _ => &mut status.unsettled,
+        };
         let installed_bytes = fields.get("Installed-Size").and_then(|size| {
             let bytes = size
                 .parse::<u64>()
@@ -148,7 +148,7 @@ pub fn parse_status(text: &str) -> Status {
         let yes = |field| fields.get(field) == Some(&"yes");
         let priority = fields.get("Priority").copied().unwrap_or_default();
         let section = fields.get("Section").copied().unwrap_or_default();
-        status.installed.push(DebPackage {
+        packages.push(DebPackage {
             name: (*name).to_owned(),
             architecture: (*architecture).to_owned(),
             version: fields
@@ -407,7 +407,13 @@ Installed-Size: 1
         // Catches an `rc` package counted installed, or not counted, and
         // one half there taken for gone (its files may be there).
         assert_eq!(status.residual, ["removed-app"]);
-        assert_eq!(status.unsettled, ["half"]);
+        let [half] = status.unsettled.as_slice() else {
+            panic!("one half there: {:?}", status.unsettled);
+        };
+        assert_eq!(
+            (half.name.as_str(), half.installed_bytes),
+            ("half", Some(7 * 1024))
+        );
     }
 
     #[test]

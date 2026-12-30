@@ -1,20 +1,16 @@
 use serde::Deserialize;
 
-use crate::name::RelativePath;
 use crate::rule_set::{RuleFileKind, steam_kind};
 use crate::template::TemplatePath;
 use crate::values::UniqueList;
 
-/// The content of `steam.json`: where Steam libraries usually are, and the
-/// folders of redistributable installers that games leave behind.
+/// The content of `steam.json`: where Steam libraries usually are.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SteamRules {
     #[serde(rename = "type", deserialize_with = "steam_kind")]
     pub(crate) kind: RuleFileKind,
     libraries: UniqueList<TemplatePath>,
-    #[serde(rename = "redistPatterns")]
-    redistributable_patterns: UniqueList<RelativePath>,
 }
 
 impl SteamRules {
@@ -22,13 +18,6 @@ impl SteamRules {
     #[must_use]
     pub fn libraries(&self) -> &[TemplatePath] {
         &self.libraries
-    }
-
-    /// Redistributable installer folders, relative to a game directory, such
-    /// as `_CommonRedist` or `WindowsNoEditor/Engine/Extras/Redist`.
-    #[must_use]
-    pub fn redistributable_patterns(&self) -> &[RelativePath] {
-        &self.redistributable_patterns
     }
 
     pub(crate) fn template_paths(&self) -> impl Iterator<Item = &TemplatePath> {
@@ -47,22 +36,18 @@ mod tests {
     }
 
     #[test]
-    fn rejects_repeated_entries_escapes_and_unknown_fields() {
+    fn rejects_repeated_entries_and_unknown_fields() {
         for (json, expected) in [
             (
-                r#"{"type": "steam", "libraries": ["${HOME}/s", "${HOME}/s"], "redistPatterns": []}"#,
+                r#"{"type": "steam", "libraries": ["${HOME}/s", "${HOME}/s"]}"#,
                 "duplicate value `${HOME}/s`",
             ),
             (
-                r#"{"type": "steam", "libraries": [], "redistPatterns": ["Redist", "Redist"]}"#,
-                "duplicate value `Redist`",
+                r#"{"type": "steam", "libraries": [], "redistPatterns": []}"#,
+                "unknown field `redistPatterns`",
             ),
             (
-                r#"{"type": "steam", "libraries": [], "redistPatterns": ["../Redist"]}"#,
-                "`../Redist` is not a relative path",
-            ),
-            (
-                r#"{"type": "steam", "libraries": [], "redistPatterns": [], "command": "x"}"#,
+                r#"{"type": "steam", "libraries": [], "command": "x"}"#,
                 "unknown field `command`",
             ),
         ] {

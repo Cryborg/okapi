@@ -475,7 +475,7 @@ mod tests {
         apps: r#"{"type": "apps", "apps": []}"#,
         gaming: r#"{"type": "gaming", "apps": []}"#,
         gpu_cache: r#"{"type": "gpu-cache", "apps": []}"#,
-        steam: r#"{"type": "steam", "libraries": [], "redistPatterns": []}"#,
+        steam: r#"{"type": "steam", "libraries": []}"#,
         databases: r#"{"type": "databases", "targets": []}"#,
         misc: r#"{"type": "misc", "protectedEventLogs": []}"#,
     };
@@ -502,7 +502,6 @@ mod tests {
             assert!(!rules.gaming().is_empty(), "{os}");
             assert!(!rules.gpu_cache().is_empty(), "{os}");
             assert!(!rules.steam().libraries().is_empty(), "{os}");
-            assert!(!rules.steam().redistributable_patterns().is_empty(), "{os}");
             assert!(!rules.browsers().chromium().is_empty(), "{os}");
             assert!(!rules.browsers().firefox().is_empty(), "{os}");
         }
@@ -1061,10 +1060,7 @@ mod tests {
                 .map(|_| ()),
             serde_json::from_str::<BrowserRules>(&MINIMAL.browsers.replacen("browsers", "misc", 1))
                 .map(|_| ()),
-            serde_json::from_str::<SteamRules>(
-                r#"{"type": "misc", "libraries": [], "redistPatterns": []}"#,
-            )
-            .map(|_| ()),
+            serde_json::from_str::<SteamRules>(r#"{"type": "misc", "libraries": []}"#).map(|_| ()),
             serde_json::from_str::<DatabaseRules>(r#"{"type": "misc", "targets": []}"#).map(|_| ()),
             serde_json::from_str::<MiscRules>(r#"{"type": "steam", "protectedEventLogs": []}"#)
                 .map(|_| ()),
@@ -1165,9 +1161,7 @@ mod tests {
             (RuleFileKind::GpuCache, apps("gpu-cache")),
             (
                 RuleFileKind::Steam,
-                format!(
-                    r#"{{"type": "steam", "libraries": ["{VALID}", "{FOREIGN}"], "redistPatterns": []}}"#
-                ),
+                format!(r#"{{"type": "steam", "libraries": ["{VALID}", "{FOREIGN}"]}}"#),
             ),
             (
                 RuleFileKind::Databases,
@@ -1186,7 +1180,7 @@ mod tests {
     fn rejects_a_windows_drive_in_linux_rules() {
         let error = load_minimal_with(
             RuleFileKind::Steam,
-            r#"{"type": "steam", "libraries": ["D:/SteamLibrary"], "redistPatterns": []}"#,
+            r#"{"type": "steam", "libraries": ["D:/SteamLibrary"]}"#,
         )
         .unwrap_err();
         assert!(

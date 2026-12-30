@@ -115,8 +115,8 @@ pub fn scan_watched(
 pub enum DefaultChoice {
     /// One of its rules is selected by default: chosen.
     Chosen,
-    /// None of its rules is (cache resets and maintenance operations, or no
-    /// rule at all): left to the user (invariant 5).
+    /// None of its rules is (cache resets, maintenance operations, what may
+    /// not come back, or no rule at all): left to the user (invariant 5).
     ToChoose,
 }
 
@@ -789,7 +789,8 @@ mod tests {
 
     // Every rule checked by default, without the administrator: each was
     // judged to remove only what is downloaded or built again, or to be worth
-    // nothing a month later.
+    // nothing a month later. Its group may still be left unchecked (`unity`
+    // shares its root with a cache reset).
     const CHECKED_SYSTEM: &[&str] = &[
         "systemFile|X Session Errors|${HOME}/.xsession-errors.old",
         "systemTarget|GNOME Tracker Cache (Legacy)|${CACHE}/tracker",
@@ -833,13 +834,11 @@ mod tests {
         "insomnia",
         "itch",
         "java-cache",
-        "kodi",
         "krita",
         "ledger-live",
         "linear",
         "lm-studio",
         "loom",
-        "lutris",
         "minecraft",
         "node-gyp",
         "notion",

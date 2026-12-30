@@ -892,8 +892,8 @@ msgid "Electron builder download cache (re-downloaded on demand)"
 msgstr "Téléchargements gardés en cache par electron-builder : retéléchargés au besoin."
 
 msgctxt "description"
-msgid "Kodi media center temp files and thumbnail images (can be several GB; rebuilt on demand)"
-msgstr "Fichiers temporaires et miniatures du centre multimédia Kodi (parfois plusieurs Go) : recréés au besoin."
+msgid "Kodi temp files and thumbnail images (can be several GB), your bookmarks' images included"
+msgstr "Fichiers temporaires et vignettes de Kodi (parfois plusieurs Go), images de vos signets comprises."
 
 msgctxt "description"
 msgid "qBittorrent cache files"
@@ -1020,8 +1020,8 @@ msgid "Heroic Games Launcher Electron app cache and GPU cache"
 msgstr "Cache de l'application Electron Heroic Games Launcher et cache GPU."
 
 msgctxt "description"
-msgid "Lutris download and installer cache"
-msgstr "Cache des téléchargements et des installateurs de Lutris."
+msgid "Lutris download and installer cache, and in old versions the covers you chose"
+msgstr "Cache des téléchargements et des installateurs de Lutris, avec dans ses anciennes versions les jaquettes que vous avez choisies."
 
 msgctxt "description"
 msgid "Minecraft logs, crash reports, and launcher web cache"

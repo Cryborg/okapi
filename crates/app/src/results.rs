@@ -188,7 +188,7 @@ pub enum Preselection {
     /// The trash: what goes from it is gone for good.
     GoneForGood,
     /// Left to the user for another reason: a maintenance, a temporary
-    /// directory outside `/tmp`.
+    /// directory outside `/tmp`, what may not come back.
     ToChoose,
 }
 

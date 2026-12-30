@@ -60,7 +60,7 @@
     { "id": "ledger-live", "name": "Ledger Live", "paths": ["${CONFIG}/Ledger Live/Cache/Cache_Data", "${CONFIG}/Ledger Live/Code Cache", "${CONFIG}/Ledger Live/GPUCache"], "description": "Ledger Live Electron app cache, compiled code cache, and GPU cache" },
     { "id": "node-gyp", "name": "node-gyp Cache", "paths": ["${HOME}/.node-gyp"], "description": "Node.js native addon build header cache (re-downloaded on demand)" },
     { "id": "electron-builder", "name": "electron-builder Cache", "paths": ["${CACHE}/electron-builder"], "description": "Electron builder download cache (re-downloaded on demand)" },
-    { "id": "kodi", "name": "Kodi", "paths": ["${HOME}/.kodi/temp", "${HOME}/.kodi/userdata/Thumbnails"], "description": "Kodi media center temp files and thumbnail images (can be several GB; rebuilt on demand)" },
+    { "id": "kodi", "name": "Kodi", "paths": ["${HOME}/.kodi/temp", "${HOME}/.kodi/userdata/Thumbnails"], "description": "Kodi temp files and thumbnail images (can be several GB), your bookmarks' images included", "mayHoldUserData": true },
     { "id": "qbittorrent", "name": "qBittorrent", "paths": ["${CACHE}/qBittorrent"], "description": "qBittorrent cache files" },
     { "id": "handbrake", "name": "HandBrake", "paths": ["${CONFIG}/ghb/EncodeLogs", "${HOME}/.var/app/fr.handbrake.ghb/config/ghb/EncodeLogs"], "description": "HandBrake video encoder log files from past encoding jobs (native and Flatpak)" },
     { "id": "ccache", "name": "ccache", "paths": ["${CACHE}/ccache"], "description": "Compiler cache for C/C++ (can grow to several GB; builds just take longer on next compile)" },

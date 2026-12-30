@@ -1,7 +1,7 @@
 """Rules: the games' caches, the GPUs' ones, and Unity's root shared by both categories.
 
-A file in each game's cache: Steam's logs and web cache, itch.io, Heroic,
-Lutris and Minecraft are checked, Steam's shader pre-cache not (RGL-020).
+A file in each game's cache: Steam's logs and web cache, itch.io, Heroic and
+Minecraft are checked, Lutris and Steam's shader pre-cache not (RGL-020).
 The « Caches GPU » card is offered unchecked, and Mesa's, NVIDIA's, CUDA's and
 Unity's caches are offered unchecked (RGL-021). `${CACHE}/unity3d`, a root
 of « Applications » and of « Caches GPU » (a cache to reset), is one group,
@@ -29,7 +29,7 @@ GAMING = {
     "Steam": ([f"~/.local/share/Steam/logs/{ENTRY}", f"~/.local/share/Steam/appcache/httpcache/{ENTRY}"], True),
     "itch.io": ([f"~/.config/itch/logs/{ENTRY}"], True),
     "Heroic Games Launcher": ([f"~/.config/heroic/GPUCache/{ENTRY}"], True),
-    "Lutris": ([f"~/.cache/lutris/{ENTRY}"], True),
+    "Lutris": ([f"~/.cache/lutris/{ENTRY}"], False),
     "Minecraft Java Edition": ([f"~/.minecraft/logs/{ENTRY}"], True),
     "Précache des shaders Steam": ([
         f"~/.local/share/Steam/steamapps/shadercache/{ENTRY}",
@@ -98,7 +98,7 @@ def run(bench: Bench) -> None:
     bench.screenshot("jeux-gpu")
     games = {group: checked(shown, group) for group in GAMING}
     bench.check(games == {group: chosen for group, (_, chosen) in GAMING.items()},
-                f"RGL-020: Steam, itch.io, Heroic, Lutris and Minecraft checked, Steam's shader pre-cache not ({games})")
+                f"RGL-020: Steam, itch.io, Heroic and Minecraft checked, Lutris and Steam's shader pre-cache not ({games})")
     gpu = {group: checked(shown, group) for group in GPU_CACHES}
     bench.check(all(state is False for state in gpu.values()),
                 f"RGL-021, RGL-022: Mesa's, NVIDIA's, CUDA's and Unity's caches offered unchecked ({gpu})")

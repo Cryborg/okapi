@@ -174,7 +174,7 @@ Les 320 entrées de règles Linux (`crates/rules/data/linux/`) se regroupent en 
 | RGL-017 | Outils de dev : npm, pip, Cargo, Gradle, Maven, gems (`childSubdir`), Conda | échantillon → groupes | `rules_apps` | oui |
 | RGL-018 | uv et pnpm « À faire vous-même » : jamais cochés, commande `uv cache prune` / `pnpm store prune` dans « Commande à copier », « Copier », rien lancé | `~/.cache/uv` planté → note, presse-papiers (`wl-paste`) égal à la commande, aucun processus `uv` | `rules_apps` | oui |
 | RGL-019 | Hugging Face Xet : `cacheReset`, 7 j, décochée | planter → décochée | `rules_apps` | oui |
-| RGL-020 | Jeux : Steam (journaux, httpcache), itch.io, Heroic, Lutris, Minecraft cochés ; « Précache des shaders Steam » (Steam natif, flatpak et snap) décoché | planter → cases | `rules_gaming_gpu` | oui |
+| RGL-020 | Jeux : Steam (journaux, httpcache), itch.io, Heroic, Minecraft cochés ; Lutris et « Précache des shaders Steam » (Steam natif, flatpak et snap) décochés | planter → cases | `rules_gaming_gpu` | oui |
 | RGL-021 | GPU : Mesa, NVIDIA, CUDA, Unity : catégorie « À choisir », tous décochés | planter → carte « Caches GPU » décochée, groupes décochés | `rules_gaming_gpu` | oui |
 | RGL-022 | Racine partagée `${CACHE}/unity3d` (Applis cochée, GPU `cacheReset`) : parcourue une fois, jamais présélectionnée | planter → un groupe, décoché (invariant 5) | `rules_gaming_gpu` | oui |
 | RGL-023 | `databases.json` et `steam.json` ne produisent aucune ligne | — | — | non : aucune règle d'analyse n'en sort aujourd'hui ; validées par les tests d'`okapi-rules` |

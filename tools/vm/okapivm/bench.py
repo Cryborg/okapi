@@ -442,13 +442,17 @@ class Bench:
         for action in ("stop", "reset-failed"):
             self.user(shlex.join(["systemctl", "--user", action, config.APP_UNIT]), check=False)
 
-    def restart_session(self) -> None:
+    def restart_session(self, *, manager: bool = False) -> None:
         """Restarts gdm, which ends the administrator account's session and logs
         it in again: a group joined or a PAM module turned on since then applies.
         gdm logs in automatically only when it starts: after a mere logout, it
-        waits on its greeter."""
+        waits on its greeter. With `manager`, the account's systemd ends too, as
+        after a real logout: the bench's own SSH and logind's delay else keep it
+        through the restart, with the units it had loaded."""
         account = self.accounts.admin.name
         before = self.root(shlex.join(["loginctl", "show-user", account, "--property=Display", "--value"])).strip()
+        if manager:
+            self._end_user_manager(account)
         self.root(shlex.join(["systemctl", "restart", DISPLAY_MANAGER]))
         deadline = time.monotonic() + SESSION_READY_TIMEOUT_SECONDS
         while True:
@@ -461,6 +465,17 @@ class Bench:
             time.sleep(DESKTOP_POLL_SECONDS)
         self.log(f"{account}'s session restarted ({before} → {now})")
         self.wait_for_desktop()
+
+    def _end_user_manager(self, account: str) -> None:
+        unit = f"user@{self.root(shlex.join(['id', '--user', account])).strip()}.service"
+        self.root(shlex.join(["systemctl", "stop", DISPLAY_MANAGER]))
+        self.root(shlex.join(["loginctl", "terminate-user", account]))
+        deadline = time.monotonic() + SESSION_READY_TIMEOUT_SECONDS
+        while self.root(shlex.join(["systemctl", "is-active", unit]), check=False).strip() not in ("inactive", "failed"):
+            if time.monotonic() > deadline:
+                raise MachineError(f"{unit} still runs {SESSION_READY_TIMEOUT_SECONDS} s after its last session")
+            time.sleep(DESKTOP_POLL_SECONDS)
+        self.log(f"{unit} ended")
 
     def wait_for_desktop(self) -> None:
         deadline = time.monotonic() + DESKTOP_READY_TIMEOUT_SECONDS

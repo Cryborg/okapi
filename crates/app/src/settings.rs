@@ -628,7 +628,8 @@ impl SettingsScreen {
                     return;
                 };
                 screen.automatic_said(last);
-                if writing {
+                // A dead writer was just dropped: nothing left to wait for.
+                if writing && !matches!(last, LastWrite::Gone) {
                     screen.check_automatic();
                 }
             },
@@ -666,8 +667,8 @@ impl SettingsScreen {
         }
     }
 
-    /// Shows the consent as the disk holds it; off and locked when it cannot
-    /// be told. Unchanged while a choice is being written.
+    /// Shows the consent as the disk holds it, locked when it cannot be
+    /// changed; off and locked when it cannot be told. Unchanged while a choice is being written.
     fn show_automatic(&self) {
         let state = self.0.borrow();
         let (Some(automatic), Some(window)) = (&state.automatic, state.window.upgrade()) else {
@@ -678,7 +679,7 @@ impl SettingsScreen {
         }
         let on = automatic.read();
         let preferences = window.global::<ui::Preferences>();
-        preferences.set_automatic_known(on.is_some());
+        preferences.set_automatic_known(on.is_some() && automatic.writable());
         preferences.set_automatic_cleaning(on.unwrap_or_default());
     }
 

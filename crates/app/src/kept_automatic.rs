@@ -26,7 +26,8 @@ pub(crate) fn timer_installed() -> bool {
 /// The consent's two directories, and the thread that writes it.
 pub struct KeptAutomatic {
     directories: Option<Directories>,
-    /// None without the directories, or when the thread did not start.
+    /// None without the directories, when the thread did not start, or once
+    /// it died.
     saver: Option<Saver<bool>>,
 }
 
@@ -69,9 +70,15 @@ impl KeptAutomatic {
         }
     }
 
-    /// Whether the automatic cleaning is on, as the disk holds it; none when it cannot be told or changed (traced).
+    /// Whether a choice can be written.
+    pub(crate) fn writable(&self) -> bool {
+        self.saver.is_some()
+    }
+
+    /// Whether the automatic cleaning is on, as the disk holds it; none when
+    /// it cannot be told (traced).
     pub(crate) fn read(&self) -> Option<bool> {
-        let (directories, _) = self.directories.as_ref().zip(self.saver.as_ref())?;
+        let directories = self.directories.as_ref()?;
         AutomaticConsent::load(&directories.state)
             .inspect_err(|error| {
                 tracing::warn!(%error, "automatic cleaning consent unreadable: left as it is");
@@ -396,8 +403,9 @@ mod tests {
     fn settings_that_cannot_be_written_give_no_consent() {
         let sandbox = Sandbox::new();
         let (window, _screens) = sandbox.window();
+        // No settings directory, and none can be made.
         let parent = sandbox.home.path().join(".config");
-        fs::create_dir_all(&parent).unwrap();
+        fs::remove_dir(sandbox.config()).unwrap();
         fs::set_permissions(&parent, Permissions::from_mode(0o500)).unwrap();
         turn(&window);
         act(&window, "Activer");
@@ -447,9 +455,14 @@ mod tests {
     fn linked_settings_leave_the_switch_usable_and_untouched() {
         let sandbox = Sandbox::new();
         let target = sandbox.home.path().join("dotfiles");
-        let mut settings = Settings::default();
-        settings.deletion_log = true;
-        settings.save(&target, &Settings::default()).unwrap();
+        let settings = Settings {
+            deletion_log: true,
+            ..Settings::default()
+        };
+        assert_eq!(
+            settings.save(&target, &Settings::default()).unwrap(),
+            Replaced::Written
+        );
         fs::create_dir_all(sandbox.config()).unwrap();
         symlink(Settings::path(&target), Settings::path(&sandbox.config())).unwrap();
         let (window, _screens) = sandbox.window();

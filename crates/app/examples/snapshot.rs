@@ -3711,6 +3711,9 @@ fn window_size(screen: &str) -> (u32, u32) {
 const STORAGE_DISK: [u64; 14] = [
     3960, 3978, 4024, 4004, 4041, 3978, 3994, 4050, 4056, 4066, 4128, 4100, 4110, 4141,
 ];
+const STORAGE_STEADY: [u64; 14] = [
+    4137, 4138, 4137, 4139, 4138, 4138, 4139, 4140, 4139, 4138, 4139, 4140, 4140, 4141,
+];
 const STORAGE_STEAM: [u64; 14] = [
     228, 228, 256, 256, 257, 257, 259, 298, 298, 301, 334, 334, 336, 340,
 ];
@@ -3766,27 +3769,27 @@ fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(rows))
 }
 
-/// The storage history screen at `scene`.
-fn storage_history(app: &ui::AppWindow, scene: &str, language: Language) {
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "a place in the window: precision beyond f32 is never shown"
+)]
+const fn pixels(place: f64) -> f32 {
+    place as f32
+}
+
+/// The day `number` of a scene that starts on `start`.
+fn storage_day(start: jiff::civil::Date, number: i32) -> ui::Moment {
+    let date = start.checked_add(jiff::Span::new().days(number)).unwrap();
+    ui::Moment {
+        day: ui::DayKind::Other,
+        day_of_month: date.day().into(),
+        month: date.month().into(),
+        ..ui::Moment::default()
+    }
+}
+
+fn show_storage_state(history: &ui::StorageHistory, scene: &str) {
     let is = |part: &str| scene.contains(part);
-    app.set_page(ui::Page::StorageHistory);
-    let history = app.global::<ui::StorageHistory>();
-    let start = if is("-gap") {
-        jiff::civil::date(2026, 1, 5)
-    } else if is("-one") {
-        jiff::civil::date(2026, 12, 29)
-    } else {
-        jiff::civil::date(2026, 9, 28)
-    };
-    let day = move |number: i32| {
-        let date = start.checked_add(jiff::Span::new().days(number)).unwrap();
-        ui::Moment {
-            day: ui::DayKind::Other,
-            day_of_month: date.day().into(),
-            month: date.month().into(),
-            ..ui::Moment::default()
-        }
-    };
     history.set_step(if is("-starting") {
         ui::StorageStep::Starting
     } else if is("-start") {
@@ -3803,36 +3806,10 @@ fn storage_history(app: &ui::AppWindow, scene: &str, language: Language) {
     } else {
         ui::StorageReading::Idle
     });
-    let weeks = |first: i32, last: i32| (first..=last).map(|week| week * 7);
-    let (days, sizes): (Vec<i32>, &[u64]) = if is("-gap") {
-        let days = weeks(0, 25).chain(weeks(34, 50)).chain([358]);
-        (days.collect(), &STORAGE_YEAR)
-    } else if is("-one") {
-        (vec![0], &STORAGE_DISK[13..])
-    } else if is("-folder") {
-        (weeks(0, 12).chain([92]).collect(), &STORAGE_STEAM)
-    } else {
-        (weeks(0, 12).chain([92]).collect(), &STORAGE_DISK)
-    };
-    let free = if is("-gap") { 120 } else { 500 };
-    let last = *days.last().unwrap();
-    history.set_read_on(day(last));
-    history.set_next(day(last + 7));
-    history.set_since(day(0));
-    history.set_free(storage_size(free, true));
-    history.set_total(storage_size(STORAGE_VOLUME, true));
-    history.set_compared(!is("-one"));
-    history.set_periods_offered(!is("-one"));
-    history.set_period(if is("-gap") { 2 } else { 1 });
-    history.set_readings(i32::try_from(days.len()).unwrap());
-    let folder = is("-folder");
-    history.set_chosen(folder.into());
-    history.set_current(folder.into());
-    let (from, to) = if is("-gap") {
-        (4030, 4520)
-    } else {
-        (3960, 4141)
-    };
+}
+
+fn storage_lines(scene: &str, language: Language, from: u64, to: u64) -> Vec<ui::StorageLine> {
+    let is = |part: &str| scene.contains(part);
     let mut lines = vec![storage_line(ui::StoragePart::Disk, ("", ""), from, to)];
     if !is("-one") && !is("-steady") {
         use ui::StoragePart::{Folder, RestOfDisk};
@@ -3850,14 +3827,19 @@ fn storage_history(app: &ui::AppWindow, scene: &str, language: Language) {
             storage_line(Folder, (said(language, "Vidéos", "Videos"), "~"), 652, 610),
         ]);
     }
-    history.set_lines(model(lines));
+    lines
+}
 
-    let readings: Vec<(i32, Option<u64>)> = days
-        .into_iter()
-        .zip(sizes)
-        .map(|(day, size)| (day, Some(size * TENTH_OF_GIGABYTE)))
-        .collect();
-    let full = (!folder).then(|| (sizes[sizes.len() - 1] + free) * TENTH_OF_GIGABYTE);
+/// The curve of `readings`, drawn again at each size of its area; a folder's
+/// has no `full`.
+fn draw_storage(
+    app: &ui::AppWindow,
+    start: jiff::civil::Date,
+    readings: Vec<(i32, Option<u64>)>,
+    full: Option<u64>,
+) {
+    let day = move |number: i32| storage_day(start, number);
+    let history = app.global::<ui::StorageHistory>();
     let shown = app.as_weak();
     history.on_plot_sized(move |width, height| {
         let series = plot::Series {
@@ -3868,7 +3850,7 @@ fn storage_history(app: &ui::AppWindow, scene: &str, language: Language) {
         let plot = plot::plot(series, width.into(), height.into());
         let app = shown.unwrap();
         let history = app.global::<ui::StorageHistory>();
-        let size = |bytes: u64| storage_size(bytes / TENTH_OF_GIGABYTE, !folder);
+        let size = |bytes: u64| storage_size(bytes / TENTH_OF_GIGABYTE, full.is_some());
         history.set_marks(model(
             plot.marks
                 .iter()
@@ -3902,16 +3884,74 @@ fn storage_history(app: &ui::AppWindow, scene: &str, language: Language) {
                 .map(|point| ui::StoragePoint {
                     day: day(point.day),
                     size: size(point.size),
-                    x: point.x as f32,
-                    y: point.y as f32,
+                    x: pixels(point.x),
+                    y: pixels(point.y),
                 })
                 .collect(),
         ));
         history.set_line(plot.line.into());
         history.set_gaps(plot.gaps.into());
         history.set_full_shown(plot.full.is_some());
-        history.set_full_y(plot.full.unwrap_or_default() as f32);
+        history.set_full_y(pixels(plot.full.unwrap_or_default()));
     });
+}
+
+/// The storage history screen at `scene`.
+fn storage_history(app: &ui::AppWindow, scene: &str, language: Language) {
+    let is = |part: &str| scene.contains(part);
+    app.set_page(ui::Page::StorageHistory);
+    let history = app.global::<ui::StorageHistory>();
+    let start = if is("-gap") {
+        jiff::civil::date(2026, 1, 5)
+    } else if is("-one") {
+        jiff::civil::date(2026, 12, 29)
+    } else {
+        jiff::civil::date(2026, 9, 28)
+    };
+    let day = |number: i32| storage_day(start, number);
+    show_storage_state(&history, scene);
+    let weeks = |first: i32, last: i32| (first..=last).map(|week| week * 7);
+    let (days, sizes): (Vec<i32>, &[u64]) = if is("-gap") {
+        let days = weeks(0, 25).chain(weeks(34, 50)).chain([358]);
+        (days.collect(), &STORAGE_YEAR)
+    } else if is("-one") {
+        (vec![0], &STORAGE_DISK[13..])
+    } else if is("-folder") {
+        (weeks(0, 12).chain([92]).collect(), &STORAGE_STEAM)
+    } else if is("-steady") {
+        (weeks(0, 12).chain([92]).collect(), &STORAGE_STEADY)
+    } else {
+        (weeks(0, 12).chain([92]).collect(), &STORAGE_DISK)
+    };
+    let free = if is("-gap") { 120 } else { 500 };
+    let last = *days.last().unwrap();
+    history.set_read_on(day(last));
+    history.set_next(day(last + 7));
+    history.set_since(day(0));
+    history.set_free(storage_size(free, true));
+    history.set_total(storage_size(STORAGE_VOLUME, true));
+    history.set_compared(!is("-one"));
+    history.set_periods_offered(!is("-one"));
+    history.set_period(if is("-gap") { 2 } else { 1 });
+    history.set_readings(i32::try_from(days.len()).unwrap());
+    let folder = is("-folder");
+    history.set_chosen(folder.into());
+    history.set_current(folder.into());
+    let (from, to) = if is("-gap") {
+        (4030, 4520)
+    } else if is("-steady") {
+        (4137, 4141)
+    } else {
+        (3960, 4141)
+    };
+    history.set_lines(model(storage_lines(scene, language, from, to)));
+    let readings: Vec<(i32, Option<u64>)> = days
+        .into_iter()
+        .zip(sizes)
+        .map(|(day, size)| (day, Some(size * TENTH_OF_GIGABYTE)))
+        .collect();
+    let full = (!folder).then(|| (sizes[sizes.len() - 1] + free) * TENTH_OF_GIGABYTE);
+    draw_storage(app, start, readings, full);
 }
 
 fn main() {

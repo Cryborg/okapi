@@ -8,6 +8,8 @@ const STEP_BASES: [u64; 3] = [10_000_000, 1_000_000_000, 100_000_000_000];
 const STEP_FACTORS: [u64; 6] = [1, 2, 5, 10, 25, 50];
 /// The most steps between the bottom of the frame and its top.
 const MOST_STEPS: u64 = 3;
+const TERABYTE: u64 = 1_000_000_000_000;
+const GIGABYTE: u64 = 1_000_000_000;
 /// The frame spans at least one part in this many of the volume: a small
 /// change never fills its height.
 const LEAST_SHARE: u64 = 50;
@@ -66,7 +68,8 @@ struct Frame {
 
 impl Frame {
     /// Round sizes around `least` and `most`, the finest that take
-    /// [`MOST_STEPS`]; widened on the side the curve is the closest to.
+    /// [`MOST_STEPS`] and whose marks are all said exactly; widened on the
+    /// side the curve is the closest to.
     fn around(least: u64, most: u64, volume: u64) -> Self {
         let span = volume / LEAST_SHARE;
         let steps = STEP_BASES
@@ -85,8 +88,13 @@ impl Frame {
                     low -= step;
                 }
             }
-            if (high - low) / step <= MOST_STEPS {
-                return Self { low, high, step };
+            let frame = Self { low, high, step };
+            if (high - low) / step <= MOST_STEPS
+                && frame
+                    .sizes()
+                    .all(|size| size.is_multiple_of(finest_said(size)))
+            {
+                return frame;
             }
         }
         // Larger than any step reaches.
@@ -98,10 +106,24 @@ impl Frame {
         }
     }
 
+    /// The sizes marked, from the bottom.
+    fn sizes(self) -> impl Iterator<Item = u64> {
+        (0..=(self.high - self.low) / self.step).map(move |index| self.low + index * self.step)
+    }
+
     /// How far from the bottom of the frame `size` is, from 0 to 1.
     fn part(self, size: u64) -> f64 {
         ratio(size - self.low, self.high - self.low)
     }
+}
+
+/// The tenth of the unit `size` is said in: a mark any finer would be said
+/// as its neighbour.
+fn finest_said(size: u64) -> u64 {
+    [TERABYTE, GIGABYTE]
+        .into_iter()
+        .find(|unit| size >= *unit)
+        .map_or(1, |unit| unit / 10)
 }
 
 #[expect(
@@ -124,8 +146,8 @@ pub(super) fn plot(series: Series<'_>, width: f64, height: f64) -> Plot {
     let full = series
         .full
         .filter(|full| (frame.low + 1..frame.high).contains(full));
-    let marks = (0..=(frame.high - frame.low) / frame.step)
-        .map(|index| frame.low + index * frame.step)
+    let marks = frame
+        .sizes()
         .filter(|size| full.is_none_or(|full| *size < full))
         .map(|size| (size, down(size)))
         .collect();

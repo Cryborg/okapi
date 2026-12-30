@@ -2,7 +2,7 @@
 //! folders browsed with the mouse and the keyboard, the file manager asked
 //! through a stand-in.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt as _;
@@ -768,6 +768,66 @@ fn unexplained(window: &ui::AppWindow) -> Option<ui::DiskLine> {
     lines(window)
         .into_iter()
         .find(|line| line.kind == ui::DiskLineKind::Unexplained)
+}
+
+/// How many analyses are told as whole ones of the home folder.
+fn told(screen: &DiskUsageScreen) -> Rc<Cell<usize>> {
+    let told = Rc::new(Cell::new(0));
+    let counted = Rc::clone(&told);
+    screen.tell_home_analyzed(Rc::new(move |_| counted.set(counted.get() + 1)));
+    told
+}
+
+#[test]
+fn the_home_folder_analyzed_whole_is_told_once() {
+    let home = home();
+    let (window, screen) = screen_alone(seams(&home, &Rc::default()).disk);
+    let told = told(&screen);
+    disk(&window).invoke_analyze_home();
+    read_until(&window, |window| {
+        disk(window).get_phase() == ui::DiskPhase::Complete
+    });
+    assert_eq!(told.get(), 1);
+}
+
+#[test]
+fn a_volume_analyzed_is_not_told_as_the_home_folder() {
+    let home = home();
+    let (window, screen) = screen_alone(seams(&home, &Rc::default()).disk);
+    let told = told(&screen);
+    let of_home = Volume {
+        mount_point: root(&home),
+        ..volume("home", VolumeKind::Local, RESERVING)
+    };
+    screen.read_volumes_from(Rc::new(move || Some(Ok(vec![of_home.clone()]))));
+    screen.page_shown(ui::Page::DiskUsage);
+    disk(&window).invoke_analyze_volume(0);
+    read_until(&window, |window| {
+        disk(window).get_phase() == ui::DiskPhase::Complete
+    });
+    assert_eq!(told.get(), 0);
+}
+
+#[test]
+fn an_analysis_stopped_is_not_told() {
+    let home = home();
+    for index in 0..3_000 {
+        fs::create_dir(home.path().join(format!("small/{index}"))).unwrap();
+    }
+    let (window, screen) = screen_alone(seams(&home, &Rc::default()).disk);
+    let told = told(&screen);
+    disk(&window).invoke_analyze_home();
+    let started = Instant::now();
+    while step(&window) != ui::DiskStep::Scanning {
+        assert!(started.elapsed() < WAIT, "never scanning");
+        read_once();
+    }
+    disk(&window).invoke_stop();
+    read_until(&window, |window| {
+        disk(window).get_phase() != ui::DiskPhase::Running
+    });
+    assert_eq!(disk(&window).get_phase(), ui::DiskPhase::Stopped);
+    assert_eq!(told.get(), 0);
 }
 
 #[test]

@@ -555,25 +555,29 @@ impl StorageHistoryScreen {
             return;
         }
         if let Some(end) = overheard {
-            // Nothing says it on this page: neither does its failure.
-            self.recorded(end);
+            // Nothing says it on this page: neither does its failure. One
+            // that worked takes away the failure of the one before.
+            if self.recorded(&end) {
+                self.0.borrow_mut().failed = false;
+            }
         }
         if let Some(end) = asked {
-            let failed = !self.recorded(end);
+            let failed = !self.recorded(&end);
             self.0.borrow_mut().failed = failed;
         }
         self.show();
     }
 
     /// Takes the history a reading ended with; whether it came to something.
-    fn recorded(&self, end: End) -> bool {
+    fn recorded(&self, end: &End) -> bool {
         match end {
-            End::Recorded(Recorded { history, end }) => {
-                if end == RecordEnd::ClockWrong {
+            End::Recorded(Recorded { end, .. }) => {
+                if *end == RecordEnd::ClockWrong {
                     tracing::warn!("storage reading refused: several are dated in the future");
                 }
-                self.0.borrow_mut().history = (end != RecordEnd::Stopped).then_some(history);
-                end != RecordEnd::ClockWrong
+                // Read again: another reading may have been written since.
+                self.load();
+                *end != RecordEnd::ClockWrong
             }
             End::Stopped => true,
             End::Failed => false,
@@ -639,13 +643,20 @@ impl StorageHistoryScreen {
     }
 
     fn choose(&self, index: usize) {
-        {
+        let another = {
             let mut state = self.0.borrow_mut();
             let Some(part) = state.lines.get(index).map(|line| line.part.clone()) else {
                 tracing::warn!(index, "no such line of the storage history");
                 return;
             };
+            let another = state.chosen != part;
             state.chosen = part;
+            another
+        };
+        if another {
+            // Its answer would speak of another line.
+            self.0.borrow().calls.forget();
+            self.with_shown(|shown| shown.set_opening(false));
         }
         self.with_shown(|shown| shown.set_open_refused(false));
         self.show_chosen();
@@ -750,19 +761,19 @@ impl StorageHistoryScreen {
         let changes = history.changes(state.period);
         let compared = changes.is_some();
         let since = changes.as_ref().map_or(last.day, |changes| changes.since);
-        let (readings, disk, changed) = changes.map_or_else(
+        let (readings, disk, listed) = changes.map_or_else(
             || (vec![(last.day, last.space.used)], 0, Vec::new()),
             |changes| (changes.readings, changes.disk, changes.lines),
         );
 
         let mut rows = vec![disk_line(disk, last.space.used)];
-        rows.extend(changed.iter().map(|change| state.line(change, last)));
+        rows.extend(listed.iter().map(|change| state.line(change, last)));
         state.days = readings.iter().map(|(day, _)| *day).collect();
         state.lines = vec![Line {
             part: Part::Disk,
             series: readings.iter().map(|(_, used)| Some(*used)).collect(),
         }];
-        state.lines.extend(changed.into_iter().map(|change| Line {
+        state.lines.extend(listed.into_iter().map(|change| Line {
             part: Part::Changed(change.what),
             series: change.series,
         }));

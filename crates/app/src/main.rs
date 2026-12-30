@@ -896,6 +896,7 @@ mod tests {
     #[test]
     fn the_sidebar_groups_its_screens_by_family() {
         let window = test_window();
+        set_height(&window, WHOLE_SIDEBAR);
         assert_eq!(SIDEBAR_GROUPS, FAMILIES.len());
         let mut order = scrolled_entries();
         order.extend(["Réglages", "À propos"]);
@@ -924,6 +925,7 @@ mod tests {
     #[test]
     fn a_closed_group_hides_its_screens_and_shows_the_page_it_holds() {
         let window = test_window();
+        set_height(&window, WHOLE_SIDEBAR);
         let said = |label| button(&window, label).accessible_description();
         for (title, screens) in FAMILIES {
             for &(label, page) in screens {
@@ -1021,9 +1023,9 @@ mod tests {
         use slint::platform::Key;
 
         let window = test_window();
-        // The fold button, home, the cleaning group and its two screens,
+        // The fold button, home, the cleaning group and its three screens,
         // then the software group's title.
-        for _ in 0..6 {
+        for _ in 0..7 {
             press(&window, Key::Tab);
         }
         press(&window, Key::Return);
@@ -1047,7 +1049,7 @@ mod tests {
         assert!(!window.get_sidebar_software_open());
         assert_eq!(window.get_page(), Page::Home, "a title leads nowhere");
         // The rest of the sidebar, two stops fewer, its last entry About.
-        for _ in 6..SIDEBAR_STOPS - 2 {
+        for _ in 7..SIDEBAR_STOPS - 2 {
             press(&window, Key::Tab);
         }
         press(&window, Key::Return);
@@ -1056,6 +1058,8 @@ mod tests {
 
     /// The lowest window the sidebar allows (`Theme.sidebar-min-height`).
     const LOWEST: f32 = 500.0;
+    /// High enough for every entry of the sidebar at once.
+    const WHOLE_SIDEBAR: f32 = 900.0;
 
     fn set_height(window: &AppWindow, height: f32) {
         window
@@ -1472,12 +1476,14 @@ mod tests {
     #[test]
     fn every_page_narrows_its_margin_in_a_narrow_window() {
         let window = test_window();
+        set_height(&window, WHOLE_SIDEBAR);
         // Each page's title, after the sidebar and the margin. The other
         // pages are measured with their state, next to it.
         for (page, title) in [
             ("Nettoyeur", "Nettoyeur"),
             ("Réglages", "Réglages"),
             ("Mises à jour", "Mises à jour"),
+            ("Évolution du disque", "Évolution du disque"),
             ("Activité", "Activité"),
             ("Corbeille", "Corbeille"),
             ("Doublons", "Doublons"),

@@ -308,7 +308,7 @@ fn the_space_is_read_after_the_analysis() {
 }
 
 #[test]
-fn only_a_whole_analysis_of_the_home_folder_is_a_reading() {
+fn a_whole_analysis_of_the_home_folder_is_a_reading() {
     let sandbox = Sandbox::new();
     sandbox.kept(8, 50, &[("large", 1)]);
     let screens = sandbox.shown();
@@ -331,15 +331,20 @@ fn a_folder_analyzed_again_is_no_reading() {
     look_until(|| sandbox.history().len() == 2);
     threads_gone(&screens);
     let before = sandbox.file();
-    sandbox.write("small/more", 3_000_000);
     let disk = screens.window.global::<ui::DiskUsage>();
-    disk.invoke_refresh();
-    look_until(|| {
+    let names = || -> Vec<String> {
         i_slint_backend_testing::mock_elapsed_time(crate::disk_usage::READ_EVERY);
         disk.get_lines()
             .iter()
-            .any(|line| line.name == "small" && line.size.unit == ui::SizeUnit::Megabyte)
-    });
+            .map(|line| line.name.to_string())
+            .collect()
+    };
+    let small = names().iter().position(|name| name == "small").unwrap();
+    disk.invoke_enter(i32::try_from(small).unwrap());
+    look_until(|| names() == ["data"]);
+    sandbox.write("small/more", 3_000_000);
+    click(&screens, "Réanalyser ce dossier");
+    look_until(|| names() == ["more", "data"]);
     threads_gone(&screens);
     assert_eq!(sandbox.gate.reached(), 1);
     assert_eq!(sandbox.file(), before, "to the byte");
@@ -349,18 +354,25 @@ fn a_folder_analyzed_again_is_no_reading() {
 fn two_readings_at_once_never_write_together() {
     let sandbox = Sandbox::new();
     sandbox.kept(8, 50, &[("large", 1)]);
+    let before = sandbox.file();
     let screens = sandbox.shown();
-    sandbox.gate.hold();
+    let writing = Arc::clone(&screens.storage_history.0.borrow().writing);
+    let another_writes = lock(&writing);
     click(&screens, "Relever maintenant");
-    look_until(|| sandbox.gate.reached() == 1);
     analyze_home(&screens);
     look_until(|| sandbox.gate.reached() == 2);
-    sandbox.gate.release();
+    let started = Instant::now();
+    while started.elapsed() < Duration::from_millis(200) {
+        assert_eq!(sandbox.file(), before, "written while another writes");
+        thread::sleep(Duration::from_millis(5));
+    }
+    drop(another_writes);
+    drop(writing);
     look_until(|| rests(&screens));
     threads_gone(&screens);
     // Neither written over the other.
     assert_eq!(sandbox.history().len(), 3);
-    assert_eq!(page(&screens).get_readings(), 3);
+    look_until(|| page(&screens).get_readings() == 3);
 }
 
 #[test]
@@ -542,6 +554,124 @@ fn a_reading_that_fails_says_so_and_is_tried_again() {
 }
 
 #[test]
+fn a_first_reading_that_fails_says_so_and_is_tried_again() {
+    let sandbox = Sandbox::new();
+    let refuses = Arc::new(AtomicBool::new(true));
+    let refusing = Arc::clone(&refuses);
+    let screens = shown_with(
+        StorageHistorySeams {
+            space: Arc::new(move |_| {
+                if refusing.load(Ordering::SeqCst) {
+                    Err(io::ErrorKind::PermissionDenied.into())
+                } else {
+                    Ok(DISK)
+                }
+            }),
+            ..sandbox.seams()
+        },
+        Language::French,
+    );
+    click(&screens, "Commencer le suivi");
+    look_until(|| rests(&screens));
+    assert_eq!(page(&screens).get_step(), ui::StorageStep::Start);
+    assert!(shows(&screens.window, "Le relevé n'a pas abouti"));
+    refuses.store(false, Ordering::SeqCst);
+    click(&screens, "Commencer le suivi");
+    look_until(|| page(&screens).get_step() == ui::StorageStep::Followed);
+    assert!(!shows(&screens.window, "Le relevé n'a pas abouti"));
+}
+
+#[test]
+fn a_start_that_cannot_be_written_says_so() {
+    let sandbox = Sandbox::new();
+    let directory = sandbox.state.path().join("okapi");
+    let screens = shown_with(
+        StorageHistorySeams {
+            directory: Some(directory.clone()),
+            ..sandbox.seams()
+        },
+        Language::French,
+    );
+    fs::write(directory, "in the way").unwrap();
+    click(&screens, "Commencer le suivi");
+    look_until(|| rests(&screens));
+    assert_eq!(page(&screens).get_step(), ui::StorageStep::Start);
+    assert!(shows(&screens.window, "Le relevé n'a pas abouti"));
+}
+
+#[test]
+fn readings_that_cannot_be_erased_are_said_still_there() {
+    let sandbox = Sandbox::new();
+    fs::create_dir(StorageHistory::path(sandbox.state.path())).unwrap();
+    let screens = sandbox.shown();
+    assert_eq!(page(&screens).get_step(), ui::StorageStep::Unreadable);
+    click(&screens, "Arrêter le suivi…");
+    click(&screens, "Arrêter et effacer");
+    assert!(shows(&screens.window, "Impossible d'effacer les relevés"));
+    assert!(!page(&screens).get_confirming());
+    assert_eq!(page(&screens).get_step(), ui::StorageStep::Unreadable);
+}
+
+#[test]
+fn a_reading_of_the_disk_usage_screen_takes_the_failure_away() {
+    let sandbox = Sandbox::new();
+    sandbox.kept(8, 50, &[("large", 1)]);
+    let refuses = Arc::new(AtomicBool::new(true));
+    let refusing = Arc::clone(&refuses);
+    let screens = shown_with(
+        StorageHistorySeams {
+            space: Arc::new(move |_| {
+                if refusing.load(Ordering::SeqCst) {
+                    Err(io::ErrorKind::PermissionDenied.into())
+                } else {
+                    Ok(DISK)
+                }
+            }),
+            ..sandbox.seams()
+        },
+        Language::French,
+    );
+    click(&screens, "Relever maintenant");
+    look_until(|| page(&screens).get_reading() == ui::StorageReading::Failed);
+    refuses.store(false, Ordering::SeqCst);
+    analyze_home(&screens);
+    look_until(|| page(&screens).get_readings() == 2);
+    assert_eq!(page(&screens).get_reading(), ui::StorageReading::Idle);
+}
+
+#[test]
+fn every_size_marked_is_said_apart_and_exact() {
+    const GB: u64 = 1_000_000_000;
+    for (volume, least, most) in [
+        (1_967 * GB, 1_210 * GB, 1_250 * GB),
+        (3_936 * GB, 1_210 * GB, 1_290 * GB),
+        (3_936 * GB, 960 * GB, 1_010 * GB),
+        (GB * 1_000, 975 * GB, 995 * GB),
+        (31 * GB, 20 * GB, 203 * GB / 10),
+        (489 * GB, 396 * GB, 414 * GB),
+    ] {
+        let readings = [(0, Some(least)), (7, Some(most))];
+        let series = plot::Series {
+            readings: &readings,
+            volume,
+            full: None,
+        };
+        let marks = plot::plot(series, 700.0, 200.0).marks;
+        assert!(marks.len() > 1);
+        for (size, _) in marks {
+            let said = short_size(size);
+            let unit = match said.unit {
+                ui::SizeUnit::Terabyte => 1_000 * GB,
+                ui::SizeUnit::Gigabyte => GB,
+                other => panic!("{size} said in {other:?}"),
+            };
+            let tenths = u64::try_from(said.whole * 10 + said.tenths).unwrap();
+            assert_eq!(tenths * (unit / 10), size, "on {volume}");
+        }
+    }
+}
+
+#[test]
 fn readings_dated_in_the_future_refuse_a_new_one() {
     let sandbox = Sandbox::new();
     sandbox.kept(-10, 50, &[("large", 1)]);
@@ -570,15 +700,19 @@ fn stopping_asks_first_and_escape_keeps_everything() {
         settle();
         assert!(shows(&screens.window, "Les 2 relevés seront effacés."));
     };
+    let asked_no_more = || {
+        assert!(!page(&screens).get_confirming());
+        assert!(!shows(&screens.window, "Les 2 relevés seront effacés."));
+    };
     ask();
     press(&screens.window, Key::Escape);
     settle();
-    assert!(!page(&screens).get_confirming());
+    asked_no_more();
     ask();
     // The focus is on « Annuler ».
     press(&screens.window, Key::Return);
     settle();
-    assert!(!page(&screens).get_confirming());
+    asked_no_more();
     assert_eq!(sandbox.file(), before);
 
     ask();
@@ -642,6 +776,41 @@ fn a_folder_of_the_list_opens_in_the_file_manager() {
         settle();
         assert!(!shows(&screens.window, "Ouvrir le dossier"), "{name}");
     }
+}
+
+#[test]
+fn another_line_chosen_forgets_the_folder_still_opening() {
+    let sandbox = Sandbox::new();
+    sandbox.kept(8, 50, &[("large", 1), ("small", 1)]);
+    sandbox.kept(0, 55, &[("large", 3), ("small", 2)]);
+    let answers = Rc::new(RefCell::new(Vec::new()));
+    let held = Rc::clone(&answers);
+    let screens = shown_with(
+        StorageHistorySeams {
+            open: Rc::new(move |_, done| held.borrow_mut().push(done)),
+            ..sandbox.seams()
+        },
+        Language::French,
+    );
+    let line = |name: &str| {
+        let lines = page(&screens).get_lines();
+        lines
+            .iter()
+            .position(|line| line.name.whole == name)
+            .map(shown)
+            .unwrap()
+    };
+    page(&screens).invoke_choose(line("large"));
+    settle();
+    click(&screens, "Ouvrir le dossier");
+    assert!(page(&screens).get_opening());
+    page(&screens).invoke_choose(line("small"));
+    settle();
+    assert!(!page(&screens).get_opening());
+    let late = answers.borrow_mut().pop().unwrap();
+    late(false);
+    settle();
+    assert!(!page(&screens).get_open_refused());
 }
 
 #[test]

@@ -853,6 +853,13 @@ export component StorageHistoryPage inherits Rectangle {
             confirmation.close();
         }
     }
+    // The page made again while it is asked.
+    init => {
+        if self.confirming {
+            root.held = true;
+            confirmation.show();
+        }
+    }
     confirmation := StorageStop {
         x: (root.width - Theme.modal-width) / 2;
         y: root.height / 4;

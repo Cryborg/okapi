@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
-use jiff::{Timestamp, ToSpan as _};
+use jiff::{Span, Timestamp};
 
 /// Which day an instant fell on, from the day it is now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,7 +56,11 @@ pub(crate) fn day_number(now: Timestamp, zone: &TimeZone) -> i32 {
 /// The day `number` (as [`day_number`] counts) by its date, `today` too,
 /// with its year when it is not today's; `None` when no date holds it.
 pub(crate) fn date_of(number: i32, today: i32) -> Option<Day> {
-    let date = |number: i32| FIRST_DAY.checked_add(number.days()).ok();
+    // `days` would panic on a number no span holds.
+    let date = |number: i32| {
+        let days = Span::new().try_days(number).ok()?;
+        FIRST_DAY.checked_add(days).ok()
+    };
     let day = date(number)?;
     Some(on(day, date(today)?))
 }

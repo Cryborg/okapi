@@ -23,7 +23,8 @@ FILE = "storage-history.json"
 START = "Commencer le suivi"
 READ = "Relever maintenant"
 ANALYZE = "Analyser"
-REFRESH = "Actualiser"
+READ_AGAIN = "Réanalyser ce dossier"
+FOLDER = "okapi-vm-suivi"
 READING_TIMEOUT_SECONDS = 180
 POLL_SECONDS = 0.5
 SECONDS_PER_DAY = 86_400
@@ -108,12 +109,15 @@ def lists(bench: Bench) -> None:
 
 def reads_a_folder_again(bench: Bench) -> None:
     """EVO-003."""
+    # The largest of its folder, so its line stands apart from « Autres ».
+    bench.user(f"mkdir -p ~/{FOLDER} && head -c 300M /dev/urandom > ~/{FOLDER}/data")
     ended = len(common.traced(bench, READING_ENDED))
     analyze_home(bench)
     wait_traced(bench, READING_ENDED, ended, "the whole analysis is a reading")
     before = content(bench)
+    bench.ui.click(pattern=rf"^{FOLDER}\b", role="list-item")
     again = len(common.traced(bench, ANALYZED_AGAIN))
-    bench.ui.click(REFRESH, role="button")
+    bench.ui.click(READ_AGAIN, role="button")
     wait_traced(bench, ANALYZED_AGAIN, again, "the folder is analyzed again")
     bench.check(content(bench) == before, "EVO-003: a folder analyzed again leaves the file as it is")
 

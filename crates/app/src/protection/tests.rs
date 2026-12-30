@@ -606,10 +606,10 @@ fn the_keyboard_goes_from_card_to_card_and_scrolls_to_what_it_reaches() {
     assert!(window.global::<ui::Protection>().get_local_open());
     // Slint passes over the command, clipped below the window, to its button.
     let copied = Rc::new(RefCell::new(Vec::new()));
-    let copies = Rc::clone(&copied);
+    let record = Rc::clone(&copied);
     window
         .global::<ui::Protection>()
-        .on_command_copied(move |command| copies.borrow_mut().push(command));
+        .on_command_copied(move |command| record.borrow_mut().push(command));
     assert_eq!(commands_shown(&window), [""; 0], "below what shows");
     slint::platform::update_timers_and_animations();
     press(&window, Key::Tab);

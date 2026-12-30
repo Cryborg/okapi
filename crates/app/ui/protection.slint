@@ -676,33 +676,36 @@ component SshCard inherits TopicCard {
     icon: @image-url("../assets/icons/square-terminal.svg");
     state: ProtectionWords.ssh-state(Protection.ssh);
     spoken: ProtectionWords.joined(root.fact, root.place);
-    CardBody {
-        VerticalLayout {
-            horizontal-stretch: 1;
-            spacing: Theme.spacing-xxs;
-            Fact {
-                text: root.fact;
-            }
-            if root.place != "": Text {
-                text: root.place;
-                accessible-role: none;
-                color: Theme.text-2;
-                font-family: Theme.font-fixed-width;
-                font-size: Theme.font-caption;
-                wrap: word-wrap;
-            }
-            if Protection.ssh-command != "": VerticalLayout {
-                padding-top: Theme.protection-under-title;
-                CommandToCopy {
-                    alignment: start;
-                    command: Protection.ssh-command;
-                    subject: Protection.ssh-command;
-                    copied => {
-                        Protection.command-copied(Protection.ssh-command);
-                    }
-                    reached => {
-                        root.reached(self.absolute-position.y, self.height);
-                    }
+    // Not a `CardBody`: Slint 1.18 sizes words that wrap in a
+    // `HorizontalLayout` as if it had no padding, a line too short.
+    VerticalLayout {
+        padding-top: Theme.protection-under-title;
+        padding-left: Theme.protection-indent;
+        padding-right: Theme.spacing-l;
+        padding-bottom: Theme.protection-card-padding;
+        spacing: Theme.spacing-xxs;
+        Fact {
+            text: root.fact;
+        }
+        if root.place != "": Text {
+            text: root.place;
+            accessible-role: none;
+            color: Theme.text-2;
+            font-family: Theme.font-fixed-width;
+            font-size: Theme.font-caption;
+            wrap: word-wrap;
+        }
+        if Protection.ssh-command != "": VerticalLayout {
+            padding-top: Theme.protection-under-title;
+            CommandToCopy {
+                alignment: start;
+                command: Protection.ssh-command;
+                subject: Protection.ssh-command;
+                copied => {
+                    Protection.command-copied(Protection.ssh-command);
+                }
+                reached => {
+                    root.reached(self.absolute-position.y, self.height);
                 }
             }
         }

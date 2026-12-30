@@ -451,6 +451,8 @@ fn uninstall_row(line: &UninstallEntry) -> ui::HistoryRow {
             UninstallPart::App => ui::RemovedPart::App,
             UninstallPart::OldVersion => ui::RemovedPart::OldVersion,
             UninstallPart::UnusedRuntime => ui::RemovedPart::UnusedRuntime,
+            UninstallPart::OldKernel => ui::RemovedPart::OldKernel,
+            UninstallPart::UnneededPackage => ui::RemovedPart::UnneededPackage,
         },
         later_known: line.later_bytes.is_some(),
         later: size(line.later_bytes.unwrap_or_default()),

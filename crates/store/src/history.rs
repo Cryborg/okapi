@@ -434,6 +434,10 @@ pub enum UninstallPart {
     OldVersion,
     /// A flatpak runtime or extension no application uses.
     UnusedRuntime,
+    /// A kernel, with all its packages.
+    OldKernel,
+    /// Packages no other needs any more, one line for all.
+    UnneededPackage,
 }
 
 impl UninstallPart {
@@ -1786,6 +1790,45 @@ mod tests {
             serde_json::to_value(UninstallPart::UnusedRuntime).unwrap(),
             "unusedRuntime"
         );
+    }
+
+    #[test]
+    fn a_kernel_and_the_unneeded_packages_removed_are_read_back_as_written() {
+        let directory = tempfile::tempdir().unwrap();
+        let entry = |part, name: &str, packages: &[&str]| UninstallEntry {
+            time: 7,
+            source: PackageSource::Deb,
+            name: name.to_owned(),
+            packages: packages.iter().map(|&package| package.to_owned()).collect(),
+            freed_bytes: None,
+            data_removed: false,
+            part,
+            later_bytes: None,
+        };
+        let entries = [
+            entry(
+                UninstallPart::OldKernel,
+                "7.0.0-44",
+                &["linux-image-7.0.0-44-generic"],
+            ),
+            entry(
+                UninstallPart::UnneededPackage,
+                "libfoo1",
+                &["libfoo1", "libbar2"],
+            ),
+        ];
+        let mut history = History::open(directory.path()).unwrap();
+        for entry in &entries {
+            history.record_uninstall(entry).unwrap();
+        }
+        let lines = lines(directory.path());
+        assert_eq!(lines[0]["part"], "oldKernel");
+        assert_eq!(lines[1]["part"], "unneededPackage");
+        let read: Vec<UninstallEntry> = lines
+            .into_iter()
+            .map(|line| serde_json::from_value(line).unwrap())
+            .collect();
+        assert_eq!(read, entries);
     }
 
     #[test]

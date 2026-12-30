@@ -6148,6 +6148,18 @@ msgid "Son dossier d'origine a été remplacé"
 msgstr "Its original folder was replaced"
 
 msgctxt "TrashBinWords"
+msgid "Ce dossier est sur un autre disque"
+msgstr "This folder is on another disk"
+
+msgctxt "TrashBinWords"
+msgid "Ce dossier est dans une corbeille"
+msgstr "This folder is in a trash"
+
+msgctxt "TrashBinWords"
+msgid "Le sélecteur de dossiers n'a pas pu s'ouvrir"
+msgstr "The folder chooser could not open"
+
+msgctxt "TrashBinWords"
 msgid "A changé depuis la lecture"
 msgstr "Changed since it was read"
 
@@ -6230,6 +6242,14 @@ msgstr "Unknown"
 msgctxt "EntryPanel"
 msgid "Supprimé"
 msgstr "Deleted"
+
+msgctxt "EntryPanel"
+msgid "Restaurer dans…"
+msgstr "Restore to…"
+
+msgctxt "TrashBin"
+msgid "Choisir où restaurer"
+msgstr "Choose where to restore"
 
 msgctxt "TrashBinPage"
 msgid "Corbeille"

@@ -1,6 +1,6 @@
 // The trash screen (docs/design/corbeille/project/TrashBin*.dc.html): what
 // the trashes hold, the last deleted first, and what of it goes back where
-// it was. It never deletes.
+// it was or into a folder chosen. It never deletes.
 import { LineEdit, ListView } from "std-widgets.slint";
 import { Theme, Screen } from "theme.slint";
 import { Words } from "cleaner-model.slint";
@@ -58,10 +58,24 @@ global TrashBinWords {
         if why == TrashBinWhy.blocked {
             return @tr("Son dossier d'origine a été remplacé");
         }
+        if why == TrashBinWhy.folder-other-disk {
+            return @tr("Ce dossier est sur un autre disque");
+        }
+        if why == TrashBinWhy.folder-in-trash {
+            return @tr("Ce dossier est dans une corbeille");
+        }
+        if why == TrashBinWhy.chooser {
+            return @tr("Le sélecteur de dossiers n'a pas pu s'ouvrir");
+        }
         if why == TrashBinWhy.changed {
             return @tr("A changé depuis la lecture");
         }
         return ReceiptWords.why(why == TrashBinWhy.gone ? ReceiptWhy.gone : why == TrashBinWhy.refused ? ReceiptWhy.refused : ReceiptWhy.okapi);
+    }
+
+    // Asked for, it stayed.
+    pure public function stayed(row: TrashBinRow) -> bool {
+        return row.why != TrashBinWhy.none && row.why != TrashBinWhy.unknown-origin && row.why != TrashBinWhy.other-disk;
     }
 
     // What a line is, as a screen reader says it.
@@ -103,8 +117,7 @@ component EntryLine inherits Rectangle {
     // Chosen with the pointer: the list takes the keyboard's focus.
     callback chosen;
     property <bool> usable: root.line.restorable && !TrashBin.restoring;
-    // Asked for, it stayed.
-    property <bool> stayed: root.line.restorable && root.line.why != TrashBinWhy.none;
+    property <bool> stayed: TrashBinWords.stayed(root.line);
 
     height: Theme.big-row-height;
     background: TrashBin.current == root.index ? Theme.accent-soft
@@ -375,46 +388,66 @@ component EntryPanel inherits Card {
     accessible-label: @tr("Détails");
     VerticalLayout {
         alignment: start;
-        HorizontalLayout {
-            padding: Theme.spacing-l;
-            padding-top: Theme.spacing-m;
-            padding-bottom: Theme.spacing-m;
-            spacing: Theme.spacing-s;
-            EntryIcon {
-                line: root.line;
-                cross-axis-self-alignment: start;
-            }
-            Text {
-                horizontal-stretch: 1;
-                text: root.line.name.whole;
-                color: Theme.text;
-                font-size: Theme.font-heading;
-                font-weight: Theme.weight-semibold;
-                wrap: word-wrap;
-            }
-        }
+        // Cut when they are too long, never the button below.
         Rectangle {
-            height: Theme.border-width;
-            background: Theme.border;
+            min-height: 0;
+            clip: true;
+            VerticalLayout {
+                HorizontalLayout {
+                    padding: Theme.spacing-l;
+                    padding-top: Theme.spacing-m;
+                    padding-bottom: Theme.spacing-m;
+                    spacing: Theme.spacing-s;
+                    EntryIcon {
+                        line: root.line;
+                        cross-axis-self-alignment: start;
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.line.name.whole;
+                        color: Theme.text;
+                        font-size: Theme.font-heading;
+                        font-weight: Theme.weight-semibold;
+                        wrap: word-wrap;
+                    }
+                }
+                Rectangle {
+                    height: Theme.border-width;
+                    background: Theme.border;
+                }
+                VerticalLayout {
+                    padding: Theme.spacing-l;
+                    spacing: Theme.spacing-m;
+                    Fact {
+                        label: @tr("Type");
+                        value: TrashBinWords.kind(root.line);
+                    }
+                    if !root.line.folder && !root.line.link: Fact {
+                        label: @tr("Taille");
+                        value: Words.size(root.line.size);
+                    }
+                    Fact {
+                        label: @tr("Emplacement d'origine");
+                        value: root.line.whole-place == "" ? @tr("Inconnu") : root.line.whole-place;
+                    }
+                    if root.line.dated: Fact {
+                        label: @tr("Supprimé");
+                        value: TrashBinWords.when-whole(root.line.deleted);
+                    }
+                }
+            }
         }
         VerticalLayout {
             padding: Theme.spacing-l;
-            spacing: Theme.spacing-m;
-            Fact {
-                label: @tr("Type");
-                value: TrashBinWords.kind(root.line);
-            }
-            if !root.line.folder && !root.line.link: Fact {
-                label: @tr("Taille");
-                value: Words.size(root.line.size);
-            }
-            Fact {
-                label: @tr("Emplacement d'origine");
-                value: root.line.whole-place == "" ? @tr("Inconnu") : root.line.whole-place;
-            }
-            if root.line.dated: Fact {
-                label: @tr("Supprimé");
-                value: TrashBinWords.when-whole(root.line.deleted);
+            padding-top: 0;
+            ActionButton {
+                text: @tr("Restaurer dans…");
+                icon: @image-url("../assets/icons/folder-open.svg");
+                busy: TrashBin.placing;
+                enabled: TrashBin.placing || !TrashBin.restoring;
+                clicked => {
+                    TrashBin.restore-into();
+                }
             }
         }
     }
@@ -451,7 +484,7 @@ export component TrashBinPage inherits VerticalLayout {
             if TrashBin.state != TrashBinState.unreadable: ActionButton {
                 text: @tr("Actualiser");
                 icon: @image-url("../assets/icons/refresh-cw.svg");
-                enabled: !root.reading && !TrashBin.restoring;
+                enabled: !root.reading && !TrashBin.restoring && !TrashBin.placing;
                 cross-axis-self-alignment: center;
                 clicked => {
                     TrashBin.refresh();
@@ -557,8 +590,8 @@ export component TrashBinPage inherits VerticalLayout {
             icon: @image-url("../assets/icons/undo-2.svg");
             kind: ButtonKind.primary;
             large: true;
-            busy: TrashBin.restoring;
-            enabled: !root.reading && TrashBin.chosen > 0;
+            busy: TrashBin.restoring && !TrashBin.placing;
+            enabled: !root.reading && !TrashBin.placing && TrashBin.chosen > 0;
             cross-axis-self-alignment: center;
             clicked => {
                 // What stays then has the keyboard, even in a list made again.

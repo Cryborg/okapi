@@ -1913,6 +1913,7 @@ mod tests {
         "BigKindMenu",
         "BigAgeMenu",
         "SortHeader",
+        "TrashBin",
         "TrashBinWords",
         "EntryList",
         "EntryPanel",

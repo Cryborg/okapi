@@ -1,15 +1,16 @@
 //! The trash screen: every trash of the user's read by
 //! `okapi_tools::trash_bin` on a thread of its own each time the page shows,
 //! what they hold with its search, order and boxes (`rows`), and what is
-//! checked put back where it was, on a thread of its own too: both may wait
-//! for a cleaning of a trash to end. An entry is restored only by its
+//! checked put back where it was, or the entry with the focus in a folder the
+//! user chooses, on a thread of its own too: both may wait for a cleaning of
+//! a trash to end. An entry is restored only by its
 //! identifier in the report kept (invariant 1), and a box follows its entry,
 //! never its line. Nothing is ever deleted here.
 
 mod rows;
 
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -17,18 +18,21 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use okapi_tools::trash_bin::{
-    BinItemId, BinReport, Places, ReadError, RestoreReceipt, read, restore,
+    BinItemId, BinReport, Places, ReadError, RestoreReceipt, RestoreResult, read, restore,
+    restore_into,
 };
 use slint::{ComponentHandle as _, ModelRc, VecModel};
 
 use crate::disk_usage::READ_EVERY;
+use crate::folder_chooser::{ChooseFolder, Chosen, choose_folder};
 use crate::shown::{DEFAULT_ROOM, shown};
 use crate::sorting::Sorting;
 use crate::ui;
-use rows::{Entry, Sort, View};
+use rows::{Entry, Outcomes, Sort, View};
 
 type ReadTrashes = Arc<dyn Fn() -> Result<BinReport, ReadError> + Send + Sync>;
 type Restore = Arc<dyn Fn(&BinReport, &[BinItemId]) -> RestoreReceipt + Send + Sync>;
+type RestoreInto = Arc<dyn Fn(&BinReport, BinItemId, &Path) -> RestoreResult + Send + Sync>;
 
 /// How the screen reads the trashes and restores what they hold: the
 /// system's, or a test's.
@@ -37,6 +41,8 @@ pub struct TrashBinSeams {
     pub home: Option<PathBuf>,
     pub read: ReadTrashes,
     pub restore: Restore,
+    pub restore_into: RestoreInto,
+    pub choose_folder: ChooseFolder,
     pub now: fn() -> Timestamp,
     pub zone: TimeZone,
 }
@@ -58,6 +64,8 @@ impl TrashBinSeams {
             // The volumes and the mounts as they are at each reading.
             read: Arc::new(|| read(&Places::of_the_session()?)),
             restore: Arc::new(restore),
+            restore_into: Arc::new(restore_into),
+            choose_folder: Rc::new(choose_folder),
             now: Timestamp::now,
             zone: crate::dashboard::system_zone(),
         }
@@ -71,6 +79,8 @@ pub fn inert() -> TrashBinSeams {
         home: None,
         read: Arc::new(|| Err(ReadError::NoDataFolder)),
         restore: Arc::new(restore),
+        restore_into: Arc::new(restore_into),
+        choose_folder: Rc::new(|_, done| done(Chosen::Unavailable)),
         now: Timestamp::now,
         zone: TimeZone::UTC,
     }
@@ -98,7 +108,9 @@ struct State {
     window: slint::Weak<ui::AppWindow>,
     seams: TrashBinSeams,
     reading: Option<Receiver<Result<Found, ReadError>>>,
-    restoring: Option<Receiver<RestoreReceipt>>,
+    restoring: Option<Receiver<Outcomes>>,
+    /// The folder chooser is open for an entry of `report`, which stays.
+    choosing: bool,
     /// The last reading, which alone knows the identifiers of `entries`.
     report: Option<Arc<BinReport>>,
     /// Those of the report not restored since, in its order.
@@ -135,6 +147,7 @@ impl TrashBinScreen {
             seams,
             reading: None,
             restoring: None,
+            choosing: false,
             report: None,
             entries: Vec::new(),
             sort: Sorting::by(ui::TrashBinSort::Deleted),
@@ -163,6 +176,7 @@ impl TrashBinScreen {
         page.on_toggle_all(on(Self::toggle_all));
         page.on_searched(on(Self::searched));
         page.on_restore(on(Self::restore));
+        page.on_restore_into(on(Self::restore_into));
         let weak = Rc::downgrade(&screen.0);
         let with_index = move |action: fn(&Self, usize)| {
             let weak = weak.clone();
@@ -202,6 +216,8 @@ impl TrashBinScreen {
             }
             std::mem::take(&mut state.unseen)
                 || state.reading.is_some()
+                || state.restoring.is_some()
+                || state.choosing
                 || state.entries.iter().any(|entry| entry.checked)
         };
         tracing::info!(read_again = !kept, "trash screen opened");
@@ -213,7 +229,7 @@ impl TrashBinScreen {
     /// Reads the trashes again: the search and the order stay, the boxes do
     /// not (the identifiers are new).
     fn refresh(&self) {
-        if self.restoring() || self.0.borrow().reading.is_some() {
+        if self.restoring() || self.choosing() || self.0.borrow().reading.is_some() {
             return;
         }
         let (home, read) = {
@@ -262,7 +278,7 @@ impl TrashBinScreen {
     /// for, the timer rests.
     fn look(&self) {
         self.take_found();
-        self.take_receipt();
+        self.take_outcomes();
         let state = self.0.borrow();
         if state.reading.is_none() && state.restoring.is_none() {
             state.timer.stop();
@@ -370,6 +386,10 @@ impl TrashBinScreen {
         self.0.borrow().restoring.is_some()
     }
 
+    fn choosing(&self) -> bool {
+        self.0.borrow().choosing
+    }
+
     /// Changes the list as `change` does, the focus kept on its entry.
     fn arrange(&self, change: impl FnOnce(&mut State)) {
         if self.restoring() {
@@ -437,7 +457,7 @@ impl TrashBinScreen {
     /// Puts what is checked back where it was, on a thread of its own: it
     /// may wait for a cleaning of a trash to end.
     fn restore(&self) {
-        if self.restoring() {
+        if self.restoring() || self.choosing() {
             return;
         }
         let (report, ids, restore) = {
@@ -455,13 +475,63 @@ impl TrashBinScreen {
             (report, ids, Arc::clone(&state.seams.restore))
         };
         tracing::info!(entries = ids.len(), "restoration asked");
+        self.run(move || rows::outcomes(&restore(&report, &ids)));
+    }
+
+    /// Puts the entry with the focus in a folder the user chooses: the same
+    /// entry whatever changes in the list meanwhile.
+    fn restore_into(&self) {
+        if self.restoring() || self.choosing() {
+            return;
+        }
+        let asked = self.focused().and_then(|rank| {
+            let state = self.0.borrow();
+            Some((state.report.clone()?, state.entries.get(rank)?.id))
+        });
+        let Some((report, id)) = asked else {
+            tracing::warn!("no entry with the focus: no folder asked for");
+            return;
+        };
+        let choose = Rc::clone(&self.0.borrow().seams.choose_folder);
+        self.0.borrow_mut().choosing = true;
+        let mut title = String::new();
+        self.with_window(|page| {
+            page.set_placing(true);
+            title = page.get_chooser_title().into();
+        });
+        tracing::info!("folder asked for an entry of the trash");
+        let screen = self.clone();
+        choose(
+            title,
+            Box::new(move |chosen| {
+                screen.0.borrow_mut().choosing = false;
+                match chosen {
+                    Chosen::Folder(folder) => {
+                        let restore_into = Arc::clone(&screen.0.borrow().seams.restore_into);
+                        screen.run(move || {
+                            rows::outcome_there(id, restore_into(&report, id, &folder))
+                        });
+                    }
+                    Chosen::Cancelled => screen.with_window(|page| page.set_placing(false)),
+                    Chosen::Unavailable => {
+                        screen
+                            .show_outcomes(&Outcomes::from([(id, Some(ui::TrashBinWhy::Chooser))]));
+                        screen.with_window(|page| page.set_placing(false));
+                    }
+                }
+            }),
+        );
+    }
+
+    /// Runs `restoration` on a thread of its own.
+    fn run(&self, restoration: impl FnOnce() -> Outcomes + Send + 'static) {
         let (sender, receiver) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("okapi-trash-restore".to_owned())
             .spawn(move || {
                 // The screen gone: the restoration ended all the same, each
                 // entry traced where it was restored or kept.
-                let _ = sender.send(restore(&report, &ids));
+                let _ = sender.send(restoration());
             });
         match spawned {
             Ok(_) => {
@@ -474,34 +544,44 @@ impl TrashBinScreen {
             }
             Err(error) => {
                 tracing::error!(%error, "no thread to restore from the trash");
+                self.with_window(|page| page.set_placing(false));
                 self.tell(0, 0);
             }
         }
     }
 
-    fn take_receipt(&self) {
+    fn take_outcomes(&self) {
         let received = match self.0.borrow().restoring.as_ref().map(Receiver::try_recv) {
-            Some(Ok(receipt)) => Some(receipt),
+            Some(Ok(outcomes)) => Some(outcomes),
             Some(Err(TryRecvError::Disconnected)) => None,
             Some(Err(TryRecvError::Empty)) | None => return,
         };
         self.0.borrow_mut().restoring = None;
-        if let Some(receipt) = received {
-            self.show_receipt(&receipt);
-            self.with_window(|page| page.set_restoring(false));
+        let ended = |page: &ui::TrashBin<'_>| {
+            page.set_restoring(false);
+            page.set_placing(false);
+        };
+        if let Some(outcomes) = received {
+            self.show_outcomes(&outcomes);
+            self.with_window(ended);
         } else {
             // Some may be back already: the trashes say it.
             tracing::error!("the thread restoring from the trash ended without word");
-            self.with_window(|page| page.set_restoring(false));
+            self.with_window(ended);
             self.refresh();
         }
     }
 
-    /// What is back leaves the list; what stayed says why, the first of it
-    /// with the focus, the search cleared when it hides some.
-    fn show_receipt(&self, receipt: &RestoreReceipt) {
+    /// What is back leaves the list, the line with the focus staying where it
+    /// was; what stayed says why, the first of it with the focus, the search
+    /// cleared when it hides some.
+    fn show_outcomes(&self, outcomes: &Outcomes) {
         let focused = self.focused().map(|rank| self.0.borrow().entries[rank].id);
-        let left = rows::settle(&mut self.0.borrow_mut().entries, receipt);
+        let mut line = 0;
+        self.with_window(|page| line = page.get_current());
+        rows::settle(&mut self.0.borrow_mut().entries, outcomes);
+        let stayed = |id: &BinItemId| matches!(outcomes.get(id), Some(Some(_)));
+        let left = outcomes.keys().filter(|id| stayed(id)).count();
         let rank = {
             let state = self.0.borrow();
             state
@@ -510,23 +590,27 @@ impl TrashBinScreen {
                 .position(|entry| Some(entry.id) == focused)
         };
         self.show_rows(rank);
-        if !left.is_empty() {
+        if rank.is_none() {
+            let last = self.0.borrow().lines.len().saturating_sub(1);
+            self.with_window(|page| page.set_current(line.min(shown(last))));
+        }
+        if left > 0 {
             let lines_left = || -> Vec<usize> {
                 let state = self.0.borrow();
                 let ids = state.lines.iter().map(|&rank| state.entries[rank].id);
                 ids.enumerate()
-                    .filter(|(_, id)| left.contains(id))
+                    .filter(|(_, id)| stayed(id))
                     .map(|(line, _)| line)
                     .collect()
             };
-            if lines_left().len() < left.len() {
+            if lines_left().len() < left {
                 self.with_window(|page| page.set_search("".into()));
                 self.show_rows(None);
             }
             let first = lines_left().first().copied().unwrap_or(0);
             self.with_window(|page| page.set_current(shown(first)));
         }
-        self.tell(receipt.restored(), left.len());
+        self.tell(outcomes.len() - left, left);
         self.show_listed();
     }
 

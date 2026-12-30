@@ -3,7 +3,7 @@
 //! is held by its rank in the list kept, never by its line. Words are
 //! Slint's; names and folders are cut here.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -150,7 +150,7 @@ fn why(reason: KeepReason) -> ui::TrashBinWhy {
         KeepReason::Changed => ui::TrashBinWhy::Changed,
         KeepReason::OtherDevice => ui::TrashBinWhy::OtherDevice,
         KeepReason::Refused(_) => ui::TrashBinWhy::Refused,
-        KeepReason::UnknownItem | KeepReason::NoPlace => {
+        KeepReason::UnknownItem | KeepReason::NoPlace | KeepReason::InTrash => {
             tracing::error!(
                 reason = reason.key(),
                 "an entry the screen never asks for was asked for"
@@ -160,24 +160,54 @@ fn why(reason: KeepReason) -> ui::TrashBinWhy {
     }
 }
 
-/// Takes the entries `receipt` says restored out of `entries`; those that
-/// stayed say why, unchecked. Those.
-pub(super) fn settle(entries: &mut Vec<Entry>, receipt: &RestoreReceipt) -> BTreeSet<BinItemId> {
-    let results: BTreeMap<BinItemId, RestoreResult> = receipt
-        .outcomes()
-        .iter()
-        .map(|outcome| (outcome.id, outcome.result))
-        .collect();
-    let mut left = BTreeSet::new();
-    entries.retain_mut(|entry| match results.get(&entry.id) {
+/// Why an entry asked for in a folder chosen stayed: what is said of its own
+/// place in [`why`] is said of that folder.
+fn why_not_there(reason: KeepReason) -> ui::TrashBinWhy {
+    match reason {
+        KeepReason::OtherDevice => ui::TrashBinWhy::FolderOtherDisk,
+        KeepReason::InTrash => ui::TrashBinWhy::FolderInTrash,
+        // The folder was replaced as the entry went.
+        KeepReason::Blocked => ui::TrashBinWhy::Refused,
+        _ => why(reason),
+    }
+}
+
+/// What became of each entry asked for: why it stayed, `None` once back.
+pub(super) type Outcomes = BTreeMap<BinItemId, Option<ui::TrashBinWhy>>;
+
+/// What `receipt` says.
+pub(super) fn outcomes(receipt: &RestoreReceipt) -> Outcomes {
+    let outcomes = receipt.outcomes().iter();
+    outcomes
+        .map(|outcome| (outcome.id, stayed(outcome.result, why)))
+        .collect()
+}
+
+/// What `result` says of the entry `id`, asked for in a folder chosen.
+pub(super) fn outcome_there(id: BinItemId, result: RestoreResult) -> Outcomes {
+    Outcomes::from([(id, stayed(result, why_not_there))])
+}
+
+fn stayed(
+    result: RestoreResult,
+    why: fn(KeepReason) -> ui::TrashBinWhy,
+) -> Option<ui::TrashBinWhy> {
+    match result {
+        RestoreResult::Restored => None,
+        RestoreResult::Kept(reason) => Some(why(reason)),
+    }
+}
+
+/// Takes the entries back by `outcomes` out of `entries`; those that stayed
+/// say why, unchecked.
+pub(super) fn settle(entries: &mut Vec<Entry>, outcomes: &Outcomes) {
+    entries.retain_mut(|entry| match outcomes.get(&entry.id) {
         None => true,
-        Some(RestoreResult::Restored) => false,
-        Some(RestoreResult::Kept(reason)) => {
+        Some(None) => false,
+        Some(Some(why)) => {
             entry.checked = false;
-            entry.why = why(*reason);
-            left.insert(entry.id);
+            entry.why = *why;
             true
         }
     });
-    left
 }

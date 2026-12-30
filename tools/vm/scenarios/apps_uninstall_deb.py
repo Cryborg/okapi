@@ -24,9 +24,6 @@ SLOW_PRERM = f"#!/bin/sh\nsleep {SLOW_REMOVAL_SECONDS}\n"
 DPKG_LOCK = "/var/lib/dpkg/lock-frontend"
 LOCK_UNIT = "okapi-vm-dpkg-lock"
 LOCK_SECONDS = 25
-# As dpkg takes it, by fcntl: it does not see the lock of flock(1).
-HOLD_LOCK = (f"import fcntl, time; lock = open({DPKG_LOCK!r}, 'w'); fcntl.lockf(lock, fcntl.LOCK_EX); "
-             f"time.sleep({LOCK_SECONDS})")
 
 EDITOR = common.Package("okapi-vm-editor")
 PLUGIN = common.Package("okapi-vm-plugin", application=False, fields=(("Depends", EDITOR.name),))
@@ -116,7 +113,7 @@ def gone_meanwhile(bench: Bench) -> None:
 
 def another_installation(bench: Bench) -> None:
     apps.ask_uninstall(bench, LOCKED.name)
-    bench.root(shlex.join(["systemd-run", "--quiet", f"--unit={LOCK_UNIT}", "python3", "-I", "-c", HOLD_LOCK]))
+    common.hold_lock(bench, DPKG_LOCK, LOCK_UNIT, LOCK_SECONDS)
     apps.confirm(bench)
     waiting = "Une autre installation est en cours : Okapi attend son tour."
     busy = "Une autre installation est en cours : réessayez dans un moment."

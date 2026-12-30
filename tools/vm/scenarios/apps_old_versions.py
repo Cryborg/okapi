@@ -35,9 +35,6 @@ PINNED = common.Runtime("org.okapi.vm.Pinned")
 OWN = common.Runtime("org.okapi.vm.Own")
 HELPER = "org.freedesktop.Flatpak.SystemHelper"
 FLATPAK_RUNTIMES = "/var/lib/flatpak/runtime"
-RETIRE_CHECKED = "Retirer la sélection"
-RETIRE = "Retirer"
-TOLD = ("old versions' removal told",)
 HELD = "old versions looked for once the user lets go"
 CHANGED = "the revision no longer offered"
 GONE = "the revision gone already"
@@ -47,8 +44,6 @@ OTHER_ACCOUNTS = "D'autres comptes de cet ordinateur peuvent en avoir besoin."
 AT_ONCE = "Libéré tout de suite : "
 BY_SNAPD = "Rendu par snapd dans les 30 jours, ou par la ligne « Cache de Snap » du Nettoyeur : "
 ABOUT = "Environnements flatpak : environ "
-REFUSED = "Rien n'a été retiré : les droits n'ont pas été donnés."
-NOTHING = "Rien n'a été retiré. Le détail est dans le journal."
 FLATPAKS_UNREAD = "Les environnements flatpak n'ont pas pu être vérifiés. Le détail est dans le journal."
 HISTORY_PAGE = "Activité"
 
@@ -77,18 +72,6 @@ def runtime_row(runtime: common.Runtime) -> str:
 def check_box(bench: Bench, *patterns: str) -> None:
     for pattern in patterns:
         bench.ui.click(pattern=pattern, role=apps.ROW)
-
-
-def checked(bench: Bench) -> list[str]:
-    return [node["name"] for node in bench.ui.find(role=apps.ROW) if "checked" in node["states"]]
-
-
-def confirm(bench: Bench) -> None:
-    """« Retirer » in the dialog, until the end is told and the list read again."""
-    told, found = apps.shown(bench, TOLD), apps.shown(bench, apps.OLD_VERSIONS_SHOWN)
-    bench.ui.click(RETIRE, role=apps.BUTTON)
-    apps.wait_shown(bench, TOLD, told + 1)
-    apps.wait_shown(bench, apps.OLD_VERSIONS_SHOWN, found + 1)
 
 
 def asked_of_snapd(bench: Bench) -> list[str]:
@@ -156,13 +139,13 @@ def offered(bench: Bench, old: dict[str, str]) -> None:
     bench.log("OLD-001 partial: no snap of a kernel nor of a gadget installs on this system")
     bench.check(not any(OWN.id in row for row in rows), f"OLD-005: the account's own runtime is not offered ({rows})")
     bench.check(PINNED.reference in bench.root("flatpak pin"), "OLD-005: the pinned runtime is not offered")
-    bench.check(not checked(bench), "OLD-002: nothing is checked beforehand")
+    bench.check(not apps.checked_rows(bench), "OLD-002: nothing is checked beforehand")
 
 
 def boxes(bench: Bench, old: dict[str, str]) -> None:
     """The question asked and dismissed, then a search held while a box is checked."""
     check_box(bench, row_of(old[GREETER]), runtime_row(UNUSED))
-    bench.ui.click(RETIRE_CHECKED, role=apps.BUTTON)
+    bench.ui.click(apps.RETIRE_CHECKED, role=apps.BUTTON)
     bench.ui.wait("Retirer 2 éléments ?")
     texts = apps.labels(bench)
     bench.screenshot("confirmation")
@@ -173,27 +156,27 @@ def boxes(bench: Bench, old: dict[str, str]) -> None:
                 "OLD-006: a revision snapd's cache shares comes back later, a runtime's room is told about")
     bench.ui.click(apps.CANCEL, role=apps.BUTTON)
     bench.ui.wait("Retirer 2 éléments ?", gone=True)
-    bench.check(len(checked(bench)) == 2 and not asked_of_snapd(bench), "OLD-003: « Annuler » asks nothing")
+    bench.check(len(apps.checked_rows(bench)) == 2 and not asked_of_snapd(bench), "OLD-003: « Annuler » asks nothing")
 
     held, found = apps.shown(bench, (HELD,)), apps.shown(bench, apps.OLD_VERSIONS_SHOWN)
     apps.refresh(bench)
     bench.check(apps.shown(bench, (HELD,)) == held + 1 and apps.shown(bench, apps.OLD_VERSIONS_SHOWN) == found
-                and len(checked(bench)) == 2,
+                and len(apps.checked_rows(bench)) == 2,
                 "OLD-002: a new search waits while boxes are checked, and leaves them so")
     check_box(bench, row_of(old[GREETER]), runtime_row(UNUSED))
     apps.wait_shown(bench, apps.OLD_VERSIONS_SHOWN, found + 1)
-    bench.check(not checked(bench), "OLD-002: the search comes once the boxes are let go")
+    bench.check(not apps.checked_rows(bench), "OLD-002: the search comes once the boxes are let go")
 
 
 def refused(bench: Bench, old: dict[str, str]) -> None:
     bench.set_elevation(common.Elevation.REFUSED, config.UNINSTALL_ACTIONS)
     check_box(bench, row_of(old[GREETER]))
-    bench.ui.click(RETIRE_CHECKED, role=apps.BUTTON)
-    bench.ui.wait("Retirer un élément ?")
-    confirm(bench)
-    bench.ui.wait(REFUSED)
+    bench.ui.click(apps.RETIRE_CHECKED, role=apps.BUTTON)
+    bench.ui.wait(apps.RETIRE_ONE)
+    apps.confirm_retire(bench)
+    bench.ui.wait(apps.RIGHTS_REFUSED)
     bench.screenshot("droits-refuses")
-    bench.check(old[GREETER] in revisions(bench, GREETER) and not checked(bench),
+    bench.check(old[GREETER] in revisions(bench, GREETER) and not apps.checked_rows(bench),
                 "OLD-007: the rights refused, the screen says so, the revision stays, nothing is left checked")
     # What proves that this reading sees a request, hence that « nothing asked » below means it.
     asked = asked_of_snapd(bench)
@@ -206,11 +189,11 @@ def meanwhile(bench: Bench, old: dict[str, str]) -> None:
     current = in_use(bench, GREETER)
     before = asked_of_snapd(bench)
     check_box(bench, row_of(old[GREETER]))
-    bench.ui.click(RETIRE_CHECKED, role=apps.BUTTON)
-    bench.ui.wait("Retirer un élément ?")
+    bench.ui.click(apps.RETIRE_CHECKED, role=apps.BUTTON)
+    bench.ui.wait(apps.RETIRE_ONE)
     bench.root(shlex.join(["snap", "revert", GREETER]))
-    confirm(bench)
-    bench.ui.wait(NOTHING)
+    apps.confirm_retire(bench)
+    bench.ui.wait(apps.NOTHING_RETIRED)
     traced = [message for message in messages(bench) if message.startswith(CHANGED)]
     bench.check(revisions(bench, GREETER) == {old[GREETER]: True, current: False} and len(traced) == 1
                 and asked_of_snapd(bench) == before,
@@ -219,10 +202,10 @@ def meanwhile(bench: Bench, old: dict[str, str]) -> None:
     bench.root(shlex.join(["snap", "revert", GREETER, f"--revision={current}"]))
     look(bench)
     check_box(bench, row_of(old[GREETER]))
-    bench.ui.click(RETIRE_CHECKED, role=apps.BUTTON)
-    bench.ui.wait("Retirer un élément ?")
+    bench.ui.click(apps.RETIRE_CHECKED, role=apps.BUTTON)
+    bench.ui.wait(apps.RETIRE_ONE)
     bench.root(shlex.join(["snap", "remove", GREETER, f"--revision={old[GREETER]}"]))
-    confirm(bench)
+    apps.confirm_retire(bench)
     bench.check(messages(bench).count(GONE) == 1 and asked_of_snapd(bench) == before
                 and not any(re.search(row_of(old[GREETER]), row) for row in apps.rows(bench)),
                 "OLD-004: a revision gone meanwhile leaves the list, and nothing is asked of snapd")
@@ -256,13 +239,13 @@ def removed(bench: Bench, old: dict[str, str]) -> None:
     asked = asked_of_snapd(bench)
     common.watch_bus(bench, f"interface='{HELPER}'", system=True)
     check_box(bench, row_of(old[GREETER]), row_of(old[TOOLS]), runtime_row(UNUSED))
-    bench.ui.click(RETIRE_CHECKED, role=apps.BUTTON)
+    bench.ui.click(apps.RETIRE_CHECKED, role=apps.BUTTON)
     bench.ui.wait("Retirer 3 éléments ?")
     texts = apps.labels(bench)
     bench.screenshot("confirmation-trois")
     bench.check(all(any(text.startswith(start) for text in texts) for start in (AT_ONCE, BY_SNAPD, ABOUT)),
                 f"OLD-006: what comes back at once, later, and about is told apart ({texts})")
-    confirm(bench)
+    apps.confirm_retire(bench)
     bench.ui.wait("3 éléments retirés.")
     bench.screenshot("retires")
     bench.check(all(list(revisions(bench, name).values()) == [True] for name in old)
@@ -271,7 +254,7 @@ def removed(bench: Bench, old: dict[str, str]) -> None:
     bench.check(PINNED.id in bench.root("flatpak list --system --runtime --columns=application")
                 and OWN.id in bench.user("flatpak list --user --runtime --columns=application"),
                 "OLD-005: the pinned runtime and the account's own stay")
-    bench.check(not checked(bench) and not apps.rows(bench), "OLD-002: nothing is left checked, nor to remove")
+    bench.check(not apps.checked_rows(bench) and not apps.rows(bench), "OLD-002: nothing is left checked, nor to remove")
 
     new = asked_of_snapd(bench)[len(asked):]
     bench.check(new == [f"/v2/snaps/{name}" for name in sorted(old)],

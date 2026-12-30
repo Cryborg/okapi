@@ -55,7 +55,6 @@ PART_CHANGED = ("Une partie de ce que l'assistant administrateur devait nettoyer
                 "droits : elle n'a pas été nettoyée en entier. Le détail est dans le journal.")
 ADMIN_STEP = "Nettoyage des éléments administrateur"
 DONE = "Fait"
-PASSWORD_FIELD = "password-text"
 # What a root process of the machine writes on its own while the scenario runs.
 OWN_WRITES = re.compile(r"^/var/log/(journal/.+\.journal|audit/audit\.log)$"
                         r"|^/var/lib/systemd/timers/|^/var/spool/anacron/|\.profraw$")
@@ -209,12 +208,6 @@ def settings_changed(bench: Bench, crash: common.Files) -> None:
     forget_settings(bench)
 
 
-def type_password(bench: Bench) -> None:
-    bench.shell.wait(role=PASSWORD_FIELD, timeout=_admin.RIGHTS_TIMEOUT_SECONDS)
-    bench.type_text(bench.accounts.admin.password)
-    bench.key("Enter")
-
-
 def written_by_root_since(bench: Bench) -> list[str]:
     listed = bench.root(shlex.join(["find", "/", "/tmp", "/dev/shm", "-xdev", "-newer", MARKER, "-user", "root",
                                     "-not", "-type", "d", "-print"]), check=False)
@@ -226,7 +219,7 @@ def cleaned_with_one_password(bench: Bench, crash: common.Files, apt_log: common
     bench.elevation_by_policy()
     cleaner.scan(bench)
     bench.ui.click(cleaner.OBTAIN, role="button")
-    type_password(bench)
+    _admin.type_password(bench)
     bench.ui.wait(cleaner.OBTAINED, timeout=cleaner.SCAN_TIMEOUT_SECONDS)
     core = cleaner.row(bench, cleaner.CORE_DUMPS)
     bench.check(cleaner.CHECKED not in core["states"],
@@ -236,7 +229,7 @@ def cleaned_with_one_password(bench: Bench, crash: common.Files, apt_log: common
     accepted_before = accepted(bench)
     cleaner.clean(bench)
     bench.screenshot("recu")
-    bench.check(not bench.shell.find(role=PASSWORD_FIELD),
+    bench.check(not bench.shell.find(role=_admin.PASSWORD_FIELD),
                 "ADM-021: the password typed for the rights is not asked again for the cleaning")
     step = bench.ui.node(ADMIN_STEP, role="list-item")
     bench.check(step.get("description", "").startswith(DONE),

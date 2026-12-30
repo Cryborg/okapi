@@ -70,11 +70,9 @@ def box_of(bench: Bench, path: str) -> dict:
 
 
 def pick(bench: Bench, menu: str, choice: str) -> None:
-    """Opens the filter `menu`, chooses the item whose name matches `choice`, closes it."""
+    """Opens the filter `menu` and chooses the item whose name matches `choice`, which closes it."""
     bench.ui.click(menu, role="combo-box")
     bench.ui.click(pattern=choice, role="list-item")
-    if bench.ui.find(menu, role="list"):
-        bench.key("Escape")
 
 
 def clear(bench: Bench) -> None:

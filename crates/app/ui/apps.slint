@@ -10,7 +10,7 @@ import {
 } from "widgets.slint";
 import { CheckState, Size, Words } from "cleaner-model.slint";
 import { DashboardWords } from "dashboard-widgets.slint";
-import { AppData, AppDetail, AppLine, AppOrigin, AppSource, AppSpace, Apps, AppsFilter, AppsSort, AppsTab, CopyLine, ForgetOutcome, LeftoverLine, Leftovers, LeftoversBlock, OldVersions, SourceShown, UninstallStep, UninstallWhy } from "apps-model.slint";
+import { AppData, AppDetail, AppLine, AppOrigin, AppSource, AppSpace, Apps, AppsFilter, AppsSort, AppsTab, CopyLine, ForgetOutcome, LeftoverLine, Leftovers, LeftoversBlock, OldAsk, OldVersions, SourceShown, UninstallStep, UninstallWhy } from "apps-model.slint";
 import { OldVersionsConfirm, OldVersionsView } from "old-versions.slint";
 
 export global AppWords {
@@ -1330,7 +1330,7 @@ export component AppsPage inherits Rectangle {
         if self.forget-asking {
             forget.show();
         }
-        if self.retire-asking {
+        if self.retire-ask != OldAsk.none {
             retire.show();
         }
     }
@@ -1378,18 +1378,21 @@ export component AppsPage inherits Rectangle {
         width: Theme.modal-width;
     }
 
-    property <bool> retire-asking: OldVersions.confirming;
-    changed retire-asking => {
-        if self.retire-asking {
-            retire.show();
-        } else {
+    property <OldAsk> retire-ask: OldVersions.ask;
+    // Shown anew at each state: one whose content changes while it is open is
+    // drawn once at its old size, what it says beyond its edge (Slint 1.18).
+    changed retire-ask => {
+        if self.retire-ask == OldAsk.none {
             retire.close();
+        } else {
+            retire.show();
         }
     }
     retire := OldVersionsConfirm {
-        x: (root.width - Theme.modal-width) / 2;
-        y: root.height / 6;
-        width: Theme.modal-width;
+        x: (root.width - Theme.old-modal-width) / 2;
+        y: (root.height - self.height) / 2;
+        width: Theme.old-modal-width;
+        low: root.height < Theme.old-low-below;
     }
 
     keys := FocusScope {

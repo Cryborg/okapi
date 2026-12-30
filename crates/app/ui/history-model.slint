@@ -9,7 +9,7 @@ export enum HistoryReading { reading, read, unreadable }
 export enum HistoryKind { cleaning, uninstall, update }
 
 // What an uninstallation removed.
-export enum RemovedPart { app, old-version, unused-runtime }
+export enum RemovedPart { app, old-version, unused-runtime, old-kernel, unneeded-package }
 
 // How an installation of updates ended: every update asked installed, some,
 // cancelled before anything, none, or not known (dpkg stopped, the daemon

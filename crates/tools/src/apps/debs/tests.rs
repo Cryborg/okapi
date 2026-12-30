@@ -123,6 +123,7 @@ fn the_orphans_and_the_old_kernels_are_told_together() {
                 version: String::new(),
             },
             bytes: Some(4 * 1024),
+            summary: String::new(),
         }]
     );
     let offered: Vec<&str> = debs

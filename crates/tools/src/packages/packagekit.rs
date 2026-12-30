@@ -80,8 +80,9 @@ const TRANSACTION_SIMULATE: u64 = 1 << 2;
 const TRANSACTION_ONLY_TRUSTED: u64 = 1 << 1;
 /// A simulated removal lists what depends on what it removes (`allow_deps`);
 /// the removal made is given all of them and allows none more: what came to
-/// depend on it since it was shown fails it, never goes unseen. Never what
-/// is no longer needed (`autoremove`).
+/// depend on it since it was shown fails it. Not where apt's backend ignores
+/// it (before PackageKit 1.3.6, unless patched: Ubuntu 24.04): that goes too.
+/// Never what is no longer needed (`autoremove`).
 const SIMULATION_ALLOWS_DEPENDENTS: bool = true;
 const REMOVAL_ALLOWS_DEPENDENTS: bool = false;
 const AUTOREMOVE: bool = false;
@@ -617,8 +618,8 @@ impl PackageKit {
         only_removing(packages)
     }
 
-    /// Removes the packages `ids` and what depends on them, polkit asking
-    /// the user for the rights; `steps` hears whether it waits for another
+    /// Removes the packages `ids`, none other allowed (Ubuntu 24.04 does not
+    /// heed it), polkit asking the user for the rights; `steps` hears whether it waits for another
     /// program and whether it may still be cancelled; it is cancelled once
     /// `cancel` is set and it still can be.
     ///

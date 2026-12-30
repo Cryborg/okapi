@@ -2093,11 +2093,171 @@ fn apps_leftovers_tab(app: &ui::AppWindow, screen: &str, language: Language) {
         .set_confirming(screen.ends_with("-confirm"));
 }
 
-/// The tab of old versions, as on this machine: two revisions of snaps (one
-/// whose file the download cache shares), a flatpak runtime; the question
-/// asked when `screen` ends with `-confirm`, more snaps than the window shows
-/// when it ends with `-many`.
+/// A kernel or a package of the tab of old versions.
+fn deb_line(
+    kind: ui::OldCardKind,
+    index: i32,
+    name: &str,
+    summary: &str,
+    megabytes: i32,
+    checked: bool,
+) -> ui::OldVersionLine {
+    ui::OldVersionLine {
+        index,
+        kind,
+        name: name.into(),
+        summary: summary.into(),
+        package_count: if kind == ui::OldCardKind::Kernels {
+            9
+        } else {
+            0
+        },
+        room: ui::OldRoom::Now,
+        size: size(megabytes, 0, ui::SizeUnit::Megabyte),
+        checked,
+        ..ui::OldVersionLine::default()
+    }
+}
+
+/// The packages no longer needed of the mockups, some checked; `count` of
+/// them.
+fn old_packages(count: usize) -> Vec<ui::OldVersionLine> {
+    const PACKAGES: [(&str, &str, i32, bool); 6] = [
+        (
+            "libllvm19",
+            "Modular compiler and toolchain technologies, runtime library",
+            128,
+            true,
+        ),
+        (
+            "libllvm17t64",
+            "Modular compiler and toolchain technologies, runtime library",
+            118,
+            true,
+        ),
+        (
+            "libwebkit2gtk-4.0-37",
+            "Web content engine library for GTK",
+            104,
+            false,
+        ),
+        (
+            "libjavascriptcoregtk-4.0-18",
+            "JavaScript engine library from WebKitGTK",
+            65,
+            true,
+        ),
+        ("libicu74", "", 37, false),
+        (
+            "nvidia-kernel-common-595-server",
+            "Shared files used with the kernel module",
+            3,
+            false,
+        ),
+    ];
+    PACKAGES
+        .iter()
+        .cycle()
+        .take(count)
+        .zip(10..)
+        .map(|(&(name, summary, megabytes, checked), index)| {
+            deb_line(
+                ui::OldCardKind::Packages,
+                index,
+                name,
+                summary,
+                megabytes,
+                checked,
+            )
+        })
+        .collect()
+}
+
+/// The kernels and packages of the tab of old versions, `count` packages.
+fn apps_old_debs(old: &ui::OldVersions<'_>, count: usize) {
+    let kernel =
+        |index, name, checked| deb_line(ui::OldCardKind::Kernels, index, name, "", 390, checked);
+    old.set_kernels(ModelRc::from([
+        kernel(5, "7.0.0-41", true),
+        kernel(6, "7.0.0-44", true),
+    ]));
+    let kept = |name: &str, reason| ui::KeptKernelLine {
+        name: name.into(),
+        reason,
+        needed_by: "linux-image-oem-24.04".into(),
+    };
+    old.set_kept_kernels(ModelRc::from([
+        kept("7.0.0-56", ui::KeptReason::Newest),
+        kept("7.0.0-48", ui::KeptReason::Running),
+    ]));
+    old.set_has_boot(true);
+    old.set_boot_used(size(1, 6, ui::SizeUnit::Gigabyte));
+    old.set_boot_total(size(2, 0, ui::SizeUnit::Gigabyte));
+    old.set_boot_part(0.8);
+    old.set_packages(ModelRc::new(VecModel::from(old_packages(count))));
+    old.set_packages_total(size(455, 0, ui::SizeUnit::Megabyte));
+    old.set_packages_state(ui::CheckState::Partial);
+}
+
+/// The question before a removal, as `scene` names it.
+fn apps_old_question(old: &ui::OldVersions<'_>, scene: &str) {
+    let mut going: Vec<ui::OldVersionLine> = old.get_kernels().iter().collect();
+    going.extend(old.get_packages().iter().filter(|line| line.checked));
+    going.push(ui::OldVersionLine {
+        dependent: true,
+        ..deb_line(
+            ui::OldCardKind::Packages,
+            -1,
+            "linux-modules-nvidia-595-server-open-7.0.0-44-generic",
+            "",
+            104,
+            false,
+        )
+    });
+    old.set_checked_debs(true);
+    old.set_checked_packages(true);
+    if scene == "mixed" {
+        going.extend(old.get_snaps().iter().filter(|line| line.checked));
+        going.extend(old.get_flatpaks().iter());
+        old.set_checked_snaps(true);
+        old.set_checked_now(size(1, 2, ui::SizeUnit::Gigabyte));
+        old.set_has_now(true);
+        old.set_checked_later(size(1, 6, ui::SizeUnit::Gigabyte));
+        old.set_has_later(true);
+        old.set_checked_runtimes(true);
+        old.set_checked_about(size(1, 1, ui::SizeUnit::Gigabyte));
+        old.set_has_about(true);
+    } else {
+        old.set_freed(size(1, 2, ui::SizeUnit::Gigabyte));
+    }
+    old.set_has_freed(scene != "mixed");
+    old.set_going(ModelRc::new(VecModel::from(going)));
+    old.set_useful(ModelRc::from(
+        ["gnome-shell", "ubuntu-desktop", "yaru-theme-gnome-shell"].map(slint::SharedString::from),
+    ));
+    old.set_repair_command(
+        "sudo dpkg --remove linux-image-7.0.0-41-generic linux-modules-7.0.0-41-generic && sudo apt --fix-broken install".into(),
+    );
+    old.set_repair_removes_kernels(true);
+    old.set_ask(match scene {
+        "checking" => ui::OldAsk::Checking,
+        "refused" => ui::OldAsk::Refused,
+        "unfinished" => ui::OldAsk::Unfinished,
+        "interrupted" => ui::OldAsk::Interrupted,
+        "failed" => ui::OldAsk::Failed,
+        "confirm" | "mixed" => ui::OldAsk::Ready,
+        other => panic!("no question {other}"),
+    });
+}
+
+/// The tab of old versions, as the mockups fill it: two old kernels and two
+/// that stay, packages no longer needed, revisions of snaps (one whose file
+/// the download cache shares), a flatpak runtime. What follows
+/// `apps-old-versions-` in `screen`: `many` for hundreds of packages,
+/// `waiting` for a removal that waits its turn, else the question asked.
 fn apps_old_versions(app: &ui::AppWindow, screen: &str, language: Language) {
+    const PACKAGES: usize = 6;
+    const MANY_PACKAGES: usize = 600;
     apps(app, false, false, language);
     app.global::<ui::Apps>().set_tab(ui::AppsTab::OldVersions);
     let old = app.global::<ui::OldVersions>();
@@ -2113,7 +2273,7 @@ fn apps_old_versions(app: &ui::AppWindow, screen: &str, language: Language) {
     let snap = |index, name: &str, version: &str, revision: &str, room, size, checked| {
         ui::OldVersionLine {
             index,
-            source: ui::AppSource::Snap,
+            kind: ui::OldCardKind::Snaps,
             name: name.into(),
             version: version.into(),
             revision: revision.into(),
@@ -2122,9 +2282,10 @@ fn apps_old_versions(app: &ui::AppWindow, screen: &str, language: Language) {
             has_since: true,
             since: since.clone(),
             checked,
+            ..ui::OldVersionLine::default()
         }
     };
-    let snaps = vec![
+    old.set_snaps(ModelRc::from([
         snap(
             0,
             "Android Studio",
@@ -2143,49 +2304,68 @@ fn apps_old_versions(app: &ui::AppWindow, screen: &str, language: Language) {
             size(645, 0, ui::SizeUnit::Megabyte),
             false,
         ),
-        snap(
-            2,
-            "core22",
-            "20260909",
-            "2987",
-            ui::OldRoom::Now,
-            size(77, 0, ui::SizeUnit::Megabyte),
-            false,
-        ),
-    ];
-    let runtime = ui::OldVersionLine {
-        index: 3,
-        source: ui::AppSource::Flatpak,
-        name: "org.gnome.Platform".into(),
-        version: "45".into(),
-        revision: "".into(),
-        room: ui::OldRoom::About,
-        size: size(1, 1, ui::SizeUnit::Gigabyte),
-        has_since: false,
-        since: ui::Moment::default(),
-        checked: true,
-    };
-    old.set_going(ModelRc::new(VecModel::from(vec![
-        snaps[0].clone(),
-        runtime.clone(),
-    ])));
-    let copies = if screen.ends_with("-many") { 5 } else { 1 };
-    old.set_snaps(ModelRc::new(VecModel::from(vec![snaps; copies].concat())));
+    ]));
     old.set_snaps_state(ui::CheckState::Partial);
     old.set_flatpaks_state(ui::CheckState::Checked);
-    old.set_flatpaks(ModelRc::new(VecModel::from(vec![runtime])));
+    old.set_flatpaks(ModelRc::from([ui::OldVersionLine {
+        index: 3,
+        kind: ui::OldCardKind::Flatpaks,
+        name: "org.gnome.Platform".into(),
+        version: "45".into(),
+        room: ui::OldRoom::About,
+        size: size(1, 1, ui::SizeUnit::Gigabyte),
+        checked: true,
+        ..ui::OldVersionLine::default()
+    }]));
     old.set_other_accounts(true);
-    old.set_total(size(3, 4, ui::SizeUnit::Gigabyte));
+    old.set_total(size(4, 6, ui::SizeUnit::Gigabyte));
     old.set_has_total(true);
-    old.set_checked_count(2);
-    old.set_checked_snaps(true);
-    old.set_checked_now(size(0, 0, ui::SizeUnit::Byte));
-    old.set_has_now(false);
-    old.set_checked_later(size(1, 6, ui::SizeUnit::Gigabyte));
-    old.set_has_later(true);
-    old.set_checked_runtimes(true);
-    old.set_checked_about(size(1, 1, ui::SizeUnit::Gigabyte));
-    old.set_confirming(screen.ends_with("-confirm"));
+    old.set_checked_count(7);
+    let scene = screen
+        .trim_end_matches("-small")
+        .strip_prefix("apps-old-versions-")
+        .unwrap_or_default();
+    apps_old_debs(
+        &old,
+        if scene == "many" {
+            MANY_PACKAGES
+        } else {
+            PACKAGES
+        },
+    );
+    // A question is asked once the window shows (`apps_old_asked`).
+    if scene == "waiting" {
+        old.set_retiring(true);
+        old.set_waiting(true);
+        old.set_busy(true);
+    }
+}
+
+/// The question of the tab of old versions, which opens as the packages are
+/// looked at, then says what came of it: the window keeps its place when its
+/// height changes.
+fn apps_old_asked(app: &ui::AppWindow, window: &MinimalSoftwareWindow, screen: &str) {
+    let Some(scene) = screen
+        .trim_end_matches("-small")
+        .strip_prefix("apps-old-versions-")
+        .filter(|scene| !matches!(*scene, "many" | "waiting" | "reading"))
+    else {
+        return;
+    };
+    let old = app.global::<ui::OldVersions>();
+    for shown in ["checking", scene] {
+        apps_old_question(&old, shown);
+        // `changed` handlers run on the next turns of the event loop.
+        slint::platform::update_timers_and_animations();
+        slint::platform::update_timers_and_animations();
+        window.draw_if_needed(|renderer| {
+            let size = window.size();
+            let mut pixels =
+                vec![PremultipliedRgbaColor::default(); (size.width * size.height) as usize];
+            renderer.render(&mut pixels, size.width as usize);
+        });
+    }
+    window.request_redraw();
 }
 
 /// The uninstallation of a flatpak asked, with its translations.
@@ -3496,7 +3676,7 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
             app.global::<ui::OldVersions>().set_finding(true);
         }
         other => panic!(
-            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, sidebar-menu, sidebar-menu-small, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-many, disk-start-many-small, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-confirm, apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, disk-health, disk-health-states, disk-health-reading, disk-health-unreadable, disk-health-absent, disk-health-none, home-alert, home-alert-two, home-alert-small, protection, protection-advice, protection-advice-small, protection-unknown, protection-reading, monitor, monitor-unfolded, monitor-first, monitor-nodisks, monitor-nolist, monitor-lost, monitor-keys (each also -small), history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick, duplicates-start-kept, duplicates-start-kept-refused, duplicates-kept, duplicates-quick-kept, duplicates-kept-absent, downloads-list, downloads-long, downloads-ages, downloads-nothing, downloads-empty, downloads-reading, downloads-stopped, downloads-refused, downloads-no-folder, downloads-excluded, downloads-other-disk, downloads-unreadable, downloads-confirm, downloads-trashing, downloads-receipt, downloads-receipt-none, trash-bin, trash-bin-search, trash-bin-keyboard, trash-bin-reading, trash-bin-restoring, trash-bin-restored, trash-bin-kept, trash-bin-empty, trash-bin-no-result, trash-bin-unreadable (each also -small)"
+            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, sidebar-menu, sidebar-menu-small, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-many, disk-start-many-small, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-many, apps-old-versions-waiting, apps-old-versions-confirm, apps-old-versions-mixed, apps-old-versions-checking, apps-old-versions-refused, apps-old-versions-unfinished, apps-old-versions-interrupted, apps-old-versions-failed (each also -small), apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, disk-health, disk-health-states, disk-health-reading, disk-health-unreadable, disk-health-absent, disk-health-none, home-alert, home-alert-two, home-alert-small, protection, protection-advice, protection-advice-small, protection-unknown, protection-reading, monitor, monitor-unfolded, monitor-first, monitor-nodisks, monitor-nolist, monitor-lost, monitor-keys (each also -small), history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick, duplicates-start-kept, duplicates-start-kept-refused, duplicates-kept, duplicates-quick-kept, duplicates-kept-absent, downloads-list, downloads-long, downloads-ages, downloads-nothing, downloads-empty, downloads-reading, downloads-stopped, downloads-refused, downloads-no-folder, downloads-excluded, downloads-other-disk, downloads-unreadable, downloads-confirm, downloads-trashing, downloads-receipt, downloads-receipt-none, trash-bin, trash-bin-search, trash-bin-keyboard, trash-bin-reading, trash-bin-restoring, trash-bin-restored, trash-bin-kept, trash-bin-empty, trash-bin-no-result, trash-bin-unreadable (each also -small)"
         ),
     }
 }
@@ -3673,6 +3853,7 @@ fn once_shown(
         slint::platform::update_timers_and_animations();
         slint::platform::update_timers_and_animations();
     }
+    apps_old_asked(app, window, screen);
     if screen == "startup-confirm" {
         app.global::<ui::Startup>()
             .set_confirming_title("Update Notifier".into());

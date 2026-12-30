@@ -9,8 +9,14 @@ use std::time::{Duration, Instant};
 
 use okapi_rules::Language;
 use okapi_store::HistoryUnavailable;
+use okapi_tools::apps::debs::removal::DebService;
+use okapi_tools::apps::debs::{DebUnread, Debs};
+use okapi_tools::apps::kernels::OldKernel;
 use okapi_tools::apps::leftovers::InstalledPlaces;
 use okapi_tools::apps::old_versions::find;
+use okapi_tools::dpkg::Activity;
+use okapi_tools::dpkg::database::DebId;
+use okapi_tools::packages::packagekit::{Package, PackageKitError};
 use okapi_tools::packages::snapd::SnapdError;
 use serde_json::Value;
 use slint::Model as _;
@@ -23,9 +29,36 @@ use crate::cleaner::tests::{
     button, checkbox, press, seams_never_scanning, shows, shows_a_text_starting,
 };
 
+mod debs;
+
 const WAIT: Duration = Duration::from_secs(20);
 
-/// No snapd, no flatpak: nothing found.
+/// Neither dpkg nor PackageKit.
+struct NoDebs;
+
+impl DebService for NoDebs {
+    fn activity(&self) -> std::io::Result<Activity> {
+        Ok(Activity::Idle)
+    }
+
+    fn read(&self) -> Result<Debs, DebUnread> {
+        Err(DebUnread::Absent)
+    }
+
+    fn resolve(&self, _: &[&str]) -> Result<Vec<Package>, PackageKitError> {
+        Err(PackageKitError::Absent)
+    }
+
+    fn simulate(&self, _: &[String]) -> Result<Vec<Package>, PackageKitError> {
+        Err(PackageKitError::Absent)
+    }
+
+    fn remove(&self, _: &[String], _: &dyn Fn(bool)) -> Result<(), PackageKitError> {
+        Err(PackageKitError::Absent)
+    }
+}
+
+/// No snapd, no flatpak, no dpkg: nothing found.
 pub(crate) fn inert() -> OldVersionSeams {
     OldVersionSeams {
         find: Arc::new(|stop| {
@@ -36,10 +69,12 @@ pub(crate) fn inert() -> OldVersionSeams {
                 }),
                 InstalledPlaces::new(PathBuf::from("/nonexistent"), Vec::new(), None),
                 Path::new("/nonexistent"),
+                &NoDebs,
                 stop,
             )
         }),
         retire: Arc::new(|_, _, _| false),
+        debs: Arc::new(NoDebs),
     }
 }
 
@@ -75,6 +110,7 @@ struct Fake {
     searches: Arc<AtomicUsize>,
     /// A removal waits for a word here before it ends, when set.
     held: Option<Arc<Mutex<mpsc::Receiver<()>>>>,
+    debs: Arc<dyn DebService>,
 }
 
 impl Fake {
@@ -87,6 +123,7 @@ impl Fake {
             asked: Arc::default(),
             searches: Arc::default(),
             held: None,
+            debs: Arc::new(NoDebs),
         }
     }
 
@@ -100,6 +137,7 @@ impl Fake {
                     Ok(listed()),
                     InstalledPlaces::new(searched.files.clone(), Vec::new(), None),
                     Path::new("/nonexistent"),
+                    &*searched.debs,
                     stop,
                 )
             }),
@@ -114,6 +152,7 @@ impl Fake {
                 }
                 removing.withheld
             }),
+            debs: Arc::clone(&self.debs),
         }
     }
 
@@ -129,6 +168,11 @@ fn read_once() {
 
 fn tab(window: &ui::AppWindow) -> ui::OldVersions<'_> {
     window.global::<ui::OldVersions>()
+}
+
+/// Whether the question before a removal is open.
+fn asking(window: &ui::AppWindow) -> bool {
+    tab(window).get_ask() != ui::OldAsk::None
 }
 
 fn read_until(window: &ui::AppWindow, done: impl Fn(&ui::AppWindow) -> bool) {
@@ -284,7 +328,7 @@ fn a_revision_says_since_when_the_one_in_use_is() {
     // has no day of the month.
     let (window, _) = on_page(inert(), writable());
     let line = |day, day_of_month| ui::OldVersionLine {
-        source: ui::AppSource::Snap,
+        kind: ui::OldCardKind::Snaps,
         revision: "29".into(),
         has_since: true,
         since: ui::Moment {
@@ -325,7 +369,7 @@ fn the_list_of_applications_shown_leaves_the_confirmation_the_keyboard() {
     tab(&window).invoke_toggle(0);
     tab(&window).invoke_retire();
     slint::platform::update_timers_and_animations();
-    assert!(tab(&window).get_confirming());
+    assert!(asking(&window));
     // A screen reader's action on the tabs, behind the confirmation.
     let apps = window.global::<ui::Apps>();
     apps.set_tab(ui::AppsTab::Installed);
@@ -335,7 +379,7 @@ fn the_list_of_applications_shown_leaves_the_confirmation_the_keyboard() {
     assert_eq!(apps.get_current(), current, "the list has no focus");
     press(&window, slint::platform::Key::Return);
     slint::platform::update_timers_and_animations();
-    assert!(!tab(&window).get_confirming(), "« Annuler » has it");
+    assert!(!asking(&window), "« Annuler » has it");
 }
 
 #[test]
@@ -352,10 +396,7 @@ fn nothing_goes_unchecked_and_what_is_checked_goes_once_confirmed_each_in_the_hi
     let recorded = writable();
     let (window, _) = on_page(fake.seams(), Arc::clone(&recorded));
     tab(&window).invoke_retire();
-    assert!(
-        !tab(&window).get_confirming(),
-        "nothing checked: nothing asked"
-    );
+    assert!(!asking(&window), "nothing checked: nothing asked");
     tab(&window).invoke_toggle(0);
     tab(&window).invoke_toggle(1);
     tab(&window).invoke_toggle(2);
@@ -367,7 +408,7 @@ fn nothing_goes_unchecked_and_what_is_checked_goes_once_confirmed_each_in_the_hi
     };
     assert_eq!(lines_enabled(), [Some(true); 3]);
     tab(&window).invoke_retire();
-    assert!(tab(&window).get_confirming());
+    assert!(asking(&window));
     slint::platform::update_timers_and_animations();
     assert_eq!(lines_enabled(), [Some(false); 3]);
     assert_eq!(
@@ -392,7 +433,7 @@ fn nothing_goes_unchecked_and_what_is_checked_goes_once_confirmed_each_in_the_hi
     assert_eq!(tab(&window).get_checked_now(), crate::shown::size(8192));
     assert_eq!(tab(&window).get_checked_later(), crate::shown::size(16384));
     tab(&window).invoke_cancel();
-    assert!(!tab(&window).get_confirming());
+    assert!(!asking(&window));
     assert!(
         fake.asked.lock().unwrap().is_empty(),
         "cancelled: nothing asked"
@@ -452,7 +493,7 @@ fn all_is_checked_then_unchecked_at_once_and_never_behind_the_confirmation() {
     assert_eq!(count(), 3, "a part checked: the rest is too");
     assert_eq!(all().accessible_checked(), Some(true));
     tab(&window).invoke_retire();
-    tab(&window).invoke_toggle_all(ui::AppSource::Snap);
+    tab(&window).invoke_toggle_all(ui::OldCardKind::Snaps);
     assert_eq!(count(), 3, "nothing changes behind the question");
     tab(&window).invoke_cancel();
     all().invoke_accessible_default_action();
@@ -472,7 +513,7 @@ fn the_cards_take_the_height_of_the_window_and_scroll_to_the_keyboard() {
     let (window, _) = on_page(inert(), writable());
     tab(&window).set_snaps(ModelRc::from(std::array::from_fn::<_, LINES, _>(|rank| {
         ui::OldVersionLine {
-            source: ui::AppSource::Snap,
+            kind: ui::OldCardKind::Snaps,
             revision: format!("r{rank}.").into(),
             ..ui::OldVersionLine::default()
         }
@@ -620,7 +661,7 @@ fn old_versions_wait_for_what_is_under_way_on_the_leftovers() {
     tab(&window).invoke_toggle(1);
     assert_eq!(tab(&window).get_checked_count(), 1, "refused until the yes");
     tab(&window).invoke_retire();
-    assert!(!tab(&window).get_confirming());
+    assert!(!asking(&window));
 
     leftovers.invoke_cancel();
     assert!(!tab(&window).get_busy());
@@ -797,10 +838,7 @@ fn an_uninstallation_and_a_removal_of_old_versions_never_run_together() {
         "none ticked while an uninstallation is open"
     );
     tab(&window).invoke_retire();
-    assert!(
-        !tab(&window).get_confirming(),
-        "refused while an uninstallation is open"
-    );
+    assert!(!asking(&window), "refused while an uninstallation is open");
 }
 
 #[test]
@@ -844,5 +882,61 @@ fn everything_gone_already_is_no_failure() {
         tab(&window).get_outcome(),
         ui::OldOutcome::None,
         "gone already: nothing to say but the list read again"
+    );
+}
+
+#[test]
+fn a_kernel_gone_writes_its_line_and_the_packages_one_for_all() {
+    let id = |name: &str| DebId {
+        name: name.to_owned(),
+        architecture: "amd64".to_owned(),
+        version: "44".to_owned(),
+    };
+    let kernel = OldKind::Kernel(OldKernel {
+        version: "7.0.0-44-generic".to_owned(),
+        shown: "7.0.0-44".to_owned(),
+        packages: vec![
+            id("linux-image-7.0.0-44-generic"),
+            id("linux-modules-7.0.0-44-generic"),
+        ],
+        bytes: 700,
+    });
+    let line = entry_of(&kernel, "7.0.0-44", 5);
+    assert_eq!(
+        (line.part, line.source),
+        (UninstallPart::OldKernel, PackageSource::Deb)
+    );
+    assert_eq!(
+        (line.name.as_str(), line.freed_bytes),
+        ("7.0.0-44", Some(700))
+    );
+    assert_eq!(line.packages.len(), 2);
+
+    let line = packages_entry(
+        &[
+            ("libsmall", Some(3)),
+            ("libbig", Some(9)),
+            ("libtiny", Some(1)),
+        ],
+        5,
+    );
+    assert_eq!(line.part, UninstallPart::UnneededPackage);
+    assert_eq!((line.name.as_str(), line.freed_bytes), ("libbig", Some(13)));
+    assert_eq!(line.packages, ["libsmall", "libbig", "libtiny"]);
+    let line = packages_entry(&[("libsmall", None), ("libbig", Some(9))], 5);
+    assert_eq!(line.freed_bytes, None, "a size is not known");
+}
+
+#[test]
+fn the_repair_removes_the_kernels_asked_first_when_there_are_some() {
+    assert_eq!(repair_command(&[]), "sudo apt --fix-broken install");
+    let kernels = [
+        "linux-image-7.0.0-42-generic",
+        "linux-modules-7.0.0-42-generic",
+    ]
+    .map(|name| PackageName::checked(name).unwrap());
+    assert_eq!(
+        repair_command(&kernels),
+        "sudo dpkg --remove linux-image-7.0.0-42-generic linux-modules-7.0.0-42-generic && sudo apt --fix-broken install"
     );
 }

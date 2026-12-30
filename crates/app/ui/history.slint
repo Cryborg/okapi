@@ -11,6 +11,7 @@ import { AppWords } from "apps.slint";
 import { ReceiptLine, Stat } from "receipt.slint";
 import { InstallWhy } from "updates-model.slint";
 import { AppSource } from "apps-model.slint";
+import { OldWords } from "old-versions.slint";
 import {
     DeletionLog, History, HistoryAdmin, HistoryKind, HistoryReading, HistoryRow, HistoryStop, RemovedPart, UpdatedShown, UpdateEnd,
     UpdateState,
@@ -32,6 +33,8 @@ global HistoryWords {
         if operation.kind == HistoryKind.uninstall {
             return operation.removed-part == RemovedPart.old-version ? @tr("Ancienne version retirée")
                 : operation.removed-part == RemovedPart.unused-runtime ? @tr("Environnement retiré")
+                : operation.removed-part == RemovedPart.old-kernel ? @tr("Ancien noyau retiré")
+                : operation.removed-part == RemovedPart.unneeded-package ? @tr("Paquets inutiles retirés")
                 : @tr("Désinstallation");
         }
         if operation.kind == HistoryKind.update {
@@ -42,6 +45,11 @@ global HistoryWords {
             return @tr("Nettoyage automatique");
         }
         return operation.stops.length > 0 ? @tr("Nettoyage arrêté") : @tr("Nettoyage");
+    }
+
+    // What went, by name.
+    pure public function removed-name(operation: HistoryRow) -> string {
+        operation.removed-part == RemovedPart.old-kernel ? OldWords.kernel(operation.name) : operation.name
     }
 
     // Whom an installation of updates updated.
@@ -166,9 +174,9 @@ global HistoryWords {
         if operation.kind == HistoryKind.uninstall {
             // Nothing freed yet, what snapd's cache gives back later said.
             if operation.later-known && operation.freed.whole == 0 && operation.freed.tenths == 0 {
-                return @tr("{} · {} rendus plus tard", operation.name, Words.size(operation.later));
+                return @tr("{} · {} rendus plus tard", removed-name(operation), Words.size(operation.later));
             }
-            return operation.freed-known ? @tr("{} · {}", operation.name, freed(operation)) : operation.name;
+            return operation.freed-known ? @tr("{} · {}", removed-name(operation), freed(operation)) : removed-name(operation);
         }
         if operation.kind == HistoryKind.update {
             return @tr("{} · {}", updated-name(operation), update-state(operation));
@@ -485,7 +493,7 @@ component UninstallDetail inherits VerticalLayout {
     padding-right: Theme.spacing-xl;
     spacing: Theme.spacing-s;
     Line {
-        text: @tr("{}, {}", operation.name, AppWords.source(operation.source));
+        text: @tr("{}, {}", HistoryWords.removed-name(operation), AppWords.source(operation.source));
     }
     Detail {
         text: operation.freed-known ? HistoryWords.freed(operation) : @tr("Espace libéré inconnu.");

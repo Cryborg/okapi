@@ -730,3 +730,45 @@ fn what_an_update_says_becomes_its_progress() {
         Vec::new()
     );
 }
+
+/// The body of the one `RemovePackages` that `ask` sends, refused then.
+fn removal_asked(ask: impl FnOnce(&PackageKit)) -> (u64, Vec<String>, bool, bool) {
+    let (connection, heard) = fake_bus::serving(|call| {
+        match call.header().member().map(zbus::names::MemberName::as_str) {
+            Some("CreateTransaction") => {
+                let path = zbus::zvariant::ObjectPath::try_from(TRANSACTION_PATH).unwrap();
+                fake_bus::reply(call, &path)
+            }
+            Some("GetNameOwner") => fake_bus::reply(call, &":1.7"),
+            Some("RemovePackages") => fake_bus::error(call, "org.example.Refused"),
+            _ => fake_bus::reply(call, &()),
+        }
+    });
+    ask(&PackageKit {
+        connection,
+        locale: "C".to_owned(),
+    });
+    let mut asked = heard
+        .try_iter()
+        .filter(|call| fake_bus::addressed(call)[3] == "RemovePackages");
+    let body = asked.next().unwrap().body().deserialize().unwrap();
+    assert!(asked.next().is_none(), "asked once");
+    body
+}
+
+#[test]
+fn a_removal_takes_nothing_beside_what_it_names_and_its_simulation_says_all() {
+    // Catches a simulation that removes, a removal that takes unseen what
+    // came to depend on it, or what is no longer needed with it.
+    let ids = vec!["old-lib;1;amd64;installed:ubuntu".to_owned()];
+    let simulated = removal_asked(|packagekit| {
+        let refused = packagekit.simulate_remove(&ids).unwrap_err();
+        assert!(refused.to_string().contains("Refused"), "{refused:?}");
+    });
+    assert_eq!(simulated, (4, ids.clone(), true, false));
+    let removed = removal_asked(|packagekit| {
+        let never = AtomicBool::new(false);
+        assert!(packagekit.remove_packages(&ids, &|_| {}, &never).is_err());
+    });
+    assert_eq!(removed, (0, ids, false, false));
+}

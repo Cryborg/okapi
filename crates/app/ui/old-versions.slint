@@ -1,19 +1,27 @@
-// The tab of the old versions the package managers keep: a snap's revisions
-// kept to go back to, and the flatpak runtimes no application uses. Nothing
-// is checked beforehand (invariant 5); what goes is named before the yes,
-// and removed by snapd or flatpak's helper, never by Okapi.
+// The tab of what the package managers keep that nothing needs: the old
+// kernels, the packages no longer needed, a snap's revisions kept to go back
+// to, and the flatpak runtimes no application uses. Nothing is checked
+// beforehand (invariant 5); what goes is named before the yes, and removed by
+// PackageKit, snapd or flatpak's helper, never by Okapi.
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { ActionButton, AllCheck, Banner, ButtonKind, Card, CheckMark, Detail, FocusRing, Icon, ModalFrame, ProgressBar, SilentDetail } from "widgets.slint";
+import {
+    ActionButton, AllCheck, Badge, Banner, ButtonKind, Card, CheckMark, CommandToCopy, Detail, FocusRing, Icon, LineScroll, LoadingWheel,
+    ModalFrame, ProgressBar, ScrollKeys, SilentDetail,
+} from "widgets.slint";
 import { CheckState, Words } from "cleaner-model.slint";
 import { DayKind } from "dashboard-model.slint";
 import { DashboardWords } from "dashboard-widgets.slint";
-import { AppSource, OldOutcome, OldRoom, OldVersionLine, OldVersions } from "apps-model.slint";
+import {
+    KeptKernelLine, KeptReason, OldAsk, OldCardKind, OldDebs, OldOutcome, OldRoom, OldVersionLine, OldVersions,
+} from "apps-model.slint";
 
 export global OldWords {
-    // What a line says under its name: a snap's version in use, since when.
+    // What a line says under its name, a kernel nothing: a package's summary,
+    // a snap's version in use, since when.
     pure public function detail(line: OldVersionLine) -> string {
-        line.source == AppSource.snap
+        line.kind == OldCardKind.kernels || line.kind == OldCardKind.packages ? line.summary
+            : line.kind == OldCardKind.snaps
             ? (!line.has-since ? @tr("Révision {}", line.revision)
                 : line.since.day == DayKind.today ? @tr("Révision {} · version actuelle depuis aujourd'hui", line.revision)
                 : line.since.day == DayKind.yesterday ? @tr("Révision {} · version actuelle depuis hier", line.revision)
@@ -30,20 +38,52 @@ export global OldWords {
     }
 
     pure public function title(line: OldVersionLine) -> string {
-        line.source == AppSource.snap ? @tr("{}, version {}", line.name, line.version) : line.name
+        line.kind == OldCardKind.kernels ? kernel(line.name)
+            : line.kind == OldCardKind.snaps ? @tr("{}, version {}", line.name, line.version) : line.name
+    }
+
+    pure public function kernel(version: string) -> string {
+        @tr("Noyau {}", version)
+    }
+
+    pure public function kept(line: KeptKernelLine) -> string {
+        line.reason == KeptReason.running ? @tr("En cours")
+            : line.reason == KeptReason.newest ? @tr("Le plus récent")
+            : line.reason == KeptReason.fallback ? @tr("De secours")
+            : line.reason == KeptReason.held ? @tr("Retenu")
+            : @tr("Demandé par {}", line.needed-by)
+    }
+
+    pure public function icon(kind: OldCardKind) -> image {
+        kind == OldCardKind.kernels ? @image-url("../assets/icons/cpu.svg")
+            : kind == OldCardKind.snaps ? @image-url("../assets/icons/history.svg")
+            : @image-url("../assets/icons/package.svg")
+    }
+
+    pure public function interrupted() -> string {
+        @tr("Une installation précédente a été interrompue. Elle doit être terminée avant toute autre : lancez « sudo dpkg --configure -a » dans un terminal.")
+    }
+
+    pure public function busy() -> string {
+        @tr("Une autre installation est en cours. Réessayez dans un moment.")
     }
 }
 
 // One old version, ticked by a click, Space or Return.
 component OldRow inherits Rectangle {
     in property <OldVersionLine> line;
+    // In a list that has the keyboard for its lines; this one is current.
+    in property <bool> led;
+    in property <bool> focused;
     property <bool> toggles: !OldVersions.busy && !OldVersions.frozen;
-    height: Theme.app-row-height;
+    property <string> detail: OldWords.detail(line);
+    height: line.kind == OldCardKind.kernels ? Theme.old-kernel-height : Theme.app-row-height;
     accessible-role: list-item;
     accessible-checkable: true;
     accessible-checked: line.checked;
     accessible-enabled: root.toggles;
-    accessible-label: @tr("{}, {}, {}", OldWords.title(line), OldWords.detail(line), OldWords.size(line));
+    accessible-label: root.detail == "" ? @tr("{}, {}", OldWords.title(line), OldWords.size(line))
+        : @tr("{}, {}, {}", OldWords.title(line), root.detail, OldWords.size(line));
     accessible-action-default => {
         if root.toggles {
             OldVersions.toggle(line.index);
@@ -51,6 +91,7 @@ component OldRow inherits Rectangle {
     }
     forward-focus: keys;
     keys := FocusScope {
+        enabled: !root.led;
         key-pressed(event) => {
             if root.toggles && !event.repeat && (event.text == Key.Space || event.text == Key.Return) {
                 OldVersions.toggle(line.index);
@@ -66,7 +107,7 @@ component OldRow inherits Rectangle {
         }
     }
     FocusRing {
-        shown: keys.has-focus;
+        shown: keys.has-focus || root.focused;
         border-radius: Theme.radius-medium;
     }
     HorizontalLayout {
@@ -79,7 +120,7 @@ component OldRow inherits Rectangle {
             y: (parent.height - self.height) / 2;
         }
         Icon {
-            source: line.source == AppSource.snap ? @image-url("../assets/icons/history.svg") : @image-url("../assets/icons/package.svg");
+            source: OldWords.icon(line.kind);
             colorize: Theme.text-2;
             width: Theme.icon;
             height: Theme.icon;
@@ -94,9 +135,10 @@ component OldRow inherits Rectangle {
                 color: Theme.text;
                 overflow: elide;
             }
-            SilentDetail {
-                text: OldWords.detail(line);
+            if root.detail != "": SilentDetail {
+                text: root.detail;
                 overflow: elide;
+                wrap: no-wrap;
             }
         }
         Text {
@@ -114,25 +156,188 @@ component OldRow inherits Rectangle {
     }
 }
 
-// A card: its title, then all its lines.
+// A kernel that stays, and why: reached by the keyboard to be read, never
+// ticked.
+component KeptRow inherits Rectangle {
+    in property <KeptKernelLine> line;
+    in property <bool> last;
+    property <string> reason: OldWords.kept(line);
+    height: Theme.old-kept-height;
+    background: Theme.surface-2;
+    border-bottom-left-radius: root.last ? Theme.radius-large : 0;
+    border-bottom-right-radius: self.border-bottom-left-radius;
+    accessible-role: list-item;
+    accessible-label: @tr("{}, {}, gardé", OldWords.kernel(line.name), root.reason.to-lowercase());
+    forward-focus: keys;
+    keys := FocusScope { }
+    FocusRing {
+        shown: keys.has-focus;
+        border-radius: Theme.radius-medium;
+    }
+    HorizontalLayout {
+        // Under the icon of the lines that have a box.
+        padding-left: Theme.spacing-l + Theme.checkbox + Theme.spacing-m;
+        padding-right: Theme.spacing-l;
+        spacing: Theme.spacing-m;
+        Icon {
+            source: OldWords.icon(OldCardKind.kernels);
+            colorize: Theme.text-2;
+            width: Theme.icon;
+            height: Theme.icon;
+            y: (parent.height - self.height) / 2;
+        }
+        SilentDetail {
+            horizontal-stretch: 1;
+            text: OldWords.kernel(line.name);
+            vertical-alignment: center;
+            overflow: elide;
+            wrap: no-wrap;
+        }
+        SilentDetail {
+            text: root.reason;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// A card's title, and what it says beside it.
+component CardHead inherits VerticalLayout {
+    in property <string> title;
+    HorizontalLayout {
+        padding: Theme.spacing-l;
+        spacing: Theme.spacing-m;
+        Text {
+            horizontal-stretch: 1;
+            text: root.title;
+            color: Theme.text;
+            font-weight: Theme.weight-semibold;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+        @children
+    }
+    Rectangle {
+        height: Theme.border-width;
+        background: Theme.border;
+    }
+}
+
+// The old kernels, those that stay under them, and how full `/boot` is.
+component KernelsCard inherits Card {
+    VerticalLayout {
+        CardHead {
+            title: @tr("Anciens noyaux");
+            if OldVersions.has-boot: Rectangle {
+                width: Theme.old-boot-width;
+                height: Theme.disk-bar-height;
+                cross-axis-self-alignment: center;
+                border-radius: Theme.radius-pill;
+                background: Theme.track;
+                clip: true;
+                Rectangle {
+                    x: 0;
+                    width: OldVersions.boot-part * parent.width;
+                    border-radius: parent.border-radius;
+                    background: Theme.size-bar;
+                }
+            }
+            if OldVersions.has-boot: Detail {
+                text: @tr("/boot : {} sur {}", Words.size(OldVersions.boot-used), Words.size(OldVersions.boot-total));
+                vertical-alignment: center;
+            }
+        }
+        VerticalLayout {
+            accessible-role: list;
+            accessible-label: @tr("Anciens noyaux");
+            for line in OldVersions.kernels: OldRow {
+                line: line;
+            }
+            for line[index] in OldVersions.kept-kernels: KeptRow {
+                line: line;
+                last: index == OldVersions.kept-kernels.length - 1;
+            }
+        }
+    }
+}
+
+// The packages, hundreds after some upgrades: only those in view are laid
+// out. By the keyboard too: the arrows move, Space or Enter ticks.
+component PackageLines inherits FocusScope {
+    in property <string> title;
+    // The current line, from the top of the window, for what scrolls around.
+    callback reached(top: length);
+    property <int> current;
+    // A list grown shorter keeps its line in it.
+    property <int> count: OldVersions.packages.length;
+    changed count => {
+        root.current = clamp(root.current, 0, max(0, root.count - 1));
+    }
+    height: min(root.count, Theme.old-packages-shown) * Theme.app-row-height;
+    accessible-role: list;
+    accessible-label: root.title;
+
+    function move(index: int) {
+        root.current = clamp(index, 0, max(0, root.count - 1));
+        view.content-y = LineScroll.showing(root.current, Theme.app-row-height, view.content-y, view.visible-height);
+        root.reached(root.absolute-position.y + view.content-y + root.current * Theme.app-row-height);
+    }
+
+    key-pressed(event) => {
+        if event.text == Key.DownArrow {
+            root.move(root.current + 1);
+            return accept;
+        }
+        if event.text == Key.UpArrow {
+            root.move(root.current - 1);
+            return accept;
+        }
+        if event.text == Key.Home {
+            root.move(0);
+            return accept;
+        }
+        if event.text == Key.End {
+            root.move(root.count - 1);
+            return accept;
+        }
+        if (event.text == Key.Space || event.text == Key.Return) && !event.repeat && root.count > 0
+            && !OldVersions.busy && !OldVersions.frozen {
+            OldVersions.toggle(OldVersions.packages[root.current].index);
+            return accept;
+        }
+        reject
+    }
+    changed has-focus => {
+        if self.has-focus {
+            root.move(root.current);
+        }
+    }
+
+    view := ListView {
+        for line[index] in OldVersions.packages: OldRow {
+            line: line;
+            led: true;
+            focused: root.has-focus && root.current == index;
+        }
+    }
+}
+
+// A card: its title, then its lines, given as children.
 component OldCard inherits Card {
     in property <string> title;
-    in property <[OldVersionLine]> lines;
+    // What its lines come to, beside its title when not empty.
+    in property <string> total;
+    in property <int> count;
     in property <CheckState> state;
     callback all-toggled();
     VerticalLayout {
-        HorizontalLayout {
-            padding: Theme.spacing-l;
-            spacing: Theme.spacing-m;
-            Text {
-                horizontal-stretch: 1;
-                text: root.title;
-                color: Theme.text;
-                font-weight: Theme.weight-semibold;
-                wrap: word-wrap;
+        CardHead {
+            title: root.title;
+            if root.total != "": Detail {
+                text: root.total;
+                vertical-alignment: center;
             }
             // A single line is its own « Tout cocher ».
-            if root.lines.length > 1: AllCheck {
+            if root.count > 1: AllCheck {
                 checked: root.state == CheckState.checked;
                 partial: root.state == CheckState.partial;
                 enabled: !OldVersions.busy && !OldVersions.frozen;
@@ -142,23 +347,30 @@ component OldCard inherits Card {
                 }
             }
         }
-        Rectangle {
-            height: Theme.border-width;
-            background: Theme.border;
-        }
-        VerticalLayout {
-            accessible-role: list;
-            accessible-label: root.title;
-            for line in root.lines: OldRow {
-                line: line;
-            }
-        }
+        @children
+    }
+}
+
+// The lines of a card, all laid out.
+component OldLines inherits VerticalLayout {
+    in property <string> title;
+    in property <[OldVersionLine]> lines;
+    accessible-role: list;
+    accessible-label: root.title;
+    for line in root.lines: OldRow {
+        line: line;
     }
 }
 
 export component OldVersionsView inherits VerticalLayout {
-    property <bool> listed: OldVersions.snaps.length + OldVersions.flatpaks.length > 0;
+    property <bool> listed: OldVersions.kernels.length + OldVersions.packages.length + OldVersions.snaps.length + OldVersions.flatpaks.length > 0;
     spacing: Theme.spacing-l;
+    if OldVersions.debs != OldDebs.read: Banner {
+        warning: true;
+        text: OldVersions.debs == OldDebs.interrupted ? OldWords.interrupted()
+            : OldVersions.debs == OldDebs.busy ? OldWords.busy()
+            : @tr("Les paquets devenus inutiles n'ont pas pu être cherchés. Le détail est dans le journal.");
+    }
     if OldVersions.snaps-unread: Banner {
         warning: true;
         text: @tr("Les anciennes versions des snaps n'ont pas pu être lues. Le détail est dans le journal.");
@@ -172,13 +384,14 @@ export component OldVersionsView inherits VerticalLayout {
         text: @tr("La recherche des anciennes versions n'a pas abouti. Le détail est dans le journal.");
     }
     if OldVersions.outcome != OldOutcome.none: Banner {
-        warning: OldVersions.outcome != OldOutcome.done || OldVersions.unrecorded || OldVersions.unpruned;
+        warning: OldVersions.outcome != OldOutcome.done || OldVersions.unrecorded || OldVersions.unpruned || OldVersions.also-removed != "";
         text: (OldVersions.outcome == OldOutcome.done
                 ? (OldVersions.removed == 1 ? @tr("Un élément retiré.") : @tr("{} éléments retirés.", OldVersions.removed))
             : OldVersions.outcome == OldOutcome.partly ? @tr("Retirés : {}. Gardés : {}. Le détail est dans le journal.", OldVersions.removed, OldVersions.kept)
             : OldVersions.outcome == OldOutcome.refused ? @tr("Rien n'a été retiré : les droits n'ont pas été donnés.")
             : OldVersions.outcome == OldOutcome.interrupted ? @tr("Le retrait s'est interrompu : la liste relue montre ce qui reste. Le détail est dans le journal.")
             : @tr("Rien n'a été retiré. Le détail est dans le journal."))
+            + (OldVersions.also-removed != "" ? @tr(" Le système a aussi retiré : {}.", OldVersions.also-removed) : "")
             + (OldVersions.unpruned ? @tr(" Flatpak n'a pas encore rendu la place des environnements.") : "")
             + (OldVersions.unrecorded ? @tr(" L'historique n'a pas pu tout garder.") : "");
         ActionButton {
@@ -191,9 +404,18 @@ export component OldVersionsView inherits VerticalLayout {
             }
         }
     }
-    if OldVersions.retiring: ProgressBar {
-        indeterminate: true;
-        label: @tr("Retrait en cours…");
+    if OldVersions.retiring: VerticalLayout {
+        property <string> waiting: @tr("Une autre installation est en cours : Okapi attend son tour.");
+        vertical-stretch: 0;
+        spacing: Theme.spacing-s;
+        ProgressBar {
+            indeterminate: true;
+            label: OldVersions.waiting ? parent.waiting : @tr("Retrait en cours…");
+        }
+        // The bar reads it.
+        if OldVersions.waiting: SilentDetail {
+            text: parent.waiting;
+        }
     }
     // The cards scroll together in the height left; the banners and the
     // button stay in place.
@@ -205,20 +427,46 @@ export component OldVersionsView inherits VerticalLayout {
             width: view.visible-width;
             alignment: start;
             spacing: Theme.spacing-l;
+            if OldVersions.kernels.length > 0: KernelsCard { }
+            if OldVersions.packages.length > 0: OldCard {
+                title: @tr("Paquets devenus inutiles");
+                total: @tr("{n} paquet, {}" | "{n} paquets, {}" % OldVersions.packages.length, Words.size(OldVersions.packages-total));
+                count: OldVersions.packages.length;
+                state: OldVersions.packages-state;
+                all-toggled => {
+                    OldVersions.toggle-all(OldCardKind.packages);
+                }
+                PackageLines {
+                    title: parent.title;
+                    reached(top) => {
+                        let above = top - view.absolute-position.y;
+                        let below = above + Theme.app-row-height - view.visible-height;
+                        view.content-y -= above < 0 ? above : max(0px, below);
+                    }
+                }
+            }
             if OldVersions.snaps.length > 0: OldCard {
                 title: @tr("Anciennes versions des snaps");
-                lines: OldVersions.snaps;
+                count: OldVersions.snaps.length;
                 state: OldVersions.snaps-state;
                 all-toggled => {
-                    OldVersions.toggle-all(AppSource.snap);
+                    OldVersions.toggle-all(OldCardKind.snaps);
+                }
+                OldLines {
+                    title: parent.title;
+                    lines: OldVersions.snaps;
                 }
             }
             if OldVersions.flatpaks.length > 0: OldCard {
                 title: @tr("Environnements flatpak inutilisés");
-                lines: OldVersions.flatpaks;
+                count: OldVersions.flatpaks.length;
                 state: OldVersions.flatpaks-state;
                 all-toggled => {
-                    OldVersions.toggle-all(AppSource.flatpak);
+                    OldVersions.toggle-all(OldCardKind.flatpaks);
+                }
+                OldLines {
+                    title: parent.title;
+                    lines: OldVersions.flatpaks;
                 }
             }
         }
@@ -234,7 +482,7 @@ export component OldVersionsView inherits VerticalLayout {
             }
         }
     }
-    if OldVersions.searched && !OldVersions.finding && !OldVersions.analysis-failed && !OldVersions.snaps-unread && !OldVersions.flatpaks-unread && OldVersions.snaps.length == 0 && OldVersions.flatpaks.length == 0: Card {
+    if OldVersions.searched && !OldVersions.finding && !OldVersions.analysis-failed && OldVersions.debs == OldDebs.read && !OldVersions.snaps-unread && !OldVersions.flatpaks-unread && !root.listed: Card {
         vertical-stretch: 1;
         VerticalLayout {
             alignment: center;
@@ -254,78 +502,255 @@ export component OldVersionsView inherits VerticalLayout {
     }
 }
 
-// Asked once before the daemons remove what is checked: each named, with
-// what it gives back and when. Closed by its buttons or Escape, never by a
-// click outside.
+// A line of the question: what goes, what a kernel is made of, or that it
+// goes with another, what it gives back.
+component GoingRow inherits Rectangle {
+    in property <OldVersionLine> line;
+    height: Theme.control-height;
+    touch := TouchArea { }
+    HorizontalLayout {
+        padding-left: Theme.spacing-m;
+        padding-right: Theme.spacing-m;
+        spacing: Theme.spacing-m;
+        name := Detail {
+            horizontal-stretch: 1;
+            text: OldWords.title(line);
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+            wrap: no-wrap;
+        }
+        if line.package-count > 0: Detail {
+            text: @tr("{n} paquet" | "{n} paquets" % line.package-count);
+            vertical-alignment: center;
+        }
+        if line.dependent: Badge {
+            text: @tr("En dépend");
+            tone: Theme.text-2;
+            tone-soft: Theme.surface;
+            accessible-role: AccessibleRole.text;
+            accessible-label: self.text;
+            cross-axis-self-alignment: center;
+        }
+        Detail {
+            text: OldWords.size(line);
+            color: line.room == OldRoom.shared ? Theme.text-2 : Theme.text;
+            font-weight: Theme.weight-semibold;
+            vertical-alignment: center;
+        }
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: Theme.border-width;
+        background: Theme.border;
+    }
+    if touch.has-hover && name.width < name.preferred-width: Tooltip {
+        text: @markdown("\{name.text}");
+    }
+}
+
+// The box a list of the question is in, its lines one control high. The
+// keyboard scrolls it when some are out of sight: all that goes can be read.
+component Sunken inherits FocusScope {
+    in property <string> label;
+    in property <int> count;
+    // Where its list is scrolled to.
+    in-out property <length> content-y;
+    property <length> visible-height: root.height - 2 * Theme.border-width;
+    property <length> content-height: root.count * Theme.control-height;
+    enabled: root.content-height > root.visible-height;
+    accessible-role: list;
+    accessible-label: root.label;
+    key-pressed(event) => {
+        let step = ScrollKeys.step(event, root.visible-height, root.content-height);
+        if step == 0px {
+            return reject;
+        }
+        root.content-y = clamp(root.content-y + step, root.visible-height - root.content-height, 0px);
+        accept
+    }
+    Rectangle {
+        background: Theme.surface-2;
+        border-width: Theme.border-width;
+        border-color: Theme.border;
+        border-radius: Theme.radius-medium;
+        clip: true;
+        @children
+    }
+    FocusRing {
+        shown: root.has-focus;
+        border-radius: Theme.radius-medium;
+    }
+}
+
+// Asked before the daemons remove what is checked. The packages are looked
+// at first: all that would go is named, with what it gives back and when, or
+// why nothing may go. Closed by its buttons or Escape, never by a click
+// outside.
 export component OldVersionsConfirm inherits ModalFrame {
-    label: question.text;
+    // The window has little height.
+    in property <bool> low;
+    property <int> most-shown: self.low ? Theme.old-going-shown-low : Theme.old-going-shown;
+    property <bool> checking: OldVersions.ask == OldAsk.checking;
+    property <bool> ready: OldVersions.ask == OldAsk.ready;
+    // The same height while the packages are looked at and once they were:
+    // nothing moves under the pointer.
+    property <length> looked-height: Theme.old-modal-height - (Theme.old-going-shown - self.most-shown) * Theme.control-height
+        - 2 * Theme.spacing-xl - Theme.spacing-l - Theme.control-height;
+    // Short, a title; else a sentence that is all the window says.
+    property <bool> titled: root.ready || OldVersions.ask == OldAsk.refused || OldVersions.ask == OldAsk.unfinished;
+    property <string> said: OldVersions.ask == OldAsk.refused ? @tr("Le système retirerait aussi des paquets utiles.")
+        : OldVersions.ask == OldAsk.unfinished ? @tr("Une installation est restée inachevée.")
+        : OldVersions.ask == OldAsk.interrupted ? OldWords.interrupted()
+        : OldVersions.ask == OldAsk.busy ? OldWords.busy()
+        : OldVersions.ask == OldAsk.failed ? @tr("Les paquets n'ont pas pu être vérifiés. Rien n'a été modifié. Le détail est dans le journal.")
+        : OldVersions.going.length == 1 ? @tr("Retirer un élément ?")
+        : @tr("Retirer {} éléments ?", OldVersions.going.length);
+    label: root.checking ? @tr("Vérification…") : root.said;
     escaped => {
         OldVersions.cancel();
     }
-    question := Text {
-        text: OldVersions.checked-count == 1 ? @tr("Retirer un élément ?")
-            : @tr("Retirer {} éléments ?", OldVersions.checked-count);
-        accessible-role: none;
-        color: Theme.text;
-        font-size: Theme.font-title;
-        font-weight: Theme.weight-semibold;
-        wrap: word-wrap;
-    }
-    // Each named: a few high, scrolled past.
-    ListView {
-        height: min(OldVersions.going.length, Theme.copies-shown) * Theme.control-height;
-        for line in OldVersions.going: HorizontalLayout {
-            height: Theme.control-height;
+    VerticalLayout {
+        min-height: root.checking || (root.ready && OldVersions.checked-debs) ? root.looked-height : 0;
+        alignment: root.checking ? center : start;
+        spacing: Theme.spacing-l;
+        if root.checking: HorizontalLayout {
+            alignment: center;
             spacing: Theme.spacing-m;
-            Detail {
-                horizontal-stretch: 1;
-                text: OldWords.title(line);
-                color: Theme.text;
-                vertical-alignment: center;
-                overflow: elide;
+            LoadingWheel {
+                turning: true;
+                width: Theme.icon;
+                height: Theme.icon;
+                cross-axis-self-alignment: center;
             }
-            Detail {
-                text: OldWords.size(line);
+            Text {
+                text: @tr("Vérification…");
+                // The window's own name.
+                accessible-role: none;
+                color: Theme.text;
+                font-size: Theme.font-heading;
+                font-weight: Theme.weight-semibold;
                 vertical-alignment: center;
             }
         }
-    }
-    if OldVersions.checked-snaps: Detail {
-        text: @tr("Vous ne pourrez plus revenir à ces versions. Les données de ces versions partent aussi, pour tous les comptes.");
-        wrap: word-wrap;
-    }
-    if OldVersions.has-now: Detail {
-        text: @tr("Libéré tout de suite : {}.", Words.size(OldVersions.checked-now));
-        wrap: word-wrap;
-    }
-    if OldVersions.has-later: Detail {
-        text: @tr("Rendu par snapd dans les 30 jours, ou par la ligne « Cache de Snap » du Nettoyeur : {}.", Words.size(OldVersions.checked-later));
-        wrap: word-wrap;
-    }
-    if OldVersions.has-about: Detail {
-        text: @tr("Environnements flatpak : environ {}.", Words.size(OldVersions.checked-about));
-        wrap: word-wrap;
-    }
-    if OldVersions.checked-runtimes && OldVersions.other-accounts: Detail {
-        text: @tr("D'autres comptes de cet ordinateur peuvent en avoir besoin.");
-        color: Theme.warning;
-        wrap: word-wrap;
-    }
-    Detail {
-        text: @tr("Votre mot de passe peut vous être demandé, parfois plusieurs fois.");
-        wrap: word-wrap;
+        if !root.checking: Text {
+            text: root.said;
+            // The window's name reads it.
+            accessible-role: none;
+            color: Theme.text;
+            font-size: root.titled ? Theme.font-title : Theme.font-label;
+            font-weight: root.titled ? Theme.weight-semibold : Theme.weight-regular;
+            wrap: word-wrap;
+        }
+        if root.ready: Sunken {
+            label: root.said;
+            count: OldVersions.going.length;
+            height: (OldVersions.checked-debs ? root.most-shown : min(OldVersions.going.length, root.most-shown)) * Theme.control-height + 2 * Theme.border-width;
+            ListView {
+                content-y <=> parent.content-y;
+                x: Theme.border-width;
+                y: Theme.border-width;
+                width: parent.width - 2 * Theme.border-width;
+                height: parent.height - 2 * Theme.border-width;
+                for line in OldVersions.going: GoingRow {
+                    line: line;
+                }
+            }
+        }
+        if root.ready: VerticalLayout {
+            spacing: Theme.spacing-s;
+            if OldVersions.has-freed: Detail {
+                text: @tr("Place libérée : environ {}.", Words.size(OldVersions.freed));
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            if OldVersions.checked-packages: Detail {
+                text: @tr("Un logiciel installé à la main peut encore en avoir besoin.");
+                wrap: word-wrap;
+            }
+            if OldVersions.checked-snaps: Detail {
+                text: @tr("Vous ne pourrez plus revenir à ces versions. Les données de ces versions partent aussi, pour tous les comptes.");
+                wrap: word-wrap;
+            }
+            if OldVersions.has-now: Detail {
+                text: @tr("Libéré tout de suite : {}.", Words.size(OldVersions.checked-now));
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            if OldVersions.has-later: Detail {
+                text: @tr("Rendu par snapd dans les 30 jours, ou par la ligne « Cache de Snap » du Nettoyeur : {}.", Words.size(OldVersions.checked-later));
+                wrap: word-wrap;
+            }
+            if OldVersions.has-about: Detail {
+                text: @tr("Environnements flatpak : environ {}.", Words.size(OldVersions.checked-about));
+                wrap: word-wrap;
+            }
+            if OldVersions.checked-runtimes && OldVersions.other-accounts: Detail {
+                text: @tr("D'autres comptes de cet ordinateur peuvent en avoir besoin.");
+                color: Theme.warning;
+                wrap: word-wrap;
+            }
+            Detail {
+                text: @tr("Votre mot de passe peut vous être demandé, parfois plusieurs fois.");
+                wrap: word-wrap;
+            }
+        }
+        if OldVersions.ask == OldAsk.refused: Detail {
+            text: @tr("Rien n'a été modifié.");
+        }
+        if OldVersions.ask == OldAsk.refused: Sunken {
+            label: root.said;
+            count: OldVersions.useful.length;
+            height: min(OldVersions.useful.length, root.most-shown) * Theme.control-height + 2 * Theme.border-width;
+            ListView {
+                content-y <=> parent.content-y;
+                x: Theme.border-width;
+                y: Theme.border-width;
+                width: parent.width - 2 * Theme.border-width;
+                height: parent.height - 2 * Theme.border-width;
+                for name in OldVersions.useful: HorizontalLayout {
+                    height: Theme.control-height;
+                    padding-left: Theme.spacing-m;
+                    padding-right: Theme.spacing-m;
+                    Detail {
+                        text: name;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        wrap: no-wrap;
+                    }
+                }
+            }
+        }
+        if OldVersions.ask == OldAsk.unfinished: Detail {
+            text: OldVersions.repair-removes-kernels ? @tr("Lancez cette commande dans un terminal. Elle retire les noyaux cochés, puis termine l'installation :")
+                : @tr("Lancez cette commande dans un terminal :");
+            wrap: word-wrap;
+        }
+        if OldVersions.ask == OldAsk.unfinished: CommandToCopy {
+            command: OldVersions.repair-command;
+            subject: root.said;
+            widest: root.width - 2 * Theme.spacing-xl - Theme.spacing-s - Theme.copy-width;
+            copied => {
+                OldVersions.copied();
+            }
+        }
     }
     HorizontalLayout {
         alignment: end;
         spacing: Theme.spacing-s;
         cancel := ActionButton {
-            text: @tr("Annuler");
-            kind: ButtonKind.ghost;
+            text: root.checking || root.ready ? @tr("Annuler") : @tr("Fermer");
+            kind: root.checking || root.ready ? ButtonKind.ghost : ButtonKind.secondary;
             clicked => {
                 OldVersions.cancel();
             }
         }
-        ActionButton {
+        // Its place kept while the packages are looked at: a click on
+        // « Annuler » never falls on it.
+        if root.checking || root.ready: ActionButton {
+            visible: root.ready;
+            enabled: root.ready;
             text: @tr("Retirer");
             kind: ButtonKind.danger;
             clicked => {

@@ -4,7 +4,9 @@
 //! application uses ([`flatpak::unused`]). Each is named, with the room it
 //! gives back, and removed by its own daemon once the user says yes: snapd
 //! on its socket (one revision at a time), flatpak's system helper on the
-//! system bus. Nothing is removed by Okapi, nothing is run (invariant 4).
+//! system bus. The old kernels and the packages no longer needed ([`debs`])
+//! are found with them, and go by [`removal`] alone. Nothing is removed by
+//! Okapi, nothing is run (invariant 4).
 //! An old version is known by an identifier of the report that found it
 //! (invariant 1), and is asked to go only if, read again, it still is what
 //! was shown.
@@ -14,8 +16,11 @@
 //! than the one in use (left by a revert); never a kernel's or a gadget's (a boot falls back
 //! on them). Its file is a hard link snapd's download cache shares: the
 //! room comes back once the cache lets it go, when snapd decides.
+//!
+//! [`debs`]: crate::apps::debs
+//! [`removal`]: crate::apps::debs::removal
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -23,15 +28,20 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use okapi_engine::report_nonce;
+use okapi_platform::Space;
 use serde_json::Value;
 
+use crate::apps::debs::removal::DebService;
+use crate::apps::debs::{DebUnread, OrphanPackage};
 use crate::apps::flatpak::unused::{BLOCK_BYTES, UnusedRuntime, about_bytes, unused_runtimes};
 use crate::apps::flatpak::{FlatpakRef, presence};
+use crate::apps::kernels::{KeptKernel, OldKernel};
 use crate::apps::leftovers::InstalledPlaces;
 use crate::apps::snap::{Revision, revisions_by_name};
 use crate::apps::system::{followed, why_flatpak, why_snapd};
 use crate::apps::uninstall::Why;
 use crate::packages::flatpak::{FlatpakError, RuntimeEnd, SystemHelper};
+use crate::packages::packagekit::PackageId;
 use crate::packages::snapd::{Snapd, SnapdError, is_revision};
 
 /// How long snapd's removal of a revision is followed once the rights are
@@ -94,6 +104,8 @@ pub struct OldRuntime {
 pub enum OldKind {
     Revision(SnapRevision),
     Runtime(OldRuntime),
+    Kernel(OldKernel),
+    Package(OrphanPackage),
 }
 
 /// The identifier of an old version, valid only in the report that gave it.
@@ -157,12 +169,23 @@ pub enum OldReading {
     Unread(String),
 }
 
+/// What is told of the packages beside those that may go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DebsAside {
+    /// The kernels that stay, the newest first.
+    pub kept: Vec<KeptKernel>,
+    /// The space of `/boot`, when it is a file system of its own.
+    pub boot: Option<Space>,
+}
+
 /// What a search found.
 #[derive(Debug)]
 pub struct OldVersions {
     pub report: OldVersionReport,
     pub snaps: OldReading,
     pub flatpaks: OldReading,
+    /// Or why none of the packages is proposed.
+    pub debs: Result<DebsAside, DebUnread>,
     /// The runtimes of the user's own installation no application uses:
     /// never proposed (no service changes it), only counted.
     pub for_account_only: usize,
@@ -304,16 +327,60 @@ fn other_accounts(accounts: &Path) -> bool {
     }
 }
 
+/// What `service` says may go of the packages, each told by `PackageKit`:
+/// without it, none could go, none is proposed.
+fn unneeded(service: &dyn DebService) -> Result<(Vec<OldKind>, DebsAside), DebUnread> {
+    let debs = service.read()?;
+    let mut orphans = debs.orphans;
+    let kernels = debs.kernels.offered;
+    let names: Vec<&str> = kernels
+        .iter()
+        .flat_map(|kernel| &kernel.packages)
+        .chain(orphans.iter().map(|orphan| &orphan.id))
+        .map(|id| id.name.as_str())
+        .collect();
+    if !names.is_empty() {
+        let told = service.resolve(&names).map_err(|error| {
+            tracing::warn!(%error, "the packages not told by PackageKit: none proposed");
+            if error.busy() {
+                DebUnread::Busy
+            } else {
+                DebUnread::Failed(error.to_string())
+            }
+        })?;
+        let summaries: HashMap<&str, &str> = told
+            .iter()
+            .filter_map(|package| Some((PackageId::parse(&package.id)?.name, &*package.summary)))
+            .collect();
+        for orphan in &mut orphans {
+            if let Some(summary) = summaries.get(orphan.id.name.as_str()) {
+                (*summary).clone_into(&mut orphan.summary);
+            }
+        }
+    }
+    let kinds = kernels
+        .into_iter()
+        .map(OldKind::Kernel)
+        .chain(orphans.into_iter().map(OldKind::Package))
+        .collect();
+    let aside = DebsAside {
+        kept: debs.kernels.kept,
+        boot: debs.boot,
+    };
+    Ok((kinds, aside))
+}
+
 /// What snapd's revisions (`listed`, its `/v2/snaps?select=all` answer) and
 /// flatpak's installations of `places` keep that no application needs,
 /// the persons of this system read from `accounts`; the runtimes measured
-/// until `stop` is set. Okapi confined sees neither as the system holds
-/// them: both unread.
+/// until `stop` is set; and the packages `service` says nothing needs.
+/// Okapi confined sees none of them as the system holds them: all unread.
 #[must_use]
 pub fn find(
     listed: Result<Value, SnapdError>,
     places: InstalledPlaces,
     accounts: &Path,
+    service: &dyn DebService,
     stop: &AtomicBool,
 ) -> OldVersions {
     let _span = tracing::info_span!("old_versions").entered();
@@ -321,8 +388,13 @@ pub fn find(
     let mut versions = Vec::new();
     let unread_confined = places.confined.as_ref().map(|mark| {
         tracing::warn!(mark, "Okapi runs confined: no old version proposed");
-        OldReading::Unread(format!("Okapi runs confined ({mark})"))
+        format!("Okapi runs confined ({mark})")
     });
+    let debs = match &unread_confined {
+        Some(why) => Err(DebUnread::Failed(why.clone())),
+        None => unneeded(service),
+    };
+    let unread_confined = unread_confined.map(OldReading::Unread);
     let snaps = match (&unread_confined, listed) {
         (Some(unread), _) => unread.clone(),
         (None, Err(SnapdError::Absent { .. })) => OldReading::Absent,
@@ -366,6 +438,10 @@ pub fn find(
             Err(why) => OldReading::Unread(why),
         }
     };
+    let debs = debs.map(|(kinds, aside)| {
+        versions.extend(kinds);
+        aside
+    });
     let other_accounts = other_accounts(accounts);
     let versions: Vec<OldVersion> = versions
         .into_iter()
@@ -379,6 +455,7 @@ pub fn find(
         proposed = versions.len(),
         ?snaps,
         ?flatpaks,
+        debs_unread = ?debs.as_ref().err(),
         for_account_only,
         other_accounts,
         "old versions found"
@@ -391,6 +468,7 @@ pub fn find(
         },
         snaps,
         flatpaks,
+        debs,
         for_account_only,
         other_accounts,
     }
@@ -419,7 +497,8 @@ const fn stops_the_rest(why: &Why) -> bool {
 
 /// Asks the daemons to remove the old versions `ids` of `report`, each read
 /// again first: snapd's revisions one at a time, then flatpak's runtimes;
-/// `told` hears each as it ends. An identifier of another report asks
+/// `told` hears each as it ends. The packages are not theirs: passed over
+/// ([`retire_debs`](crate::apps::debs::removal::retire_debs)). An identifier of another report asks
 /// nothing at all (invariant 1). Never called on the interface's thread:
 /// polkit may wait for the user. Whether runtimes went while their room is
 /// not given back (flatpak's helper did not prune its repository). A
@@ -469,6 +548,10 @@ pub fn retire(
         .filter_map(|version| match &version.kind {
             OldKind::Runtime(runtime) => Some((*version, runtime)),
             OldKind::Revision(_) => None,
+            OldKind::Kernel(_) | OldKind::Package(_) => {
+                tracing::warn!(kind = ?version.kind, "a package asked of snapd and flatpak: passed over");
+                None
+            }
         })
         .collect();
     !runtimes.is_empty() && retire_runtimes(&report.places, &runtimes, helper, told)
@@ -625,7 +708,7 @@ fn retire_runtimes(
         .iter()
         .filter_map(|version| match &version.kind {
             OldKind::Runtime(runtime) => Some(runtime.reference.to_string()),
-            OldKind::Revision(_) => None,
+            OldKind::Revision(_) | OldKind::Kernel(_) | OldKind::Package(_) => None,
         })
         .collect();
     let removed = helper.remove_runtimes(&references, &|rank, end| {

@@ -2,6 +2,9 @@
 //! apt and the kernel say, and never written. All or nothing: a file not
 //! read, or not whole, may be the one that says a package still serves.
 
+#[cfg(target_os = "linux")]
+pub mod removal;
+
 use std::collections::{BTreeSet, HashSet};
 use std::fmt::Display;
 use std::fs;
@@ -15,7 +18,10 @@ use okapi_platform::Space;
 use super::kernels::{Kernels, kernels};
 use super::orphans::{Roots, asked_by, orphans};
 use super::{DebPlaces, DebState, deb_state};
-use crate::dpkg::{self, Activity, database, database::DebId};
+use crate::dpkg::{
+    self, Activity, database,
+    database::{DebId, Status},
+};
 use crate::packages::apt_patterns;
 
 const RUNNING_KERNEL: &str = "/proc/sys/kernel/osrelease";
@@ -57,6 +63,8 @@ pub struct Debs {
     pub orphans: Vec<OrphanPackage>,
     /// The space of `/boot`, when it is a file system of its own.
     pub boot: Option<Space>,
+    /// dpkg's state, all this comes from.
+    pub(crate) status: Status,
 }
 
 /// A package nothing needs any more.
@@ -65,6 +73,9 @@ pub struct OrphanPackage {
     pub id: DebId,
     /// As its package says, when it does.
     pub bytes: Option<u64>,
+    /// What it is, in a line, when it is told: dpkg's state does not say it
+    /// in the user's language.
+    pub summary: String,
 }
 
 /// The packages no longer needed and the old kernels of `places`.
@@ -126,6 +137,7 @@ pub fn read(places: &DebPlaces) -> Result<Debs, DebUnread> {
             .map(|package| OrphanPackage {
                 id: package.id(),
                 bytes: package.installed_bytes,
+                summary: String::new(),
             })
             .collect()
     } else {
@@ -154,6 +166,7 @@ pub fn read(places: &DebPlaces) -> Result<Debs, DebUnread> {
         kernels,
         orphans,
         boot: own_space(&boot, &places.root),
+        status,
     })
 }
 
@@ -173,11 +186,16 @@ fn complete(unreadable_lists: usize) -> Result<(), DebUnread> {
     Ok(())
 }
 
-/// Which of the two a dpkg with updates left is.
-fn busy_or_cut_short(places: &DebPlaces) -> DebUnread {
+/// What dpkg and apt are doing.
+fn activity(places: &DebPlaces) -> io::Result<Activity> {
     let lock_files = dpkg::LOCK_FILES.map(|file| places.under(file));
     let lock_files = lock_files.each_ref().map(PathBuf::as_path);
-    match dpkg::activity(&places.dpkg, &lock_files, &places.under(dpkg::PROC_LOCKS)) {
+    dpkg::activity(&places.dpkg, &lock_files, &places.under(dpkg::PROC_LOCKS))
+}
+
+/// Which of the two a dpkg with updates left is.
+fn busy_or_cut_short(places: &DebPlaces) -> DebUnread {
+    match activity(places) {
         Ok(Activity::CutShort) => {
             tracing::warn!("dpkg was cut short: it must finish first");
             DebUnread::Interrupted

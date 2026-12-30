@@ -36,6 +36,7 @@ RESTORE_INTO = "Restaurer dans…"
 # The desktop's folder chooser: Files draws it, for the portal.
 CHOOSER = "nautilus"
 CHOOSE = r"^(Sélectionner|Ouvrir|Choisir)$"
+BACK = "En arrière"
 CHOOSER_TIMEOUT_SECONDS = 30
 # crates/app/src/folder_chooser.rs
 CHOSEN = "folder chosen"
@@ -241,6 +242,8 @@ def restore_into(bench: Bench, name: str, folder: str, said: str) -> None:
     bench.key("Ctrl+a")
     bench.type_text(common.expand_home(bench, folder))
     bench.key("Enter")
+    # Until it gets there, the chooser would give the folder it opened on.
+    chooser.wait(BACK, role="button", state="sensitive", timeout=CHOOSER_TIMEOUT_SECONDS)
     bench.screenshot("selecteur")
     chooser.click(pattern=CHOOSE, role="button")
     wait_traced(bench, CHOSEN, before)

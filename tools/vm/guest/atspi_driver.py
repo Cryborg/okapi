@@ -30,6 +30,8 @@ DEFAULT_TIMEOUT_SECONDS = 30.0
 SHELL_APPLICATION = "gnome-shell"
 ACTIVATING_ACTIONS = ("click", "press", "activate", "toggle", "default")
 CHECKABLE = "checkable"
+# Not `enabled`: GTK 4 never sets it, even on a button that answers.
+SENSITIVE = "sensitive"
 CHECKED = "checked"
 
 
@@ -213,8 +215,8 @@ def click(app_name: str, query: Query, index: int | None, timeout: float, settle
     wait_for(app_name, query, timeout)
     time.sleep(settle)
     node, entry = chosen(wait_for(app_name, query, timeout), index, query)
-    if "enabled" not in entry["states"]:
-        raise DriverError(f"{entry} is not enabled")
+    if SENSITIVE not in entry["states"]:
+        raise DriverError(f"{entry} is not {SENSITIVE}")
     action = activate(node)
     if CHECKABLE in entry["states"]:
         was = box_state(entry)

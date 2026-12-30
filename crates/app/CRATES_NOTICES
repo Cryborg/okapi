@@ -1451,7 +1451,7 @@ DEALINGS IN THE SOFTWARE.
 
 ================================================================================
 MIT License (MIT)
-Used by: bitflags 2.13.2, log 0.4.35, num-traits 0.2.19
+Used by: bitflags 2.13.2, log 0.4.35, num-traits 0.2.19, regex-automata 0.4.18, regex-syntax 0.8.11, regex 1.13.1
 ================================================================================
 
 Copyright (c) 2014 The Rust Project Developers

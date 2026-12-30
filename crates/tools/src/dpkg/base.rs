@@ -7,7 +7,7 @@ use super::database::DebPackage;
 
 /// The priorities of what a system has without anything asked for (`required`
 /// is [`DebPackage::system`]).
-const DEFAULT_PRIORITIES: [&str; 2] = ["important", "standard"];
+pub(crate) const DEFAULT_PRIORITIES: [&str; 2] = ["important", "standard"];
 /// The section of the packages an installer picks a kind of system by.
 const TASKS: &str = "tasks";
 const KERNEL_IMAGES: &str = "linux-image";
@@ -78,21 +78,11 @@ where
 
 #[cfg(test)]
 mod tests {
-    use super::super::database::parse_status;
+    use super::super::database::{parse_status, status_text};
     use super::*;
 
-    /// The packages of `text`, each `name|field|field...`.
     fn installed(packages: &[&str]) -> Vec<DebPackage> {
-        let paragraphs: Vec<String> = packages
-            .iter()
-            .map(|package| {
-                format!(
-                    "Package: {}\nStatus: install ok installed\nArchitecture: amd64\n",
-                    package.replace('|', "\n")
-                )
-            })
-            .collect();
-        parse_status(&paragraphs.join("\n")).installed
+        parse_status(&status_text(packages)).installed
     }
 
     fn sorted(packages: &[&str]) -> Vec<String> {

@@ -1,5 +1,7 @@
 //! Operating system abstractions, one trait per domain and one module per OS.
 
+#[cfg(target_os = "linux")]
+mod automatic;
 mod browser;
 mod directory;
 #[cfg(target_os = "linux")]
@@ -14,6 +16,8 @@ mod user_dirs;
 #[cfg(target_os = "linux")]
 mod variables;
 
+#[cfg(target_os = "linux")]
+pub use automatic::AUTOMATIC_TIMER_PATH;
 pub use browser::{CHROMIUM_LOCK, FIREFOX_LOCK, LockKind, lock_is_live};
 #[cfg(target_os = "linux")]
 pub use browser::{Holder, RunningBrowser, UnknownHolder, holder};

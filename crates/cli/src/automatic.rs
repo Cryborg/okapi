@@ -150,8 +150,10 @@ pub(crate) mod tests {
     use std::fs;
 
     use okapi_engine::KeepReason;
+    use okapi_platform::AUTOMATIC_TIMER_PATH;
 
     use super::*;
+    use crate::exit;
 
     /// The directories of a user who gave their consent, with settings and
     /// choices of their own.
@@ -303,5 +305,35 @@ pub(crate) mod tests {
             user.agreement(),
             Err(Refusal::Unreadable { path, .. }) if path == AutomaticConsent::path(&user.state)
         ));
+    }
+
+    /// The values `unit` gives `key`.
+    fn values<'a>(unit: &'a str, key: &str) -> Vec<&'a str> {
+        unit.lines()
+            .filter_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+            .collect()
+    }
+
+    /// The package installs the timer where Okapi looks for it, and its
+    /// service runs this command line, ends it as [`crate::interrupt`]
+    /// expects and takes its exit codes for what they say.
+    #[test]
+    fn the_packaged_units_run_the_automatic_cleaning() {
+        let package = include_str!("../../../packaging/linux/deb/assemble.sh");
+        assert!(package.contains(&format!("\nreadonly TIMER={AUTOMATIC_TIMER_PATH}\n")));
+
+        let service = include_str!("../../../packaging/linux/okapi-automatic.service");
+        assert_eq!(values(service, "ExecStart"), ["/usr/bin/okapi automatic"]);
+        assert!(package.contains("\"$built/okapi\" \"$root/usr/bin/okapi\"\n"));
+        assert_eq!(values(service, "KillSignal"), ["SIGINT"]);
+        let no_failure = [
+            exit::PERMISSION_DENIED,
+            exit::PARTIAL,
+            exit::NOTHING_FOUND,
+            exit::INTERRUPTED,
+        ]
+        .map(|code| code.to_string())
+        .join(" ");
+        assert_eq!(values(service, "SuccessExitStatus"), [no_failure]);
     }
 }

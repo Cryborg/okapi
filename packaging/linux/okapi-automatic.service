@@ -1,0 +1,16 @@
+# No sandbox (PrivateTmp, PrivateUsers...): it would hide /tmp, and the locks
+# of the open browsers.
+[Unit]
+Description=Okapi automatic cleaning
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/okapi automatic
+Nice=19
+CPUSchedulingPolicy=idle
+IOSchedulingClass=idle
+# The only signal okapi ends cleanly on, what it removed kept in the history.
+KillSignal=SIGINT
+TimeoutStartSec=1h
+# Something kept or refused, nothing found, interrupted: no failure.
+SuccessExitStatus=3 4 5 130

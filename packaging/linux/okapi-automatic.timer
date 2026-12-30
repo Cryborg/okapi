@@ -1,0 +1,7 @@
+[Unit]
+Description=Okapi automatic cleaning
+
+[Timer]
+OnCalendar=weekly
+Persistent=true
+RandomizedDelaySec=15min

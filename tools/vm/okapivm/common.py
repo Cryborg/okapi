@@ -50,6 +50,7 @@ STORE_FILES = {
     "selections.json": STATE_DIRECTORY,
     "automatic.json": STATE_DIRECTORY,
     "seen-apps.json": STATE_DIRECTORY,
+    "storage-history.json": STATE_DIRECTORY,
 }
 USER_DIRS_FOLDER = "~/.config"
 USER_DIRS = "user-dirs.dirs"
@@ -132,6 +133,7 @@ SCROLL_SECONDS = 0.5
 SIDEBAR_GROUPS = {
     "Nettoyeur": "Nettoyage",
     "Espace disque": "Nettoyage",
+    "Évolution du disque": "Nettoyage",
     "Applications": "Logiciels",
     "Mises à jour": "Logiciels",
     "Moniteur": "Performances",

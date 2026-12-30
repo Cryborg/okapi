@@ -115,8 +115,8 @@ pub fn scan_watched(
 pub enum DefaultChoice {
     /// One of its rules is selected by default: chosen.
     Chosen,
-    /// None of its rules is (cache resets and maintenance operations, or no
-    /// rule at all): left to the user (invariant 5).
+    /// None of its rules is (cache resets, maintenance operations, what may
+    /// not come back, or no rule at all): left to the user (invariant 5).
     ToChoose,
 }
 
@@ -784,6 +784,187 @@ mod tests {
             entries
                 .iter()
                 .any(|entry| matches!(entry, RuleEntry::File(_)))
+        );
+    }
+
+    // Every rule checked by default, without the administrator: each was
+    // judged to remove only what is downloaded or built again, or to be worth
+    // nothing a month later. Its group may still be left unchecked (`unity`
+    // shares its root with a cache reset).
+    const CHECKED_SYSTEM: &[&str] = &[
+        "systemFile|X Session Errors|${HOME}/.xsession-errors.old",
+        "systemTarget|GNOME Tracker Cache (Legacy)|${CACHE}/tracker",
+        "systemTarget|GStreamer Cache|${CACHE}/gstreamer-1.0",
+        "systemTarget|Persistent Temp Files|/var/tmp",
+        "systemTarget|System Temp Files|/tmp",
+        "systemTarget|Thumbnail Cache|${CACHE}/thumbnails",
+        "systemTarget|User Temp Files|${TMPDIR}",
+    ];
+    const CHECKED_APPS: &[&str] = &[
+        "1password",
+        "antigravity",
+        "aws-cli",
+        "bitwarden",
+        "blender",
+        "bun",
+        "cargo",
+        "ccache",
+        "claude",
+        "claude-logs",
+        "codex-cache",
+        "codex-temp",
+        "composer",
+        "conda",
+        "cursor",
+        "davinci-resolve",
+        "discord",
+        "discord-canary",
+        "discord-ptb",
+        "electron",
+        "electron-builder",
+        "figma",
+        "gcloud",
+        "go",
+        "go-build",
+        "gradle",
+        "handbrake",
+        "heroic",
+        "homebrew",
+        "hyper",
+        "insomnia",
+        "itch",
+        "java-cache",
+        "krita",
+        "ledger-live",
+        "linear",
+        "lm-studio",
+        "loom",
+        "minecraft",
+        "node-gyp",
+        "notion",
+        "npm",
+        "obs",
+        "obsidian",
+        "pip",
+        "pipenv",
+        "poetry",
+        "postman",
+        "qbittorrent",
+        "ruby-gems",
+        "sccache",
+        "signal",
+        "slack",
+        "steam",
+        "teams",
+        "telegram",
+        "termius",
+        "thunderbird",
+        "todoist",
+        "transmission",
+        "typescript-typings",
+        "unity",
+        "vlc",
+        "vscode",
+        "vscode-cpptools",
+        "vscode-insiders",
+        "vscodium",
+        "whatsapp",
+        "windsurf",
+        "wine",
+        "yarn",
+        "zed",
+        "zoom",
+    ];
+    const CHECKED_CHROMIUM_BROWSERS: &[&str] = &[
+        "arc",
+        "brave",
+        "catsxp",
+        "chrome",
+        "chromium",
+        "cromite",
+        "edge",
+        "helium",
+        "opera",
+        "operaGX",
+        "supermium",
+        "thorium",
+        "vivaldi",
+    ];
+    const CHECKED_CHROMIUM_DIRECTORIES: &[&str] = &[
+        "Cache",
+        "Shared Dictionary/cache",
+        "component_crx_cache",
+        "extensions_crx_cache",
+    ];
+    const CHECKED_FIREFOX_BROWSERS: &[&str] =
+        &["firefox", "floorp", "librewolf", "waterfox", "zen"];
+    const CHECKED_FIREFOX_DIRECTORIES: &[&str] = &["cache2", "thumbnails"];
+
+    fn checked_as_judged() -> BTreeSet<String> {
+        let browsers = [
+            (CHECKED_CHROMIUM_BROWSERS, CHECKED_CHROMIUM_DIRECTORIES),
+            (CHECKED_FIREFOX_BROWSERS, CHECKED_FIREFOX_DIRECTORIES),
+        ]
+        .into_iter()
+        .flat_map(|(browsers, directories)| {
+            browsers.iter().flat_map(move |browser| {
+                directories
+                    .iter()
+                    .map(move |directory| format!("browser|{browser}|{directory}"))
+            })
+        });
+        CHECKED_SYSTEM
+            .iter()
+            .map(|&key| key.to_owned())
+            .chain(CHECKED_APPS.iter().map(|id| format!("app|{id}")))
+            .chain(browsers)
+            .collect()
+    }
+
+    /// What names a rule in the user's choices, or nothing for a rule that
+    /// plans no group of its own without a volume or a folder of the user's.
+    fn key_of(entry: &RuleEntry<'_>) -> Option<String> {
+        let origin = match entry {
+            RuleEntry::Target(target) => crate::report::Origin::of_target(target),
+            RuleEntry::File(target) => crate::report::Origin::SystemFile {
+                subcategory: target.subcategory().clone(),
+                path: target.path().clone(),
+            },
+            RuleEntry::App { file, rule } => crate::report::Origin::App {
+                file: *file,
+                id: rule.id().clone(),
+            },
+            RuleEntry::Browser {
+                browser, directory, ..
+            } => crate::report::Origin::Browser {
+                browser: browser.kind(),
+                directory: directory.directory().clone(),
+            },
+            RuleEntry::Custom(_) | RuleEntry::VolumeTrash(_) => return None,
+        };
+        Some(origin.key().join("|"))
+    }
+
+    #[test]
+    fn the_rules_checked_by_default_are_those_judged() {
+        let rules = RuleSet::embedded(Os::Linux).unwrap();
+        let checked: BTreeSet<String> = entries_of(&rules, &[])
+            .iter()
+            .filter(|entry| entry.is_selected_by_default() && entry.admin_origin().is_none())
+            .filter_map(key_of)
+            .collect();
+        let judged = checked_as_judged();
+        let new: Vec<_> = checked.difference(&judged).collect();
+        let gone: Vec<_> = judged.difference(&checked).collect();
+        assert!(
+            new.is_empty(),
+            "newly checked by default: {new:?}. Does everything each removes come back by itself, \
+             with nobody watching? If not or in doubt, mark it `mayHoldUserData`; if so, list it here."
+        );
+        assert!(
+            gone.is_empty(),
+            "no longer checked by default: {gone:?}. A key that changed loses the boxes the user \
+             unchecked: never rename an identifier, change the displayed text instead."
         );
     }
 

@@ -795,6 +795,31 @@ fn a_shared_root_is_walked_once_and_never_preselected_if_one_rule_resets_a_cache
     }
 }
 
+/// Debian's Steam: `~/.steam/steam` is a link to the folder that another
+/// path of the same rule names.
+#[cfg(unix)]
+#[test]
+fn a_cache_reached_through_a_link_and_directly_is_offered_once() {
+    let fixture = Fixture::new();
+    fixture.file("share/Steam/steamapps/shadercache/old", 1, 2 * HOUR);
+    std::os::unix::fs::symlink(fixture.path("share/Steam"), fixture.path("steam")).unwrap();
+    let rule = app(&format!(
+        r#"{{"id": "steam-shader-cache", "name": "Shaders", "paths": ["{}", "{}"], "cacheReset": true}}"#,
+        fixture.path("share/Steam/steamapps/shadercache").display(),
+        fixture.path("steam/steamapps/shadercache").display()
+    ));
+    let entries = vec![RuleEntry::App {
+        file: AppFile::Gaming,
+        rule: &rule,
+    }];
+    let report = Run::new(&fixture, entries).scan();
+    assert_eq!(report.groups().len(), 1);
+    assert_eq!(
+        offered_paths(&report),
+        [fixture.path("share/Steam/steamapps/shadercache/old")]
+    );
+}
+
 /// A root shaped like snapd's cache: a file only it names, another that an
 /// installed snap names too (outside the root), a settled directory holding
 /// one of each, and a settled directory of files of one name.

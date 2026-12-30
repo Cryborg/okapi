@@ -20,6 +20,7 @@ pub struct TargetDeletion {
     min_age: Option<AgeDays>,
     deep_recency_check: bool,
     cache_reset: bool,
+    may_hold_user_data: bool,
     keep_hard_linked: bool,
     trash: bool,
 }
@@ -101,12 +102,15 @@ impl CleanTarget {
     }
 
     /// Whether the target is selected before the user chooses: never for a
-    /// performance cache, a maintenance operation nor a trash, whose entries
-    /// go for good (invariant 5).
+    /// performance cache, a maintenance operation, a trash, whose entries
+    /// go for good (invariant 5), nor what may remove something that does not
+    /// come back.
     #[must_use]
     pub const fn is_selected_by_default(&self) -> bool {
         match &self.effect {
-            Effect::Delete(deletion) => !deletion.cache_reset && !deletion.trash,
+            Effect::Delete(deletion) => {
+                !deletion.cache_reset && !deletion.trash && !deletion.may_hold_user_data
+            }
             Effect::Maintenance { .. } => false,
         }
     }
@@ -145,6 +149,8 @@ struct RawCleanTarget {
     #[serde(default)]
     cache_reset: bool,
     #[serde(default)]
+    may_hold_user_data: bool,
+    #[serde(default)]
     keep_hard_linked: bool,
     #[serde(default)]
     trash: bool,
@@ -167,6 +173,9 @@ impl TryFrom<RawCleanTarget> for CleanTarget {
             Some(_) if raw.min_age_days.is_some() => return Err(action_conflict("minAgeDays")),
             Some(_) if raw.deep_recency_check => return Err(action_conflict("deepRecencyCheck")),
             Some(_) if raw.cache_reset => return Err(action_conflict("cacheReset")),
+            Some(_) if raw.may_hold_user_data => {
+                return Err(action_conflict("mayHoldUserData"));
+            }
             Some(_) if raw.keep_hard_linked => return Err(action_conflict("keepHardLinked")),
             Some(_) if raw.trash => return Err(action_conflict("trash")),
             Some(action) => Effect::Maintenance {
@@ -200,6 +209,7 @@ impl TryFrom<RawCleanTarget> for CleanTarget {
                     min_age: raw.min_age_days,
                     deep_recency_check: raw.deep_recency_check,
                     cache_reset: raw.cache_reset,
+                    may_hold_user_data: raw.may_hold_user_data,
                     keep_hard_linked: raw.keep_hard_linked,
                     trash: raw.trash,
                 })
@@ -348,6 +358,16 @@ mod tests {
     }
 
     #[test]
+    fn a_rule_that_may_hold_user_data_is_left_to_choose() {
+        let target = target(
+            r#"{"path": "${HOME}/.var/app", "subcategory": "Flatpak", "childSubdir": "cache",
+                "mayHoldUserData": true}"#,
+        )
+        .unwrap();
+        assert!(!target.is_selected_by_default());
+    }
+
+    #[test]
     fn a_maintenance_target_is_not_selected_and_cannot_also_delete() {
         let journal = target(
             r#"{"path": "/var/log/journal", "subcategory": "Journal", "needsAdmin": true,
@@ -366,6 +386,7 @@ mod tests {
             (r#""minAgeDays": 30"#, "minAgeDays"),
             (r#""deepRecencyCheck": true"#, "deepRecencyCheck"),
             (r#""cacheReset": true"#, "cacheReset"),
+            (r#""mayHoldUserData": true"#, "mayHoldUserData"),
             (r#""keepHardLinked": true"#, "keepHardLinked"),
         ] {
             let json = format!(

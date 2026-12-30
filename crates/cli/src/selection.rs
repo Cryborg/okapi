@@ -13,8 +13,8 @@ pub enum Decision {
     /// Shown, but outside the categories asked for.
     OutsideCategories,
     /// Never removed unless chosen: a cache reset, a maintenance operation,
-    /// a folder the user chose or the trash (invariant 5); a run never
-    /// chooses one.
+    /// a folder the user chose or the trash (invariant 5), or what may not
+    /// come back; a run never chooses one.
     NotPreselected,
     /// Its removal needs the administrator, through the privileged helper.
     NeedsAdmin,

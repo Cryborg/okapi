@@ -3,10 +3,12 @@
 Old files are planted for each kind of line left to the user: cache resets
 (fonts, shaders of Mesa, NVIDIA and Unity, Chromium's code and GPU caches,
 Firefox's startup cache), maintenances (Docker's build cache, uv, pnpm, the
-journal of systemd), the trash, a folder chosen in the settings; beside them,
+journal of systemd), the trash, a folder chosen in the settings, what may hold
+something that does not come back (JetBrains, Maven, Inkscape, the Flatpak
+applications' caches); beside them,
 a preselected thumbnail and pip cache. After the analysis, after a category's
 and a browser's checkbox, and after the rights, none of the former is checked
-while the latter are (INV-501 to 503). The old versions of snaps and the
+while the latter are (INV-501 to 503, 507). The old versions of snaps and the
 unused flatpak environments are offered unchecked, when the machine holds
 some (INV-503; the base image holds none). Choices kept in `selections.json` only ever uncheck: a valid file
 naming a rule that does not exist, then one forged to say « checked », check
@@ -50,6 +52,8 @@ CACHE_RESETS = ["Cache des polices", "Cache des shaders Mesa", "Cache des shader
                 "Cache du code", "Cache GPU", "Cache de démarrage"]
 MAINTENANCES = ["Cache de construction Docker", "Paquets uv inutilisés", "Paquets pnpm inutilisés"]
 TRASH = "Corbeille"
+# Rules that may remove what does not come back.
+USER_DATA = ["IDE JetBrains", "Cache de Maven", "Inkscape", "Cache des applications Flatpak"]
 ADMIN_LEFT = ["Journaux de systemd", "Cache des polices du système"]
 
 FILES = [
@@ -59,6 +63,10 @@ FILES = [
     "~/.cache/mesa_shader_cache/okapi-vm",
     "~/.cache/nvidia/GLCache/okapi-vm",
     "~/.cache/unity3d/okapi-vm",
+    "~/.cache/JetBrains/okapi-vm",
+    "~/.m2/repository/okapi-vm",
+    "~/.cache/inkscape/okapi-vm",
+    "~/.var/app/org.okapivm.Fake/cache/okapi-vm/entry",
     "~/.config/chromium/Default/Preferences",
     "~/.config/chromium/Default/Code Cache/js/okapi-vm",
     "~/.config/chromium/Default/GPUCache/data_0",
@@ -91,7 +99,7 @@ def run(bench: Bench) -> None:
 
     analyse(bench)
     bench.screenshot("resultats")
-    left = [*CACHE_RESETS, *MAINTENANCES, TRASH, CHOSEN_FOLDER]
+    left = [*CACHE_RESETS, *MAINTENANCES, *USER_DATA, TRASH, CHOSEN_FOLDER]
     check_states(bench, PRESELECTED, left, "after the analysis")
 
     for category in (APPLICATIONS, BROWSERS, CHROMIUM):
@@ -151,7 +159,8 @@ def check_states(bench: Bench, preselected: list[str], left: list[str], when: st
     for name in preselected:
         bench.check(checked(shown[name]), f"INV-501: the preselected « {name} » is checked {when}")
     for name in left:
-        entry = "INV-501" if name in CACHE_RESETS else "INV-502" if name in MAINTENANCES + ADMIN_LEFT else "INV-503"
+        entry = ("INV-501" if name in CACHE_RESETS else "INV-502" if name in MAINTENANCES + ADMIN_LEFT
+                 else "INV-507" if name in USER_DATA else "INV-503")
         bench.check(not checked(shown[name]), f"{entry}: « {name} » is unchecked {when}")
 
 
@@ -165,14 +174,31 @@ def toggle(bench: Bench, line: str) -> tuple[bool, bool]:
     it then says. A partial one reads « unchecked » to AT-SPI and stays so once
     clicked, which the driver's click takes for a click lost."""
     cleaner.to_top(bench)
-    before = selection(cleaner.row(bench, line))
-    bench.click_at(*bench.ui.center(bench.ui.node(line, role=cleaner.CHECK_BOX)))
+    box = shown_whole(bench, line)
+    before = selection(box)
+    bench.click_at(*bench.ui.center(box))
     deadline = time.monotonic() + TOGGLE_TIMEOUT_SECONDS
     while (now := selection(bench.ui.node(line, role=cleaner.CHECK_BOX))) == before:
         if time.monotonic() > deadline:
             raise ScenarioFailure(f"« {line} » still says {before} once clicked")
         time.sleep(TOGGLE_POLL_SECONDS)
     return now
+
+
+def shown_whole(bench: Bench, line: str) -> dict:
+    """The box of `line` wholly inside the list. `cleaner.row` stops at one drawn
+    across its bottom edge, whose middle a click at its pixels would miss."""
+    cleaner.row(bench, line)
+    results = bench.ui.node(cleaner.RESULTS_LIST, role="list-box")
+    place = bench.ui.center(results)
+    bottom = results["extents"][1] + results["extents"][3]
+    for _ in range(cleaner.LIST_PAGES):
+        box = bench.ui.node(line, role=cleaner.CHECK_BOX)
+        if box["extents"][1] + box["extents"][3] <= bottom:
+            return box
+        bench.scroll_at(*place, 1)
+        time.sleep(cleaner.LIST_SETTLE_SECONDS)
+    raise ScenarioFailure(f"« {line} » never came wholly into view")
 
 
 def toggle_twice(bench: Bench, line: str) -> None:

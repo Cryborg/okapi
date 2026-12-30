@@ -733,7 +733,11 @@ mod tests {
             .iter()
             .find(|rule| rule.id().to_string() == "steam-shader-cache")
             .unwrap();
-        let paths: Vec<_> = rule.template_paths().map(ToString::to_string).collect();
+        let paths: Vec<_> = rule
+            .template_paths()
+            .iter()
+            .map(ToString::to_string)
+            .collect();
         assert_eq!(
             paths,
             [

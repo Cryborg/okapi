@@ -85,8 +85,8 @@ pub struct Changes {
 struct Shown {
     /// What they take at each reading.
     sizes: Vec<u64>,
-    /// How many folders start or end at zero, where each may have weighed
-    /// anything too small to be kept.
+    /// How many times over what they take may be wrong by the size of a
+    /// folder too small to be kept, as some start or end at zero.
     unsure: u64,
 }
 
@@ -102,9 +102,8 @@ fn change(sizes: &[u64]) -> i64 {
 
 /// The line of `what`, which takes `sizes`, `below` of them shown already by
 /// other lines; `None` when what is left changed by less than `threshold`,
-/// which counts once for each line below that is unsure: a few folders
-/// cleaned until too small to be kept, what is left would seem to grow by
-/// all that remains of them.
+/// counted [`Shown::unsure`] times: a few folders cleaned until too small to
+/// be kept, what is left would seem to grow by all that remains of them.
 fn line(what: ChangedPart, sizes: &[u64], below: Option<&Shown>, threshold: u64) -> Option<Change> {
     let left = change(sizes).saturating_sub(below.map_or(0, |below| change(&below.sizes)));
     let unsure = below.map_or(0, |below| below.unsure);
@@ -189,11 +188,11 @@ impl StorageHistory {
         // A folder comes before those it holds: backwards, after them.
         for (folder, sizes) in self.folders.iter().rev() {
             let sizes = &sizes[start..];
-            let once_hidden = sizes.first() == Some(&0) || sizes.last() == Some(&0);
+            let hidden_at_an_end = sizes.first() == Some(&0) || sizes.last() == Some(&0);
             let below = shown.remove(folder.as_str()).map(|below| Shown {
-                // All that is not known of those it holds is in it, itself
-                // too small to be kept then.
-                unsure: if once_hidden { 1 } else { below.unsure },
+                // Too small to be kept at that end, it bounds all it holds
+                // there: unsure once, not once for each of them.
+                unsure: if hidden_at_an_end { 1 } else { below.unsure },
                 ..below
             });
             let what = if below.is_some() {
@@ -206,7 +205,7 @@ impl StorageHistory {
             let covered = if line.is_some() {
                 Some(Shown {
                     sizes: sizes.to_vec(),
-                    unsure: u64::from(once_hidden),
+                    unsure: u64::from(hidden_at_an_end),
                 })
             } else {
                 below

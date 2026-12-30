@@ -422,6 +422,30 @@ fn a_large_folder_new_or_gone_is_told_whole() {
 }
 
 #[test]
+fn a_large_folder_new_without_a_rest_hides_nothing_beside_it() {
+    assert_lines(&[(
+        "a file beside it",
+        &[],
+        &[
+            ("new", 100),
+            ("new/a", 50),
+            ("new/b", 25),
+            ("new/c", 12),
+            ("new/d", 11),
+        ],
+        125,
+        125,
+        vec![
+            (folder("new/a"), 50),
+            (ChangedPart::RestOfHome, 27),
+            (folder("new/b"), 25),
+            (folder("new/c"), 12),
+            (folder("new/d"), 11),
+        ],
+    )]);
+}
+
+#[test]
 fn what_changed_before_the_period_is_left_out() {
     let history = history(&[
         Taken {

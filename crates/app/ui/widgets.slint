@@ -151,10 +151,16 @@ export component ReadIconNote inherits IconLine {
     }
 }
 
-// The ring around the control that has the keyboard focus.
+// Whether the user's last key or press was on the keyboard, set by Rust.
+export global LastInput {
+    in-out property <bool> keyboard: true;
+}
+
+// The ring around the control that has the focus, for who uses the keyboard:
+// a press of the mouse gives the focus too, and shows none.
 export component FocusRing inherits Rectangle {
     in property <bool> shown;
-    border-width: shown ? Theme.focus-width : 0;
+    border-width: shown && LastInput.keyboard ? Theme.focus-width : 0;
     border-color: Theme.focus;
 }
 
@@ -658,10 +664,9 @@ export component ScrolledList inherits FocusScope {
         @children
     }
 
-    Rectangle {
+    FocusRing {
+        shown: root.has-focus;
         border-radius: root.ring-radius;
-        border-width: root.has-focus ? Theme.focus-width : 0;
-        border-color: Theme.focus;
     }
 }
 
@@ -725,10 +730,9 @@ export component ScrolledText inherits FocusScope {
         }
     }
 
-    Rectangle {
+    FocusRing {
+        shown: root.has-focus;
         border-radius: root.ring-radius;
-        border-width: root.has-focus ? Theme.focus-width : 0;
-        border-color: Theme.focus;
     }
 }
 

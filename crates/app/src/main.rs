@@ -286,9 +286,10 @@ fn say_okapi(window: &AppWindow) {
 }
 
 /// Tells `startup` each time `window` comes back to the front, which Slint
-/// says to the element with the focus alone; and tells `window` a side
-/// button of the mouse is held, before Slint hears of it. One function for
-/// both: winit's events have a single listener.
+/// says to the element with the focus alone; and tells `window`, before Slint
+/// hears of it, that a side button of the mouse is held, and whether the
+/// keyboard is in use. One function for all: winit's events have a single
+/// listener.
 fn hear_window_events(window: &AppWindow, startup: StartupScreen) {
     let shown = window.as_weak();
     window.window().on_winit_window_event(move |_, event| {
@@ -297,12 +298,40 @@ fn hear_window_events(window: &AppWindow, startup: StartupScreen) {
             winit::event::WindowEvent::MouseInput { state, button, .. } => {
                 if let Some(window) = shown.upgrade() {
                     window.set_side_button_held(state.is_pressed() && is_side_button(*button));
+                    window.global::<ui::LastInput>().set_keyboard(false);
+                }
+            }
+            // Those held as the window comes back are told as pressed.
+            winit::event::WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } if !is_modifier(&event.logical_key) => {
+                if let Some(window) = shown.upgrade() {
+                    window.global::<ui::LastInput>().set_keyboard(true);
                 }
             }
             _ => {}
         }
         EventResult::Propagate
     });
+}
+
+/// Whether `key` does nothing by itself, as the one held to go to another
+/// window.
+fn is_modifier(key: &winit::keyboard::Key) -> bool {
+    use winit::keyboard::{Key, NamedKey};
+    matches!(
+        key,
+        Key::Named(
+            NamedKey::Alt
+                | NamedKey::AltGraph
+                | NamedKey::Control
+                | NamedKey::Meta
+                | NamedKey::Shift
+                | NamedKey::Super
+        )
+    )
 }
 
 fn is_side_button(button: winit::event::MouseButton) -> bool {
@@ -619,6 +648,14 @@ mod tests {
     /// Invariant 4: the window frame `sctk-adwaita` draws on Wayland runs
     /// dbus-send, gsettings and fc-match. Slint's winit backend is patched
     /// not to bring it (`vendor/`); a Slint taken from crates.io again would.
+    #[test]
+    fn a_key_held_to_leave_the_window_is_no_use_of_the_keyboard() {
+        use winit::keyboard::{Key, NamedKey};
+        assert!(is_modifier(&Key::Named(NamedKey::Alt)));
+        assert!(!is_modifier(&Key::Named(NamedKey::Tab)));
+        assert!(!is_modifier(&Key::Character("a".into())));
+    }
+
     #[test]
     fn the_window_frame_that_runs_commands_is_never_built() {
         let lock = include_str!("../../../Cargo.lock");

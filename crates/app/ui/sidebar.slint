@@ -1,6 +1,6 @@
 import { Theme, Brand } from "theme.slint";
 import { ScrollView } from "std-widgets.slint";
-import { IconButton, MenuSurface } from "widgets.slint";
+import { FocusRing, IconButton, MenuSurface } from "widgets.slint";
 
 // The screens the sidebar leads to: only those that exist.
 export enum Page { home, cleaner, disk-usage, storage-history, duplicates, large-files, downloads, disk-health, apps, updates, monitor, startup, protection, history, trash-bin, settings, about }
@@ -77,10 +77,9 @@ component NavItem inherits Rectangle {
         }
     }
 
-    Rectangle {
+    FocusRing {
+        shown: keys.has-focus;
         border-radius: root.border-radius;
-        border-width: keys.has-focus ? Theme.focus-width : 0;
-        border-color: Theme.focus;
     }
 
     if root.folded && root.marked: current := Rectangle {

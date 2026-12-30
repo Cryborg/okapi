@@ -210,7 +210,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 |---|---|---|---|---|
 | INV-201 | Un fichier rajeuni entre analyse et nettoyage reste (`Recent`) | horloge +2 h, analyser, ssh `echo >> fichier` → gardé, raison « modifiées trop récemment » | `inv_age` | oui |
 | INV-202 | `touch -d` vers le passé ne vieillit pas : la date de changement d'inode compte | fichier neuf `touch -d '2 years ago'` → absent des résultats | `inv_age` | oui |
-| INV-203 | Un descendant profond rajeuni garde son dossier entier | `~/.cache/thumbnails/large/a/b/c`, vieilli ; analyser ; écrire dans `c` → dossier `large` entier là ; côté root, le helper refait l'analyse au nettoyage : le descendant rajeuni reste (« held back », `Recent`), ses vieux voisins partent un à un | `inv_age` | oui |
+| INV-203 | Un descendant profond rajeuni garde son dossier entier | `~/.cache/thumbnails/large/a/b/c`, vieilli ; analyser ; écrire dans `c` → dossier `large` entier là ; côté root, le helper refait l'analyse au nettoyage : le descendant rajeuni reste, compté trop récent sur « root walked » de `/var/crash`, ses vieux voisins partent un à un | `inv_age` | oui |
 | INV-204 | Un dossier changé à l'instant (extraction, verrou `mkdir`) n'est pas offert, ses vieilles entrées si | dossier vieilli puis `mkdir verrou` dedans avant l'analyse → entrées offertes, dossier non | `inv_age` | oui |
 | INV-205 | Liens physiques : un fichier lié ne rend pas l'autre récent | deux noms d'un même inode vieilli → les deux partent | `inv_age` | oui |
 | INV-206 | Root : âge sous le plancher de 1 h refusé même si les réglages disent 30 min | `minAgeMinutes:30`, fichier admin de 45 min → helper ne l'offre pas, aucune erreur | `inv_age` | oui |

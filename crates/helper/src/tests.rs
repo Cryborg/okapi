@@ -352,6 +352,45 @@ fn the_traces_never_tell_where_an_exclusion_leads() {
     assert!(!traces.contains(&identity), "{identity} in {traces}");
 }
 
+/// A file too recent is only counted on its root, a folder in use holding
+/// too many to name; a link, a refusal, is still named.
+#[test]
+fn what_is_too_recent_is_counted_and_any_other_refusal_named() {
+    let sandbox = Sandbox::new();
+    sandbox.file("var/crash/core.1");
+    std::os::unix::fs::symlink("nowhere", sandbox.path("var/crash/alias")).unwrap();
+    let rules = sandbox.rules(&[("var/crash", "Crash", true)]);
+    let traces = traces_of(|| {
+        let answer = operate(
+            Operation::Clean,
+            &sandbox.selection(&rules, &["var/crash"]),
+            &rules,
+            &sandbox.variables(),
+            ScanOptions::new(
+                SystemTime::now(),
+                Duration::from_hours(1),
+                Exclusions::none(),
+            ),
+            Ok(&machine()),
+            &Watch::none(),
+        );
+        assert_eq!(answer.exit(), Exit::Success, "{answer:?}");
+    });
+    assert!(
+        traces.lines().any(|line| line.contains("held back")
+            && line.contains("var/crash/alias")
+            && line.contains("reason=Link")),
+        "{traces}"
+    );
+    assert!(
+        traces
+            .lines()
+            .any(|line| line.contains("root walked") && line.contains("recent: 1,")),
+        "{traces}"
+    );
+    assert!(!traces.contains("core.1"), "{traces}");
+}
+
 /// A Linux target that needs the administrator and holds a variable, or
 /// runs a maintenance the helper does not do, could never be asked for: none
 /// does, so none is silently out of reach.

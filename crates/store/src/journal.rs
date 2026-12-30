@@ -55,7 +55,7 @@ const OKAPI_TARGETS: &str = "okapi";
 /// What a journal set aside is named after: `<name>.1`.
 const ROTATED_SUFFIX: &str = ".1";
 /// Beyond this size the journal starts afresh, the previous one kept aside
-/// (a full scan writes a few megabytes of detail).
+/// (a full scan writes under a megabyte).
 pub const ROTATION_SIZE: u64 = 64 * 1024 * 1024;
 /// What a run writes between two looks at where the journal's path leads.
 const LOOK_EVERY: u64 = 1024 * 1024;
@@ -90,7 +90,7 @@ pub enum Unavailable {
 }
 
 /// Sends every trace to the journal file `file_name` of the state directory
-/// (why each entry is held back included), and with `verbose` the detail to
+/// (why each entry is held back included, but those too recent, counted), and with `verbose` the detail to
 /// standard error too. Without a journal file the run goes on. Gives the
 /// journal's path and what became of the previous ones, to trace once the
 /// run's span is entered.

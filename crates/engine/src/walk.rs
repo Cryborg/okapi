@@ -656,7 +656,10 @@ impl Walker<'_, '_, '_, '_> {
     }
 
     fn held_back(&mut self, path: &Path, reason: HoldBack) -> Resolved {
-        tracing::trace!(path = ?path, ?reason, "held back");
+        // Counted by root: a working folder holds a hundred thousand of them.
+        if reason != HoldBack::Recent {
+            tracing::trace!(path = ?path, ?reason, "held back");
+        }
         self.walk.stats.count(reason);
         Resolved::held_back()
     }
@@ -715,7 +718,6 @@ impl Walker<'_, '_, '_, '_> {
         // lock taken with `mkdir`), even when everything in it is old: its old
         // entries are still offered one by one, the directory is not.
         if modified > self.context.cutoff {
-            tracing::trace!(path = ?path, "directory recent, offered entry by entry");
             self.walk.stats.recent += 1;
             return Resolved {
                 complete: false,

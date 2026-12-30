@@ -173,8 +173,9 @@ mod tests {
     use super::*;
     use crate::cleaner::Seams;
     use crate::cleaner::tests::{button, defaults, press, seams_never_scanning, shows};
+    use crate::folder_chooser::Chosen;
     use crate::saving::WRITE_CHECK;
-    use crate::settings::{Chosen, SettingsSeams};
+    use crate::settings::SettingsSeams;
     use crate::{Screens, ui};
 
     const NAME: &str = "Nettoyage automatique";

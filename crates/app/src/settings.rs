@@ -33,6 +33,7 @@ use okapi_store::{Replaced, Settings, Theme};
 use okapi_tools::duplicates::{Reference, ReferenceRefusal};
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
+use crate::folder_chooser::{self, ChooseFolder, Chosen};
 use crate::kept_automatic::{self, KeptAutomatic};
 use crate::saving::{LastWrite, Saver, WRITE_CHECK};
 use crate::shown::shown as count;
@@ -70,17 +71,6 @@ pub enum Unsaved {
     Failed,
 }
 
-/// What the folder chooser answered.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Chosen {
-    Folder(PathBuf),
-    Cancelled,
-    /// It could not be asked, or gave no folder (traced where it is known).
-    Unavailable,
-}
-
-/// Asks the user for a folder, in a window of the title given; answers once.
-pub type ChooseFolder = Rc<dyn Fn(String, Box<dyn FnOnce(Chosen)>)>;
 /// Asks the desktop for its theme; answers once, none when it cannot say.
 pub type DesktopTheme = Rc<dyn Fn(Box<dyn FnOnce(Option<Theme>)>)>;
 /// Writes the settings (first) in their directory (last), off the
@@ -158,7 +148,7 @@ impl SettingsSeams {
             state_directory: okapi_platform::state_directory(),
             automatic_installed: kept_automatic::timer_installed(),
             save: stored,
-            choose_folder: Rc::new(portal::choose_folder),
+            choose_folder: Rc::new(folder_chooser::choose_folder),
             desktop_theme: Rc::new(portal::desktop_theme),
             examine: Arc::new(examine),
             examine_folder: Arc::new(examine_folder),
@@ -177,60 +167,12 @@ fn stored(settings: &Settings, over: &Settings, directory: &Path) -> Written {
     }
 }
 
-/// The system's folder chooser and theme: the desktop portal.
+/// The system's theme: the desktop portal.
 #[cfg(target_os = "linux")]
 mod portal {
-    use std::cell::Cell;
-    use std::rc::Rc;
-
     use okapi_store::Theme;
 
-    use super::Chosen;
     use crate::portal;
-
-    /// Runs `asked` on the event loop, and gives what it answers to
-    /// `done`: `unavailable` when it cannot run.
-    fn answer<T: 'static>(
-        asked: impl Future<Output = T> + 'static,
-        done: Box<dyn FnOnce(T)>,
-        unavailable: T,
-    ) {
-        // Answered once: by the portal, or at once when it cannot be asked.
-        let done = Rc::new(Cell::new(Some(done)));
-        let answer_to = Rc::clone(&done);
-        let spawned = slint::spawn_local(async move {
-            let answer = asked.await;
-            if let Some(done) = answer_to.take() {
-                done(answer);
-            }
-        });
-        if let Err(error) = spawned {
-            tracing::error!(%error, "portal not asked: no event loop");
-            if let Some(done) = done.take() {
-                done(unavailable);
-            }
-        }
-    }
-
-    pub(super) fn choose_folder(title: String, done: Box<dyn FnOnce(Chosen)>) {
-        let asked = async move {
-            match portal::choose_folder(&title).await {
-                Ok(folder) => {
-                    tracing::info!(folder = %folder.display(), "folder chosen");
-                    Chosen::Folder(folder)
-                }
-                Err(portal::Refusal::Cancelled) => {
-                    tracing::info!("folder chooser closed by the user");
-                    Chosen::Cancelled
-                }
-                Err(refusal) => {
-                    tracing::warn!(%refusal, "folder chooser gave no folder");
-                    Chosen::Unavailable
-                }
-            }
-        };
-        answer(asked, done, Chosen::Unavailable);
-    }
 
     pub(super) fn desktop_theme(done: Box<dyn FnOnce(Option<Theme>)>) {
         let asked = async {
@@ -243,21 +185,14 @@ mod portal {
                 .ok()
                 .map(|dark| if dark { Theme::Dark } else { Theme::Light })
         };
-        answer(asked, done, None);
+        portal::answer(asked, done, None);
     }
 }
 
-/// Elsewhere, no portal yet: paths are typed, and the theme light.
+/// Elsewhere, no portal yet: the theme is light.
 #[cfg(not(target_os = "linux"))]
 mod portal {
     use okapi_store::Theme;
-
-    use super::Chosen;
-
-    pub(super) fn choose_folder(_title: String, done: Box<dyn FnOnce(Chosen)>) {
-        tracing::warn!("no folder chooser on this system");
-        done(Chosen::Unavailable);
-    }
 
     pub(super) fn desktop_theme(done: Box<dyn FnOnce(Option<Theme>)>) {
         tracing::warn!("desktop's colour scheme unknown on this system: light");

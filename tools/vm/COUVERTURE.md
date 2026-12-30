@@ -564,8 +564,9 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | CLV-005 | Un bouton désactivé est sauté par Tab | « Supprimer définitivement » sans la case → Tab ne s'y arrête pas | `keyboard_tour` | oui |
 | CLV-006 | Une touche maintenue n'active pas en boucle (bouton, titre de groupe) | QMP touche tenue 2 s → un seul basculement | `keyboard_tour` | oui |
 | CLV-007 | Listes défilantes : flèches, Page préc./suiv., Début, Fin | Historique, Licences | `keyboard_tour` | oui |
-| CLV-008 | Bandeaux lus à leur apparition (`live-region`) | Orca actif, journal d'Orca (`orca --debug`) → bandeau annoncé | `keyboard_orca` | partiel : lecture d'Orca à confirmer comme preuve fiable |
+| CLV-008 | Bandeaux lus à leur apparition (`live-region`) | Orca actif, journal d'Orca (`orca --debug`) → bandeau annoncé | `keyboard_orca` | oui |
 | CLV-009 | Noms et descriptions accessibles : chaque bouton à icône a un nom, chaque case son état, l'en-tête trié dit son sens | parcourir l'arbre de chaque page → aucun nœud interactif sans nom | `keyboard_tour` | oui |
+| CLV-010 | Doublons, Gros fichiers : la ligne où mène le clavier est lue, au premier passage et au retour sur l'écran ; les choix d'un filtre aussi | Orca actif, listes plus longues que l'écran, flèches, Début, Fin, Espace → une ligne `SPEECH OUTPUT` du journal d'Orca porte le nom de la ligne | `keyboard_orca` | oui |
 
 ### PKG : paquet Debian
 
@@ -602,9 +603,9 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 | DCK | 7 | 0 |
 | CLI | 17 | 0 |
 | LNG | 6 | 0 |
-| CLV | 9 | 0 |
+| CLV | 10 | 0 |
 | PKG | 4 | 0 |
-| **Total** | **362** | **12** |
+| **Total** | **363** | **12** |
 
 INV se répartit en 8 (invariant 1), 9 (2), 10 (3), 8 (4), 6 (5), 9 (6), 19 (7).
 

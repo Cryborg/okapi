@@ -2,20 +2,22 @@
 //! `$XDG_DATA_HOME/Trash/files`, and what restores it to
 //! `Trash/info/<name>.trashinfo`. A file is moved there from its own folder,
 //! by descriptors, never copied: one of another filesystem stays where it
-//! is. Nothing is written through a link. When an entry went there is read
-//! back from its `.trashinfo` ([`read_deletion`]); the `.trashinfo` of an
-//! entry gone is removed by [`remove_information`]. Neither goes through a
-//! link.
+//! is. Nothing is written through a link. Where an entry was and when it went
+//! there are read back from its `.trashinfo` ([`read_information`]); the
+//! `.trashinfo` of an entry gone is removed by [`remove_information`].
+//! Neither goes through a link. An entry goes back, never over anything,
+//! by [`TrashContents::restore`].
 
 use std::ffi::{OsStr, OsString};
 use std::fmt::Write as _;
 use std::io::{self, Write as _};
-use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError, TryLockError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::directory::link_refused;
 use crate::probe::read_up_to;
-use crate::{Directory, EntryStatus};
+use crate::{Directory, EntryStatus, EntryType, Unreached, enter, gone_or_failed, reach_path};
 
 /// The trash folder of the freedesktop specification, in the data folder.
 pub const TRASH_FOLDER: &str = "Trash";
@@ -48,6 +50,26 @@ const MOST_NAMES: u32 = 1000;
 /// What a path keeps as it is in a `.trashinfo`, beside letters and digits:
 /// the unreserved characters of an address, and its separator.
 const UNESCAPED: &[u8] = b"-._~/";
+
+/// Held while anything enters or leaves a trash, by any part of this process.
+static MOVING: Mutex<()> = Mutex::new(());
+
+/// Holds the right to change what a trash holds until dropped, waiting for
+/// whoever has it: two moves at once could each keep what the other moves,
+/// and an entry restored while it is emptied would go on being emptied where
+/// it went.
+pub fn one_at_a_time() -> MutexGuard<'static, ()> {
+    match MOVING.try_lock() {
+        Ok(held) => held,
+        Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+        Err(TryLockError::WouldBlock) => {
+            let started = Instant::now();
+            let held = MOVING.lock().unwrap_or_else(PoisonError::into_inner);
+            tracing::debug!(waited = ?started.elapsed(), "waited for another change of a trash");
+            held
+        }
+    }
+}
 
 /// Why a file did not go to the trash.
 #[derive(Debug, thiserror::Error)]
@@ -108,9 +130,12 @@ impl Trash {
     ///
     /// As [`Self::home`].
     pub fn in_folder(data: &Path) -> io::Result<Self> {
-        let trash = opened_or_created(&Directory::open(data)?, TRASH_FOLDER)?;
-        let files = opened_or_created(&trash, FILES)?;
-        let info = opened_or_created(&trash, INFO)?;
+        let within = |parent: &Directory, name: &str| {
+            opened_or_created(parent, OsStr::new(name)).map(|(folder, _)| folder)
+        };
+        let trash = within(&Directory::open(data)?, TRASH_FOLDER)?;
+        let files = within(&trash, FILES)?;
+        let info = within(&trash, INFO)?;
         let device = files.status()?.identity.device();
         Ok(Self {
             files,
@@ -229,25 +254,312 @@ impl Trash {
     }
 }
 
-/// The folder `name` of `parent`, created when missing; never a link.
+/// The folder `name` of `parent`, created when missing, never a link; and
+/// whether this created it.
 #[expect(
     clippy::disallowed_methods,
-    reason = "a folder of the trash, maybe created here: no identity read before to check"
+    reason = "a folder maybe created here: no identity read before to check"
 )]
-fn opened_or_created(parent: &Directory, name: &str) -> io::Result<Directory> {
-    let name = OsStr::new(name);
+fn opened_or_created(parent: &Directory, name: &OsStr) -> io::Result<(Directory, bool)> {
     match parent.open_child(name) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            match parent.create_directory(name) {
+            let created = match parent.create_directory(name) {
+                Ok(()) => true,
                 // Created meanwhile by another program: opened as it is (a
                 // link is refused).
-                Ok(()) => {}
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => false,
                 Err(error) => return Err(error),
-            }
-            parent.open_child(name)
+            };
+            Ok((parent.open_child(name)?, created))
         }
-        opened => opened,
+        opened => Ok((opened?, false)),
+    }
+}
+
+/// Why an entry of a trash was not put back; it is still in the trash, but
+/// for [`Self::Gone`].
+#[derive(Debug, thiserror::Error)]
+pub enum RestoreError {
+    /// Something, a broken link included, has its name where it goes.
+    #[error("something has its name where it goes")]
+    Taken,
+    /// A link or a file is on the way to where it goes.
+    #[error("a link or a file is on the way to where it goes")]
+    Blocked,
+    /// It is no longer in the trash.
+    #[error("the entry is no longer in the trash")]
+    Gone,
+    /// It goes to another filesystem, or another mount, than the trash's:
+    /// moving it would copy it.
+    #[error("the entry goes to another filesystem than the trash")]
+    OtherDevice,
+    #[error(transparent)]
+    Io(io::Error),
+}
+
+impl From<Unreached> for RestoreError {
+    fn from(unreached: Unreached) -> Self {
+        match unreached {
+            Unreached::Changed => Self::Blocked,
+            Unreached::Io(error) => Self::Io(error),
+        }
+    }
+}
+
+/// A trash opened to read what it holds and to put it back: nothing of it
+/// is created.
+#[derive(Debug)]
+pub struct TrashContents {
+    files: Directory,
+    /// `None` when the trash has none: nothing says where its entries were.
+    info: Option<Directory>,
+}
+
+impl TrashContents {
+    /// Opens the trash whose `files` folder is `files` (absolute, canonical),
+    /// from the filesystem root and never through a link; `Ok(None)` when
+    /// there is none.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`reach_path`], for its `files` or its `info` folder.
+    pub fn open(files: &Path) -> Result<Option<Self>, Unreached> {
+        let Some(opened) = reach_path(files)? else {
+            return Ok(None);
+        };
+        let info = match information_folder(files) {
+            Some(info) => reach_path(&info)?,
+            None => None,
+        };
+        Ok(Some(Self {
+            files: opened,
+            info,
+        }))
+    }
+
+    /// The `files` folder itself.
+    ///
+    /// # Errors
+    ///
+    /// As [`Directory::status`].
+    pub fn status(&self) -> io::Result<EntryStatus> {
+        self.files.status()
+    }
+
+    /// The names of its entries, in `files`.
+    ///
+    /// # Errors
+    ///
+    /// The system's error while listing.
+    pub fn names(&self) -> io::Result<Vec<OsString>> {
+        self.files.names()
+    }
+
+    /// The entry `trashed`, without following it if it is a link.
+    ///
+    /// # Errors
+    ///
+    /// As [`Directory::status_of`].
+    pub fn status_of(&self, trashed: &OsStr) -> io::Result<EntryStatus> {
+        self.files.status_of(trashed)
+    }
+
+    /// What the `.trashinfo` of the entry `trashed` says.
+    ///
+    /// # Errors
+    ///
+    /// Why it cannot be told ([`InformationRefusal`]).
+    pub fn information(&self, trashed: &OsStr) -> Result<Information, InformationRefusal> {
+        let info = self.info.as_ref().ok_or(InformationRefusal::Absent)?;
+        read_information(info, trashed)
+    }
+
+    /// Puts the entry `trashed` back at `to` (absolute, canonical but for the
+    /// folders missing, which are created for their owner only), never over
+    /// anything there nor by a copy; then removes its `.trashinfo`, if still
+    /// the one read as `information`. The caller holds [`one_at_a_time`].
+    ///
+    /// The move reaches the disk before the `.trashinfo` goes: a power cut or
+    /// a key pulled out never leaves in the trash an entry nothing says the
+    /// place of. A `.trashinfo` left behind is only traced: the entry is back.
+    ///
+    /// # Errors
+    ///
+    /// Why it was not put back; the folders created for it are then removed.
+    pub fn restore(
+        &self,
+        trashed: &OsStr,
+        to: &Path,
+        information: Option<&EntryStatus>,
+    ) -> Result<(), RestoreError> {
+        let (Some(folder), Some(name)) = (to.parent(), to.file_name()) else {
+            return Err(RestoreError::Io(io::ErrorKind::InvalidInput.into()));
+        };
+        let device = self
+            .files
+            .status()
+            .map_err(RestoreError::Io)?
+            .identity
+            .device();
+        let arrival = Arrival::reach(folder, device)?;
+        if let Err(error) = self.files.move_to(trashed, arrival.folder(), name) {
+            arrival.withdraw();
+            return Err(match error.kind() {
+                io::ErrorKind::AlreadyExists => RestoreError::Taken,
+                io::ErrorKind::CrossesDevices => RestoreError::OtherDevice,
+                io::ErrorKind::NotFound => RestoreError::Gone,
+                _ => RestoreError::Io(error),
+            });
+        }
+        let created = arrival.created().count();
+        if created > 0 {
+            tracing::info!(folder = ?folder, created, "folder of origin created again");
+        }
+        // The new name first: were the old one gone alone from the disk, both
+        // would be lost. The old one next: on FAT, a disk taken away with both
+        // names has two files on the same clusters, and emptying the trash
+        // would free those of the restored one.
+        if let Err(error) = arrival
+            .sync(name)
+            .and_then(|()| self.files.sync().map_err(Unreached::Io))
+        {
+            tracing::warn!(to = ?to, trashed = ?trashed, %error, code = error.code(), "restored, but not known to be on the disk: its trash information left");
+            return Ok(());
+        }
+        if let (Some(info), Some(read)) = (&self.info, information) {
+            match remove_information(info, trashed, read) {
+                Ok(InformationRemoval::Removed | InformationRemoval::Gone) => {}
+                Ok(InformationRemoval::Replaced) => {
+                    tracing::warn!(to = ?to, trashed = ?trashed, "restored, its trash information replaced since it was read: left as it is");
+                }
+                Err(error) => {
+                    tracing::warn!(to = ?to, trashed = ?trashed, %error, code = error.raw_os_error(), "restored, its trash information not removed");
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The folder an entry goes back to, and what was created to reach it.
+struct Arrival {
+    /// The deepest folder that was there.
+    existing: Directory,
+    /// Those below it down to the folder of arrival, which were missing.
+    missing: Vec<Missing>,
+}
+
+/// A folder missing on the way to an arrival.
+struct Missing {
+    name: OsString,
+    folder: Directory,
+    /// Whether it was created here, and not meanwhile by another program.
+    created: bool,
+}
+
+impl Arrival {
+    /// Reaches `folder` from the filesystem root, never through a link, and
+    /// creates what is missing of it: nothing when what is there is on
+    /// another device than `device`.
+    fn reach(folder: &Path, device: u64) -> Result<Self, RestoreError> {
+        let mut names = Vec::new();
+        let mut there = folder;
+        let existing = loop {
+            if let Some(existing) = reach_path(there)? {
+                break existing;
+            }
+            // No name: a `..`, which no canonical path holds.
+            let (Some(name), Some(parent)) = (there.file_name(), there.parent()) else {
+                return Err(RestoreError::Blocked);
+            };
+            names.push(name);
+            there = parent;
+        };
+        if existing
+            .status()
+            .map_err(RestoreError::Io)?
+            .identity
+            .device()
+            != device
+        {
+            return Err(RestoreError::OtherDevice);
+        }
+        let mut arrival = Self {
+            existing,
+            missing: Vec::new(),
+        };
+        for name in names.into_iter().rev() {
+            match opened_or_created(arrival.folder(), name) {
+                Ok((folder, created)) => arrival.missing.push(Missing {
+                    name: name.to_os_string(),
+                    folder,
+                    created,
+                }),
+                Err(error) => {
+                    arrival.withdraw();
+                    return Err(gone_or_failed(error).into());
+                }
+            }
+        }
+        Ok(arrival)
+    }
+
+    /// The folder of arrival itself.
+    fn folder(&self) -> &Directory {
+        self.missing
+            .last()
+            .map_or(&self.existing, |missing| &missing.folder)
+    }
+
+    /// Each folder created here with the one that holds it, from the top.
+    fn created(&self) -> impl DoubleEndedIterator<Item = (&Directory, &OsStr)> {
+        self.missing
+            .iter()
+            .enumerate()
+            .filter(|(_, missing)| missing.created)
+            .map(|(index, missing)| {
+                let parent = index
+                    .checked_sub(1)
+                    .and_then(|above| self.missing.get(above))
+                    .map_or(&self.existing, |above| &above.folder);
+                (parent, missing.name.as_os_str())
+            })
+    }
+
+    /// Removes the folders created here for nothing; one something was put
+    /// in meanwhile stays, and so do those above it.
+    fn withdraw(&self) {
+        for (parent, name) in self.created().rev() {
+            if let Err(error) = parent.remove_directory(name) {
+                tracing::warn!(name = ?name, %error, code = error.raw_os_error(), "folder created for a restoration that failed not removed");
+                return;
+            }
+        }
+    }
+
+    /// Makes durable the entry arrived as `name`, its name here and each
+    /// folder created on its way.
+    ///
+    /// The entry itself too: FAT writes where its content is with the entry
+    /// (Linux, `vfat_rename` adds the new name empty), not with its folder.
+    /// A link has none to lose.
+    fn sync(&self, name: &OsStr) -> Result<(), Unreached> {
+        let folder = self.folder();
+        let status = folder.status_of(name)?;
+        match status.kind {
+            EntryType::File => folder.open_file(name)?.0.sync_all()?,
+            EntryType::Directory => {
+                if let Some((entry, _)) = enter(folder, name, status.identity)? {
+                    entry.sync()?;
+                }
+            }
+            EntryType::Link | EntryType::Other => {}
+        }
+        folder.sync()?;
+        for (parent, _) in self.created() {
+            parent.sync()?;
+        }
+        Ok(())
     }
 }
 
@@ -270,6 +582,29 @@ fn restoring(original: &Path, deleted_at: &str) -> String {
         }
     }
     format!("{INFO_GROUP}\n{PATH_KEY}={path}\n{DELETION_DATE_KEY}={deleted_at}\n")
+}
+
+/// The bytes `escaped` stands for, each `%XX` (two hexadecimal digits) being
+/// one: how an address and the `Path` of a `.trashinfo` are written. `None`
+/// for a `%` without its two digits, or a nul, which no path holds.
+#[must_use]
+pub fn percent_decoded(escaped: &[u8]) -> Option<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(escaped.len());
+    let mut rest = escaped.iter().copied();
+    while let Some(byte) = rest.next() {
+        let byte = if byte == b'%' {
+            let digit = |byte: Option<u8>| char::from(byte?).to_digit(16);
+            let value = digit(rest.next())? << 4 | digit(rest.next())?;
+            u8::try_from(value).ok()?
+        } else {
+            byte
+        };
+        if byte == 0 {
+            return None;
+        }
+        bytes.push(byte);
+    }
+    Some(bytes)
 }
 
 /// The trash of the user's home, below their data folder `data`
@@ -315,6 +650,12 @@ impl VolumeTrash {
     }
 }
 
+/// Where the trash `trash` keeps its entries: its `files` folder.
+#[must_use]
+pub fn files_folder(trash: &Path) -> PathBuf {
+    trash.join(FILES)
+}
+
 /// Where the trash whose entries are in `files` keeps what restores them:
 /// its `info` folder, beside `files`; `None` when `files` is not the
 /// `files` folder of a trash.
@@ -336,7 +677,20 @@ pub struct Deletion {
     pub information: EntryStatus,
 }
 
-/// Why the `.trashinfo` of an entry of the trash does not say when it went.
+/// What the `.trashinfo` of an entry of the trash says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Information {
+    /// Where the entry was, as written: absolute, or relative to the folder
+    /// the trash stands for. `None` when it cannot be a place: absent, badly
+    /// escaped, without a name at its end, or with a `..`.
+    pub origin: Option<PathBuf>,
+    /// As [`Deletion::date`]; `None` when absent or not a date.
+    pub date: Option<SystemTime>,
+    /// The `.trashinfo` as it was read: what [`remove_information`] removes.
+    pub status: EntryStatus,
+}
+
+/// Why the `.trashinfo` of an entry of the trash does not say what is asked.
 #[derive(Debug, thiserror::Error)]
 pub enum InformationRefusal {
     /// No `.trashinfo` of its name.
@@ -348,9 +702,9 @@ pub enum InformationRefusal {
     /// Longer than a `.trashinfo` of the longest path.
     #[error("the information is longer than {INFO_MOST_BYTES} bytes")]
     TooLong,
-    /// Its first line is not `[Trash Info]`, or its first `DeletionDate` is
-    /// missing, or not a date.
-    #[error("the information does not say when the entry went")]
+    /// Its first line is not `[Trash Info]`; for [`read_deletion`], also its
+    /// first `DeletionDate` missing, or not a date.
+    #[error("the information is not written as one, or does not say when the entry went")]
     Malformed,
     #[error(transparent)]
     Io(io::Error),
@@ -367,6 +721,24 @@ pub fn read_deletion(
     information: &Directory,
     trashed: &OsStr,
 ) -> Result<Deletion, InformationRefusal> {
+    let read = read_information(information, trashed)?;
+    Ok(Deletion {
+        date: read.date.ok_or(InformationRefusal::Malformed)?,
+        information: read.status,
+    })
+}
+
+/// What the `.trashinfo` of the entry `trashed` of a trash says, read in the
+/// trash's `info` folder `information`, never through a link. Its first
+/// `Path` and its first `DeletionDate` count, whatever follows.
+///
+/// # Errors
+///
+/// Why it cannot be told ([`InformationRefusal`]).
+pub fn read_information(
+    information: &Directory,
+    trashed: &OsStr,
+) -> Result<Information, InformationRefusal> {
     let (file, status) = information
         .open_file(&information_name(trashed))
         .map_err(|error| match error.kind() {
@@ -383,11 +755,13 @@ pub fn read_deletion(
             InformationRefusal::Io(error)
         }
     })?;
-    let date =
-        deletion_date(&String::from_utf8_lossy(&bytes)).ok_or(InformationRefusal::Malformed)?;
-    Ok(Deletion {
-        date,
-        information: status,
+    if keys(&bytes).is_none() {
+        return Err(InformationRefusal::Malformed);
+    }
+    Ok(Information {
+        origin: value_of(&bytes, PATH_KEY).and_then(origin),
+        date: deletion_date(&bytes),
+        status,
     })
 }
 
@@ -437,28 +811,54 @@ fn information_name(trashed: &OsStr) -> OsString {
     name
 }
 
-/// The first `DeletionDate` of the `.trashinfo` `text`, if its first line
-/// is `[Trash Info]` and the date is one, written `YYYY-MM-DDThh:mm:ss` or,
-/// as the specification's own example, `YYYYMMDDThh:mm:ss`; read as
-/// universal time.
-fn deletion_date(text: &str) -> Option<SystemTime> {
-    let mut lines = text.lines();
-    if lines.next()? != INFO_GROUP {
+/// The keys of the `.trashinfo` `text` and their values, spaces around them
+/// left out; `None` unless its first line is `[Trash Info]`. Those of another
+/// group are not this one's.
+fn keys(text: &[u8]) -> Option<impl Iterator<Item = (&[u8], &[u8])>> {
+    let mut lines = text
+        .split(|byte| *byte == b'\n')
+        .map(|line| line.strip_suffix(b"\r").unwrap_or(line));
+    if lines.next()? != INFO_GROUP.as_bytes() {
         return None;
     }
-    for line in lines {
-        // The keys of another group are not this one's.
-        if line.starts_with('[') {
-            return None;
-        }
-        if let Some((key, value)) = line.split_once('=')
-            && key.trim() == DELETION_DATE_KEY
-        {
-            // The first one counts, whatever follows.
-            return civil_time(value.trim());
-        }
-    }
-    None
+    Some(
+        lines
+            .take_while(|line| !line.starts_with(b"["))
+            .filter_map(|line| {
+                let sign = line.iter().position(|byte| *byte == b'=')?;
+                let (key, value) = (line.get(..sign)?, line.get(sign + 1..)?);
+                Some((key.trim_ascii(), value.trim_ascii()))
+            }),
+    )
+}
+
+/// The first value of `key` in the `.trashinfo` `text`: it counts, whatever
+/// follows.
+fn value_of<'a>(text: &'a [u8], key: &str) -> Option<&'a [u8]> {
+    keys(text)?.find_map(|(found, value)| (found == key.as_bytes()).then_some(value))
+}
+
+/// The place the `Path` `written` in a `.trashinfo` says, if it can be one:
+/// it ends with a name and never goes up.
+fn origin(written: &[u8]) -> Option<PathBuf> {
+    let bytes = percent_decoded(written)?;
+    #[cfg(unix)]
+    let path = PathBuf::from(<OsString as std::os::unix::ffi::OsStringExt>::from_vec(
+        bytes,
+    ));
+    #[cfg(not(unix))]
+    let path = PathBuf::from(String::from_utf8(bytes).ok()?);
+    let goes_up = path
+        .components()
+        .any(|component| component == Component::ParentDir);
+    (!goes_up && path.file_name().is_some()).then_some(path)
+}
+
+/// The first `DeletionDate` of the `.trashinfo` `text`, if it is a date,
+/// written `YYYY-MM-DDThh:mm:ss` or, as the specification's own example,
+/// `YYYYMMDDThh:mm:ss`; read as universal time.
+fn deletion_date(text: &[u8]) -> Option<SystemTime> {
+    civil_time(std::str::from_utf8(value_of(text, DELETION_DATE_KEY)?).ok()?)
 }
 
 /// The instant of the civil date and time `value`, as universal time.
@@ -542,6 +942,10 @@ mod tests {
     use super::*;
 
     const DATE: &str = "2026-11-14T22:47:05";
+
+    fn deletion_date(text: &str) -> Option<SystemTime> {
+        super::deletion_date(text.as_bytes())
+    }
 
     /// What accepts any file moved.
     fn any(_: &EntryStatus) -> bool {
@@ -1051,5 +1455,314 @@ mod tests {
             remove_information(&information, OsStr::new("entry"), &read.information).unwrap(),
             InformationRemoval::Gone
         );
+    }
+
+    #[test]
+    fn an_origin_is_read_byte_for_byte() {
+        let read = |path: &[u8]| {
+            let mut text = b"[Trash Info]\nPath=".to_vec();
+            text.extend_from_slice(path);
+            text.extend_from_slice(b"\nPath=/second\nDeletionDate=never\n");
+            value_of(&text, PATH_KEY).and_then(origin)
+        };
+        let bytes = |path: &[u8]| Some(PathBuf::from(OsString::from_vec(path.to_vec())));
+        for (written, expected) in [
+            (
+                &b"/home/a/caf%C3%A9.txt"[..],
+                &b"/home/a/caf\xc3\xa9.txt"[..],
+            ),
+            (b"/home/a/caf\xc3\xa9.txt", b"/home/a/caf\xc3\xa9.txt"),
+            (b"/home/a/%FF%fe", b"/home/a/\xff\xfe"),
+            (b"%2Fhome%2Fa%2Fb", b"/home/a/b"),
+            (b"photos/100%25%20%3F%0A", b"photos/100% ?\n"),
+            (b"  /home/a/b  ", b"/home/a/b"),
+            (b"/home/a/x..y", b"/home/a/x..y"),
+        ] {
+            assert_eq!(read(written), bytes(expected), "{written:?}");
+        }
+        // What the trash writes reads back, whatever the bytes.
+        let path = PathBuf::from(OsString::from_vec((1..=255).collect()));
+        let written = restoring(&Path::new("/a").join(&path).join("end"), DATE);
+        assert_eq!(
+            value_of(written.as_bytes(), PATH_KEY).and_then(origin),
+            Some(Path::new("/a").join(path).join("end"))
+        );
+    }
+
+    #[test]
+    fn an_origin_with_a_parent_folder_a_nul_or_no_name_is_none() {
+        for written in [
+            "",
+            "/",
+            ".",
+            "./",
+            "..",
+            "/home/a/..",
+            "/home/../b",
+            "%2E%2E/b",
+            "/home/a%00b",
+            "/home/a%",
+            "/home/a%2",
+            "/home/a%zz",
+        ] {
+            assert_eq!(origin(written.as_bytes()), None, "{written:?}");
+        }
+        assert_eq!(value_of(b"[Trash Info]\nDeletionDate=x\n", PATH_KEY), None);
+        assert_eq!(
+            value_of(b"[Trash Info]\n[Other]\nPath=/a\n", PATH_KEY),
+            None
+        );
+    }
+
+    #[test]
+    fn an_information_without_a_date_or_an_origin_still_says_the_other() {
+        let temporary = tempfile::tempdir().unwrap();
+        let info = trash_holding(temporary.path(), "undated", b"[Trash Info]\nPath=/a/b\n");
+        let read = read_information(&info, OsStr::new("undated")).unwrap();
+        assert_eq!(read.origin, Some(PathBuf::from("/a/b")));
+        assert_eq!(read.date, None);
+        let text = format!("[Trash Info]\nDeletionDate={DATE}\n");
+        let info = trash_holding(temporary.path(), "nowhere", text.as_bytes());
+        let read = read_information(&info, OsStr::new("nowhere")).unwrap();
+        assert_eq!(read.origin, None);
+        assert_eq!(read.date, at(1_794_696_425));
+        let info = trash_holding(temporary.path(), "other", b"Path=/a/b\n");
+        assert!(matches!(
+            read_information(&info, OsStr::new("other")),
+            Err(InformationRefusal::Malformed)
+        ));
+    }
+
+    /// A trash and a folder beside it, and what they hold.
+    struct Restoring {
+        _temporary: tempfile::TempDir,
+        root: PathBuf,
+    }
+
+    impl Restoring {
+        fn new() -> Self {
+            let temporary = tempfile::tempdir().unwrap();
+            let root = fs::canonicalize(temporary.path()).unwrap();
+            for folder in ["Trash/files", "Trash/info", "home"] {
+                fs::create_dir_all(root.join(folder)).unwrap();
+            }
+            Self {
+                _temporary: temporary,
+                root,
+            }
+        }
+
+        fn path(&self, below: &str) -> PathBuf {
+            self.root.join(below)
+        }
+
+        /// Writes the `.trashinfo` of `name`, and gives its path.
+        fn informed(&self, name: &str) -> PathBuf {
+            let path = self.path("Trash/info").join(format!("{name}.trashinfo"));
+            fs::write(&path, restoring(&self.path("home").join(name), DATE)).unwrap();
+            path
+        }
+
+        fn contents(&self) -> TrashContents {
+            TrashContents::open(&self.path("Trash/files"))
+                .unwrap()
+                .unwrap()
+        }
+
+        /// Restores the entry `name` to `to`, below the root.
+        fn restore(&self, name: &str, to: &str) -> Result<(), RestoreError> {
+            let contents = self.contents();
+            let name = OsStr::new(name);
+            let read = contents.information(name).ok();
+            contents.restore(
+                name,
+                &self.path(to),
+                read.as_ref().map(|information| &information.status),
+            )
+        }
+    }
+
+    #[test]
+    fn a_restored_entry_is_back_where_it_was_and_its_information_gone() {
+        let sandbox = Restoring::new();
+        fs::write(sandbox.path("Trash/files/a.txt"), b"content").unwrap();
+        fs::create_dir(sandbox.path("Trash/files/folder")).unwrap();
+        fs::write(sandbox.path("Trash/files/folder/inner"), b"inner").unwrap();
+        for name in ["a.txt", "folder"] {
+            let information = sandbox.informed(name);
+            sandbox.restore(name, &format!("home/{name}")).unwrap();
+            assert!(!sandbox.path("Trash/files").join(name).exists());
+            assert!(!information.exists());
+        }
+        assert_eq!(fs::read(sandbox.path("home/a.txt")).unwrap(), b"content");
+        assert_eq!(
+            fs::read(sandbox.path("home/folder/inner")).unwrap(),
+            b"inner"
+        );
+        assert!(matches!(
+            sandbox.restore("a.txt", "home/again"),
+            Err(RestoreError::Gone)
+        ));
+    }
+
+    #[test]
+    fn nothing_there_is_ever_written_over() {
+        let sandbox = Restoring::new();
+        fs::write(sandbox.path("home/file"), b"kept").unwrap();
+        fs::create_dir(sandbox.path("home/empty")).unwrap();
+        symlink("nowhere", sandbox.path("home/link")).unwrap();
+        for name in ["file", "empty", "link"] {
+            // A file and a folder: either could replace one of its kind.
+            for folder in [false, true] {
+                let trashed = sandbox.path("Trash/files").join(name);
+                if folder {
+                    fs::create_dir(&trashed).unwrap();
+                } else {
+                    fs::write(&trashed, b"trashed").unwrap();
+                }
+                let information = sandbox.informed(name);
+                assert!(
+                    matches!(
+                        sandbox.restore(name, &format!("home/{name}")),
+                        Err(RestoreError::Taken)
+                    ),
+                    "{name}, folder: {folder}"
+                );
+                assert!(trashed.exists() && information.exists(), "{name}");
+                if folder {
+                    fs::remove_dir(&trashed).unwrap();
+                } else {
+                    fs::remove_file(&trashed).unwrap();
+                }
+            }
+        }
+        assert_eq!(fs::read(sandbox.path("home/file")).unwrap(), b"kept");
+        assert_eq!(fs::read_dir(sandbox.path("home/empty")).unwrap().count(), 0);
+        assert_eq!(
+            fs::read_link(sandbox.path("home/link")).unwrap(),
+            Path::new("nowhere")
+        );
+    }
+
+    #[test]
+    fn missing_folders_are_made_for_their_owner_alone() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let sandbox = Restoring::new();
+        fs::write(sandbox.path("Trash/files/a"), b"content").unwrap();
+        sandbox.restore("a", "home/x/y/z/a").unwrap();
+        assert_eq!(fs::read(sandbox.path("home/x/y/z/a")).unwrap(), b"content");
+        for folder in ["home/x", "home/x/y", "home/x/y/z"] {
+            let mode = fs::metadata(sandbox.path(folder)).unwrap().permissions();
+            assert_eq!(mode.mode() & 0o777, 0o700, "{folder}");
+        }
+    }
+
+    #[test]
+    fn folders_made_for_a_restoration_that_fails_are_removed() {
+        let sandbox = Restoring::new();
+        fs::create_dir(sandbox.path("home/there")).unwrap();
+        assert!(matches!(
+            sandbox.restore("absent", "home/there/x/y/absent"),
+            Err(RestoreError::Gone)
+        ));
+        assert!(!sandbox.path("home/there/x").exists());
+        assert!(sandbox.path("home/there").exists(), "not made here");
+        // A folder that cannot be made: those made above it go too.
+        fs::write(sandbox.path("Trash/files/a"), b"content").unwrap();
+        let too_long = "n".repeat(300);
+        assert!(matches!(
+            sandbox.restore("a", &format!("home/there/x/{too_long}/a")),
+            Err(RestoreError::Io(_))
+        ));
+        assert!(!sandbox.path("home/there/x").exists());
+        assert!(sandbox.path("Trash/files/a").exists());
+    }
+
+    #[test]
+    fn a_link_put_on_the_way_is_never_followed() {
+        let sandbox = Restoring::new();
+        fs::write(sandbox.path("Trash/files/a"), b"content").unwrap();
+        let information = sandbox.informed("a");
+        fs::create_dir(sandbox.path("elsewhere")).unwrap();
+        symlink(sandbox.path("elsewhere"), sandbox.path("home/link")).unwrap();
+        fs::write(sandbox.path("home/file"), b"x").unwrap();
+        for to in [
+            "home/link/a",
+            "home/link/deep/a",
+            "home/file/a",
+            "home/file/deep/a",
+        ] {
+            assert!(
+                matches!(sandbox.restore("a", to), Err(RestoreError::Blocked)),
+                "{to}"
+            );
+        }
+        assert_eq!(fs::read_dir(sandbox.path("elsewhere")).unwrap().count(), 0);
+        assert!(sandbox.path("Trash/files/a").exists() && information.exists());
+        // Nor the trash itself reached through one.
+        symlink(sandbox.path("Trash"), sandbox.path("alias")).unwrap();
+        assert!(matches!(
+            TrashContents::open(&sandbox.path("alias/files")),
+            Err(Unreached::Changed)
+        ));
+    }
+
+    #[test]
+    fn a_link_in_the_trash_goes_back_as_a_link() {
+        let sandbox = Restoring::new();
+        symlink("nowhere", sandbox.path("Trash/files/link")).unwrap();
+        sandbox.restore("link", "home/link").unwrap();
+        assert_eq!(
+            fs::read_link(sandbox.path("home/link")).unwrap(),
+            Path::new("nowhere")
+        );
+    }
+
+    #[test]
+    fn an_entry_never_leaves_its_filesystem() {
+        let sandbox = Restoring::new();
+        let device = sandbox.contents().status().unwrap().identity.device();
+        let reached = Arrival::reach(&sandbox.path("home/x"), device.wrapping_add(1));
+        assert!(matches!(reached, Err(RestoreError::OtherDevice)));
+        assert!(!sandbox.path("home/x").exists(), "judged before it is made");
+    }
+
+    #[test]
+    fn an_information_replaced_since_it_was_read_stays() {
+        let sandbox = Restoring::new();
+        fs::write(sandbox.path("Trash/files/a"), b"content").unwrap();
+        let path = sandbox.informed("a");
+        let contents = sandbox.contents();
+        let read = contents.information(OsStr::new("a")).unwrap();
+        // Kept open meanwhile, the first one's inode cannot be reused.
+        let _first = fs::File::open(&path).unwrap();
+        fs::remove_file(&path).unwrap();
+        sandbox.informed("a");
+        contents
+            .restore(OsStr::new("a"), &sandbox.path("home/a"), Some(&read.status))
+            .unwrap();
+        assert!(sandbox.path("home/a").exists());
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn a_trash_absent_is_not_created_and_one_without_information_is_read() {
+        let sandbox = Restoring::new();
+        assert!(
+            TrashContents::open(&sandbox.path("absent/files"))
+                .unwrap()
+                .is_none()
+        );
+        assert!(!sandbox.path("absent").exists());
+        fs::remove_dir(sandbox.path("Trash/info")).unwrap();
+        fs::write(sandbox.path("Trash/files/a"), b"content").unwrap();
+        let contents = sandbox.contents();
+        assert_eq!(contents.names().unwrap(), ["a"]);
+        assert!(matches!(
+            contents.information(OsStr::new("a")),
+            Err(InformationRefusal::Absent)
+        ));
+        assert!(!sandbox.path("Trash/info").exists());
     }
 }

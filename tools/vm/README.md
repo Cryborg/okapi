@@ -77,6 +77,18 @@ tools/vm/okapi-vm start
 
 Puis `okapi-vm ui -- tree` (l'arbre de la fenêtre d'Okapi), `okapi-vm ui -- click --name Analyser --role button`, `okapi-vm ui -- wait --pattern '^Nettoyage' --timeout 120`, `okapi-vm ui -- applications`, `okapi-vm shot /chemin/ecran.png`, `okapi-vm ssh -- <commande>` (en `tester`, `--root` pour root), et `okapi-vm stop` pour tout jeter. Le pilote (`guest/atspi_driver.py`) attend dans la VM : un `click` attend que le nœud s'affiche, refuse un nœud désactivé et demande `--index` quand plusieurs correspondent.
 
+## La machine Windows
+
+Un Windows 11 jetable, à part des emplacements d'Ubuntu (port SSH 52200), sans scénario pour l'instant : Okapi n'a pas encore de version Windows. Il faut `swtpm` (le TPM 2.0 que Windows 11 exige) et l'ISO d'évaluation de Windows 11 Entreprise, en français, téléchargée chez Microsoft.
+
+```bash
+tools/vm/okapi-vm windows prepare --iso <fichier>
+```
+
+`prepare` installe Windows sans personne au clavier (`guest/windows/autounattend.xml`), puis règle la machine à la première session (`guest/windows/provision.ps1`) : serveur OpenSSH (tiré du réseau), ni veille ni mise à jour automatique, les deux comptes de `test-accounts.env`, évaluation activée en ligne. Compter une vingtaine de minutes et 12 Go. L'évaluation dure 90 jours à partir de là : `--force` refait l'image. L'image est `~/.cache/okapi-vm/windows/base.qcow2` ; `windows` peut être un lien vers un autre disque, mais pas `slots/` : AppArmor ne laisse `swtpm` écrire que sous le dossier personnel.
+
+Ensuite, `okapi-vm windows start`, `windows ssh -- <commande PowerShell>` (en administrateur), `windows shot /chemin/ecran.png` et `windows stop`, qui jette tout.
+
 ## Écrire un scénario
 
 Un fichier `scenarios/<nom>.py` (le nom est celui de `run`), dont la première ligne de docstring dit ce qu'il essaie, une ligne `TAGS = [...]` (le domaine, `admin` s'il passe par le helper...) et une fonction `run(bench)`. `scenarios/cleaner_admin.py` sert de modèle. Chaque scénario part d'une VM neuve : il pose lui-même tout ce dont il a besoin.

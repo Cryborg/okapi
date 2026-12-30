@@ -13,6 +13,7 @@ SCENARIOS = BENCH / "scenarios"
 GUEST_DRIVER = BENCH / "guest" / "atspi_driver.py"
 GUEST_FAKE_BROWSER = BENCH / "guest" / "fake_browser.py"
 PROVISION_SOURCE = BENCH / "guest" / "provision.sh"
+WINDOWS_GUEST = BENCH / "guest" / "windows"
 ACCOUNTS_FILE = BENCH / "test-accounts.env"
 INSTALL_HELPER_SCRIPT = WORKSPACE / "packaging" / "linux" / "install-helper.sh"
 POLICY_SOURCE = WORKSPACE / "packaging" / "linux" / "io.github.cryborg.okapi.policy"
@@ -30,15 +31,24 @@ HOST_UBUNTU = "26.04"
 
 FIRMWARE_CODE = Path("/usr/share/OVMF/OVMF_CODE_4M.fd")
 FIRMWARE_VARIABLES = Path("/usr/share/OVMF/OVMF_VARS_4M.fd")
+# Secure Boot, with Microsoft's keys: Windows 11 demands it.
+SECURE_FIRMWARE_CODE = Path("/usr/share/OVMF/OVMF_CODE_4M.ms.fd")
+SECURE_FIRMWARE_VARIABLES = Path("/usr/share/OVMF/OVMF_VARS_4M.ms.fd")
 
 BASE_DISK_SIZE = "40G"
 # Each slot runs its own machine: three at 4 GB leave the 30 GB host room for
 # cargo builds alongside.
 SLOTS = range(1, 4)
+# Windows' own, outside those the scenarios share.
+WINDOWS_SLOT = 0
 SLOT_VARIABLE = "OKAPI_VM_SLOT"
 SSH_PORT_BASE = 52200
 MEMORY_MEGABYTES = 4096
 PROCESSORS = 4
+WINDOWS_MEMORY_MEGABYTES = 6144
+# The least Windows 11 accepts; the file only grows as it fills.
+WINDOWS_DISK_SIZE = "64G"
+WINDOWS_BOOT_TIMEOUT_SECONDS = 300
 # The disks that have a health to give, beside the main one.
 HEALTH_DISK_BYTES = 1_000_000_000
 SATA_MODEL = "OKAPI-VM-SATA"
@@ -103,6 +113,10 @@ class Home:
     @property
     def base(self) -> Path:
         return self.root / f"base-{self.ubuntu}.qcow2"
+
+    @property
+    def windows_base(self) -> Path:
+        return self.root / "windows" / "base.qcow2"
 
     @property
     def key(self) -> Path:

@@ -40,9 +40,9 @@ class MachineError(RuntimeError):
     pass
 
 
-def fresh_firmware_variables(path: Path) -> None:
+def fresh_firmware_variables(path: Path, defaults: Path = config.FIRMWARE_VARIABLES) -> None:
     """The UEFI variables a machine starts from, the firmware's own defaults."""
-    shutil.copyfile(config.FIRMWARE_VARIABLES, path)
+    shutil.copyfile(defaults, path)
 
 
 def qemu_command(name: str, disk: Path, firmware_variables: Path, ssh_port: int, serial_log: Path,
@@ -171,6 +171,21 @@ class Machine:
     def ssh_port(self) -> int:
         return config.SSH_PORT_BASE + self.slot
 
+    @property
+    def base(self) -> Path:
+        return self.home.base
+
+    @property
+    def prepare_command(self) -> str:
+        return f"okapi-vm prepare --ubuntu {self.home.ubuntu}"
+
+    def boot_command(self) -> list[str]:
+        """QEMU's command line, for the files it leaves in the machine's directory."""
+        firmware_variables = self.directory / "firmware-variables.fd"
+        fresh_firmware_variables(firmware_variables)
+        return [*qemu_command(self.name, self.overlay, firmware_variables, self.ssh_port, self.serial_log,
+                              self.qmp_socket), *health_drives()]
+
     def pid(self) -> int | None:
         """QEMU's process, only if it is still this machine's: after a crash or
         a reboot of the host, the pid file may name someone else's process."""
@@ -186,21 +201,17 @@ class Machine:
     def start(self) -> None:
         """Boots a throwaway overlay over the base image; nothing it writes reaches the base."""
         check_kvm()
-        if not self.home.base.exists():
-            raise MachineError(f"{self.home.base} is missing: run `okapi-vm prepare --ubuntu {self.home.ubuntu}` first")
+        if not self.base.exists():
+            raise MachineError(f"{self.base} is missing: run `{self.prepare_command}` first")
         if self.pid() is not None:
-            raise MachineError(f"slot {self.slot} already runs a machine: `okapi-vm stop --slot {self.slot}` first")
+            raise MachineError(f"slot {self.slot} already runs a machine: stop it first")
         self.remove_files()
         self.directory.mkdir(parents=True)
         subprocess.run(
-            ["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", str(self.home.base), str(self.overlay)],
+            ["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2", "-b", str(self.base), str(self.overlay)],
             check=True,
         )
-        firmware_variables = self.directory / "firmware-variables.fd"
-        fresh_firmware_variables(firmware_variables)
-        command = qemu_command(self.name, self.overlay, firmware_variables, self.ssh_port, self.serial_log,
-                               self.qmp_socket)
-        subprocess.run([*command, *health_drives(), "-daemonize", "-pidfile", str(self.pid_file)], check=True)
+        subprocess.run([*self.boot_command(), "-daemonize", "-pidfile", str(self.pid_file)], check=True)
 
     def qmp(self) -> Qmp:
         return Qmp(self.qmp_socket)
@@ -265,6 +276,8 @@ class Machine:
             ["ssh", *self._ssh_options(), "-p", str(self.ssh_port), f"{user}@127.0.0.1", "--", command],
             capture_output=True,
             text=True,
+            # Some Windows programs write in the DOS code page whatever the console's.
+            errors="replace",
             timeout=timeout,
             check=False,
         )
@@ -292,12 +305,12 @@ class Machine:
             timeout=SSH_COMMAND_TIMEOUT_SECONDS,
         )
 
-    def wait_for_ssh(self, timeout: float) -> None:
+    def wait_for_ssh(self, timeout: float, user: str = "root") -> None:
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             if self.pid() is None:
                 raise MachineError(f"QEMU stopped while booting; see {self.serial_log}")
-            if self.ssh("root", "true", check=False).returncode == 0:
+            if self.ssh(user, "exit 0", check=False).returncode == 0:
                 return
             time.sleep(SSH_POLL_SECONDS)
         raise MachineError(f"no SSH after {timeout:.0f} s; see {self.serial_log}")

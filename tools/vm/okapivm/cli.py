@@ -16,6 +16,8 @@ from . import catalog, config, coverage, prepare, slots
 from .bench import Bench, ScenarioFailure, build_okapi, driver_line, stage
 from .catalog import Scenario
 from .machine import Machine, MachineError
+from .windows import WindowsMachine
+from .windows import prepare as prepare_windows
 
 DESCRIPTION_INDENT = "    "
 
@@ -190,7 +192,21 @@ def parser() -> argparse.ArgumentParser:
     coverage_command = commands.add_parser("coverage", help="what the runs with --coverage gathered")
     coverage_command.add_argument("action", choices=["report", "reset"],
                                   help="report: merge everything and write the reports; reset: forget it all")
+    windows_parser(commands.add_parser("windows", help="the Windows 11 machine, installed from Microsoft's ISO"))
     return root
+
+
+def windows_parser(root: argparse.ArgumentParser) -> None:
+    actions = root.add_subparsers(dest="action", required=True)
+    prepare_command = actions.add_parser("prepare", help="install the base image, once")
+    prepare_command.add_argument("--iso", type=Path, required=True, help="the ISO downloaded from Microsoft, in French")
+    prepare_command.add_argument("--force", action="store_true", help="build it again")
+    actions.add_parser("start", help="start a fresh machine")
+    actions.add_parser("stop", help="stop it and drop everything it wrote")
+    ssh = actions.add_parser("ssh", help="run a PowerShell command in it, as an administrator")
+    ssh.add_argument("words", nargs=argparse.REMAINDER)
+    shot = actions.add_parser("shot", help="capture its screen")
+    shot.add_argument("path", type=Path)
 
 
 def main() -> int:
@@ -230,8 +246,31 @@ def dispatch(arguments: argparse.Namespace, home: config.Home) -> int:
             return forward(machine.ssh(config.read_accounts().admin.name, line, check=False))
         case "shot":
             slots.running(home, slots.chosen_slot(arguments.slot)).screendump(arguments.path.resolve())
+        case "windows":
+            return windows(arguments, WindowsMachine(home))
         case "coverage" if arguments.action == "report":
             report(home)
         case "coverage":
             coverage.reset(home)
+    return 0
+
+
+def windows(arguments: argparse.Namespace, machine: WindowsMachine) -> int:
+    if arguments.action in ("ssh", "shot") and machine.pid() is None:
+        raise MachineError("the Windows machine is not running: `okapi-vm windows start` first")
+    match arguments.action:
+        case "prepare":
+            if arguments.force and machine.pid() is not None:
+                raise MachineError("the Windows machine runs over the base: `okapi-vm windows stop` first")
+            prepare_windows(machine.home, arguments.iso, force=arguments.force)
+        case "start":
+            machine.start()
+            machine.wait_until_ready()
+            print("running; `okapi-vm windows stop` drops it")
+        case "stop":
+            machine.destroy()
+        case "ssh":
+            return forward(machine.powershell(" ".join(passed_on(arguments.words))))
+        case "shot":
+            machine.screendump(arguments.path.resolve())
     return 0

@@ -82,18 +82,20 @@ impl Services {
 }
 
 /// The one identifier of `resolved` (PackageKit's answer) that is `package`
-/// installed for `architecture`: none is [`Why::NotFound`]; several, or one
+/// installed for `architecture`, however often the answer repeats it: none is [`Why::NotFound`]; several, or one
 /// unreadable, [`Why::Unclear`]: which would go is not known.
 fn installed_once(
     resolved: Vec<packagekit::Package>,
     package: &str,
     architecture: &str,
 ) -> Result<String, Why> {
-    let installed: Vec<String> = resolved
+    let mut installed: Vec<String> = resolved
         .into_iter()
         .filter(|found| found.info == packagekit::info::INSTALLED)
         .map(|found| found.id)
         .collect();
+    installed.sort_unstable();
+    installed.dedup();
     if let Some(unreadable) = installed.iter().find(|id| PackageId::parse(id).is_none()) {
         tracing::warn!(package, id = %unreadable, "an identifier of PackageKit unreadable");
         return Err(Why::Unclear);
@@ -480,6 +482,21 @@ mod tests {
             installed_once(vec![gimp, resolved(installed, "gimp;3.0")], "gimp", "amd64"),
             Err(Why::Unclear),
             "an answer not read whole"
+        );
+    }
+
+    #[test]
+    fn an_identifier_packagekit_repeats_is_one_package_and_two_that_differ_are_not() {
+        let installed = packagekit::info::INSTALLED;
+        let papers = resolved(installed, "papers;49;amd64;installed:ubuntu");
+        assert_eq!(
+            installed_once(vec![papers.clone(); 3], "papers", "amd64"),
+            Ok(papers.id.clone())
+        );
+        let newer = resolved(installed, "papers;50;amd64;installed:ubuntu");
+        assert_eq!(
+            installed_once(vec![papers.clone(), newer, papers], "papers", "amd64"),
+            Err(Why::Unclear)
         );
     }
 

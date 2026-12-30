@@ -169,6 +169,10 @@ export global Theme {
     // the space between volumes, and between the two columns of a wide one.
     out property <length> widget-line: 18px;
     out property <length> widget-line-large: 28px;
+    // The folders the Plus gros dossiers widget has room for.
+    out property <int> folders-shown: 3;
+    // At most 8: `folders-widget.slint` says them one by one.
+    out property <int> folders-shown-tall: 8;
     out property <length> volume-gap: 12px;
     out property <length> volume-gap-large: 16px;
     out property <length> volume-column-gap: 24px;

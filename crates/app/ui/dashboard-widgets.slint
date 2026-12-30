@@ -27,6 +27,9 @@ export global DashboardWords {
         if kind == WidgetKind.updates {
             return @tr("Mises à jour");
         }
+        if kind == WidgetKind.folders {
+            return @tr("Plus gros dossiers");
+        }
         return @tr("Système");
     }
 
@@ -45,6 +48,9 @@ export global DashboardWords {
         }
         if kind == WidgetKind.updates {
             return @image-url("../assets/icons/package.svg");
+        }
+        if kind == WidgetKind.folders {
+            return @image-url("../assets/icons/folder.svg");
         }
         return @image-url("../assets/icons/monitor.svg");
     }

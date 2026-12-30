@@ -19,7 +19,7 @@ import {
 } from "disk-usage-model.slint";
 import { StorageHistoryPage } from "storage-history.slint";
 import {
-    StorageChange, StorageDate, StorageDot, StorageHistory, StorageLine, StorageMark, StoragePart, StoragePoint, StorageReading, StorageStep,
+    LargestFolder, StorageChange, StorageDate, StorageDot, StorageHistory, StorageLine, StorageMark, StoragePart, StoragePoint, StorageReading, StorageStep,
 } from "storage-history-model.slint";
 import { DownloadsPage } from "downloads.slint";
 import { ChosenDownload, DownloadRow, Downloads, DownloadsSort, DownloadsState, KeptDownload } from "downloads-model.slint";
@@ -55,7 +55,7 @@ export {
     StopReason, StopShown,
     DiskDetail, DiskFiles, DiskLine, DiskLineKind, DiskLineState, DiskPhase, DiskRefusal, DiskStep, DiskUnreadable, DiskUsage,
     DiskVolumes,
-    StorageChange, StorageDate, StorageDot, StorageHistory, StorageLine, StorageMark, StoragePart, StoragePoint, StorageReading, StorageStep,
+    LargestFolder, StorageChange, StorageDate, StorageDot, StorageHistory, StorageLine, StorageMark, StoragePart, StoragePoint, StorageReading, StorageStep,
     DuplicateRow, Duplicates, KeptWhy, QuickRule, SearchStage,
     FoldersState, KeptShown, PersonalShown, ReceiptWhy, SearchPhase, ToolRefusal, ToolStep,
     AgeShown, ChosenFile, FileKindShown, KindCount, LargeFileRow, LargeFiles, LargeSort, LargeWhy,
@@ -172,6 +172,12 @@ export component AppWindow inherits Window {
                 }
                 open-disk-health => {
                     root.page = Page.disk-health;
+                }
+                open-disk-usage => {
+                    root.page = Page.disk-usage;
+                }
+                open-storage-history => {
+                    root.page = Page.storage-history;
                 }
             }
             if root.page == Page.cleaner: CleanerPage {

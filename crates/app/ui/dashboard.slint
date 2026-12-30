@@ -7,6 +7,7 @@ import { DiskHealth } from "disk-health-model.slint";
 import { DiskHealthWords } from "disk-health.slint";
 import { DashboardWords, DisksWidget, MemoryWidget, ProcessorWidget, ReclaimableWidget, SystemWidget } from "dashboard-widgets.slint";
 import { UpdatesWidget } from "updates-widget.slint";
+import { FoldersWidget } from "folders-widget.slint";
 
 // The tile that ends the grid in the Personnaliser mode.
 component AddTile inherits Rectangle {
@@ -262,6 +263,8 @@ export component DashboardPage inherits Rectangle {
     // "Voir les mises à jour": the updates screen.
     callback open-updates();
     callback open-disk-health();
+    callback open-disk-usage();
+    callback open-storage-history();
 
     property <length> grid-width: view.visible-width - 2 * Screen.page-margin;
     property <int> columns: max(1, min(Dashboard.rows.length,
@@ -610,6 +613,17 @@ export component DashboardPage inherits Rectangle {
                                 accepted: cell.accepted;
                                 open-updates => {
                                     root.open-updates();
+                                }
+                            }
+                            if cell.kind == WidgetKind.folders: FoldersWidget {
+                                slot: index;
+                                size: cell.size;
+                                accepted: cell.accepted;
+                                open-disk-usage => {
+                                    root.open-disk-usage();
+                                }
+                                open-storage-history => {
+                                    root.open-storage-history();
                                 }
                             }
                         }

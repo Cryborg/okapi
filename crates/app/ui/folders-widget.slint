@@ -1,0 +1,98 @@
+// The Plus gros dossiers widget of the Home page: the largest folders of the
+// storage history's last reading, and the way to the screen that details
+// them. It reads and starts nothing. A file of its own, as
+// updates-widget.slint: storage-history.slint imports dashboard-widgets.slint.
+import { Theme } from "theme.slint";
+import { ActionButton, ButtonKind } from "widgets.slint";
+import { Words } from "cleaner-model.slint";
+import { Dashboard, ReadingState, WidgetKind, WidgetSize } from "dashboard-model.slint";
+import { DashboardWords, WidgetCard } from "dashboard-widgets.slint";
+import { LargestFolder, StorageHistory, StorageStep } from "storage-history-model.slint";
+
+// Never read: the card's summary says them all.
+component FolderLine inherits HorizontalLayout {
+    in property <LargestFolder> folder;
+    spacing: Theme.spacing-s;
+    Text {
+        horizontal-stretch: 1;
+        text: root.folder.name;
+        color: Theme.text;
+        font-size: Theme.font-small;
+        overflow: elide;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    Text {
+        text: Words.size(root.folder.size);
+        color: Theme.text-2;
+        font-size: Theme.font-small;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+}
+
+export component FoldersWidget inherits WidgetCard {
+    callback open-disk-usage();
+    // The screen that asks before anything is followed, and erases readings
+    // that cannot be read.
+    callback open-storage-history();
+
+    property <bool> tall: root.size == WidgetSize.tall;
+    property <bool> followed: StorageHistory.step == StorageStep.followed;
+    property <bool> unreadable: StorageHistory.step == StorageStep.unreadable;
+    property <int> listed: !root.followed ? 0
+        : min(StorageHistory.largest.length, root.tall ? Theme.folders-shown-tall : Theme.folders-shown);
+    property <string> nothing: root.unreadable ? @tr("Impossible de lire les relevés")
+        : root.followed ? @tr("Aucun gros dossier") : @tr("Aucun relevé");
+
+    pure function folder(index: int) -> string {
+        @tr("{} {}", StorageHistory.largest[index].name, Words.size(StorageHistory.largest[index].size))
+    }
+    // The folder at `index` in the summary, with what parts it from the next.
+    pure function said(index: int) -> string {
+        index >= root.listed ? "" : index == root.listed - 1 ? folder(index) : @tr("{}, ", folder(index))
+    }
+
+    kind: WidgetKind.folders;
+    state: StorageHistory.step == StorageStep.starting ? ReadingState.reading : ReadingState.read;
+    note: root.followed ? DashboardWords.date(StorageHistory.read-on) : "";
+    summary: root.listed == 0 ? root.nothing
+        : @tr("{} : {}", root.note, said(0) + said(1) + said(2) + said(3) + said(4) + said(5) + said(6) + said(7));
+
+    if root.state == ReadingState.read: VerticalLayout {
+        vertical-stretch: 1;
+        if root.listed == 0: Text {
+            text: root.nothing;
+            color: Theme.text;
+            font-size: Theme.font-label;
+            font-weight: Theme.weight-medium;
+            wrap: word-wrap;
+            // Its words are the card's summary, read with its title.
+            accessible-role: none;
+        }
+        for index in root.listed: FolderLine {
+            height: root.tall ? Theme.widget-line-large : Theme.widget-line;
+            folder: StorageHistory.largest[index];
+        }
+        Rectangle {
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            alignment: start;
+            ActionButton {
+                text: root.followed ? @tr("Voir l'espace disque")
+                    : root.unreadable ? @tr("Voir l'évolution du disque") : @tr("Commencer le suivi");
+                kind: ButtonKind.ghost;
+                // Customizing, the widgets' actions wait.
+                enabled: !Dashboard.editing;
+                clicked => {
+                    if root.followed {
+                        root.open-disk-usage();
+                    } else {
+                        root.open-storage-history();
+                    }
+                }
+            }
+        }
+    }
+}

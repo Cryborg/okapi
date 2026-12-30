@@ -75,6 +75,7 @@ Le banc de `bdae0b3` ne sait que cliquer, attendre, lancer des commandes et avan
 | ACC-017 | Système : Distribution, Noyau, Bureau, Allumé depuis | comparer à `/etc/os-release`, `uname -r` | `home_monitor` | oui |
 | ACC-018 | Widget Mises à jour : « Système et snaps à jour », « Recherche… », « Voir les mises à jour » ouvre la page | voir MAJ ; ajouter le widget → états | `updates_check` | oui |
 | ACC-019 | Sous-ligne de l'en-tête : « dernière analyse aujourd'hui à… / hier à… » | analyser, horloge +1 j → « hier à » | `home_recoverable` | oui |
+| ACC-020 | Widget « Plus gros dossiers » : le premier niveau du dernier relevé et sa date ; « Voir l'espace disque » ouvre la page | widget dans `dashboard.json`, relevés d'EVO-002 → description de la carte, puis appui | `storage_history` | oui |
 
 ### CLN : nettoyeur
 
@@ -627,7 +628,7 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 | Domaine | Entrées | dont `non` |
 |---|---|---|
 | NAV | 13 | 0 |
-| ACC | 19 | 0 |
+| ACC | 20 | 0 |
 | CLN | 39 | 0 |
 | ADM | 23 | 1 |
 | RGL | 31 | 2 |
@@ -650,7 +651,7 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 | LNG | 6 | 0 |
 | CLV | 10 | 0 |
 | PKG | 10 | 0 |
-| **Total** | **393** | **13** |
+| **Total** | **394** | **13** |
 
 INV se répartit en 8 (invariant 1), 9 (2), 10 (3), 8 (4), 6 (5), 9 (6), 19 (7).
 
@@ -669,7 +670,7 @@ Chaque lot est un ensemble de scénarios qu'une session écrit seule, en une jou
 | L07 `applis` | APP, INV 4 (scopes) | 5 : `apps_list`, `apps_uninstall_deb`, `apps_uninstall_snap`, `apps_uninstall_flatpak`, `apps_close_scopes` | APP-001 à 018, NAV-011, INV-405, 406 | BIB-03, 07, 10 ; un runtime et une appli flatpak dans l'image de base (Flathub, réseau à la préparation, environ 1 Go) ; `dbus-monitor` (présent) |
 | L08 `restes-et-versions` | RST, OLD, INV 7 (restes), INV 4 (snapd, flatpak) | 4 : `apps_leftovers`, `apps_snap_copies`, `apps_old_versions`, `inv_leftovers` | RST, OLD, INV-408, 711 à 714 | BIB-07, 10 ; même runtime flatpak que L07 (plus un second runtime orphelin) ; partage la fabrique de snap local avec L07 : dans la bibliothèque |
 | L09 `mises-a-jour` | MAJ | 5 : `updates_check`, `updates_closing`, `updates_install`, `updates_security`, `updates_snaps` | MAJ-001 à 012, MAJ-014, ACC-018 | BIB-07, 10 (dépôt apt local signé) ; `dpkg-dev` et `gnupg` dans l'image ; MAJ-011 seulement si la VM a le réseau au moment du scénario |
-| L10 `accueil-reglages-historique` | ACC, RGG, HIS | 8 : `home_layout`, `home_recoverable`, `home_monitor`, `settings_basics`, `settings_exclusions`, `settings_custom_folders`, `settings_files`, `history_view` | ACC (sauf 018), RGG, HIS, INV-607, 608 | BIB-01, 03, 06, 11 ; `nfs-kernel-server` pour ACC-014 (facultatif) |
+| L10 `accueil-reglages-historique` | ACC, RGG, HIS | 8 : `home_layout`, `home_recoverable`, `home_monitor`, `settings_basics`, `settings_exclusions`, `settings_custom_folders`, `settings_files`, `history_view` | ACC (sauf 018, 020), RGG, HIS, INV-607, 608 | BIB-01, 03, 06, 11 ; `nfs-kernel-server` pour ACC-014 (facultatif) |
 | L11 `cli-docker-disque` | CLI, DCK, DSK | 7 : `cli_scan`, `cli_clean`, `cli_options`, `cli_exit_codes`, `cli_automatic`, `docker_prune`, `disk_usage_browse` | CLI, DCK, DSK, INV-107, 404 | BIB-05, 09 (groupe docker) ; Docker est déjà dans l'image |
 | L12 `navigation-langue-clavier` | NAV, LNG, CLV | 6 : `nav_sidebar`, `nav_closing`, `lang_english`, `keyboard_modals`, `keyboard_tour`, `keyboard_orca` | NAV (sauf 011), LNG, CLV | BIB-01, 02, 04 ; le pilote doit accepter les noms anglais (il cherche par nom affiché : rien à changer) ; CLV-001 passe par les modales des autres écrans, ouvertes par ses propres préparations |
 | L13 `demarrage` | DEM | 3 : `startup_programs`, `startup_snap`, `startup_services` | DEM | le réseau pour `startup_snap` (base `core24`) et `startup_services` (`mysql-server`) |
@@ -678,6 +679,6 @@ Chaque lot est un ensemble de scénarios qu'une session écrit seule, en une jou
 | L16 `telechargements` | TEL | 2 : `downloads_list`, `downloads_states` | TEL | BIB-11 |
 | L17 `moniteur` | MON | 1 : `monitor` | MON | rien |
 | L18 `corbeille` | CRB | 1 : `trash_restore` | CRB | les clés USB de la machine (`plug_key`) |
-| L19 `evolution-du-disque` | EVO | 1 : `storage_history` | EVO | rien |
+| L19 `evolution-du-disque` | EVO | 1 : `storage_history` | EVO, ACC-020 | rien |
 
 Ordre conseillé : la bibliothèque (BIB-01 à 06) d'abord, car presque tous les lots en ont besoin ; puis L01 et L02, qui fixent la manière d'écrire un scénario du nettoyeur ; les autres en parallèle. L07 et L08 attendent la même image de base (flatpak) : la préparer une seule fois avant de les lancer. Chaque scénario se lance seul (`okapi-vm run <nom>`) ; les entrées d'un même scénario se suivent sur la même VM, donc une entrée qui casse l'état d'une autre (`chmod 000`, démon arrêté) passe en dernier ou rétablit l'état.

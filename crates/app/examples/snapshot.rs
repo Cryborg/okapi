@@ -1295,6 +1295,7 @@ fn cell(kind: ui::WidgetKind, size: ui::WidgetSize, places: Vec<ui::CellPlace>) 
         ui::WidgetKind::Disks | ui::WidgetKind::Memory => vec![Small, Wide, Tall, Large],
         ui::WidgetKind::Processor => vec![Small, Wide],
         ui::WidgetKind::System | ui::WidgetKind::Updates => vec![Small],
+        ui::WidgetKind::Folders => vec![Small, Tall],
     };
     ui::WidgetCell {
         kind,
@@ -1367,12 +1368,9 @@ fn default_cells() -> (Vec<ui::WidgetCell>, Vec<i32>) {
     (cells, vec![5, 5, 3, 3])
 }
 
-/// The Home page with the updates widget moved just under Récupérable, in
-/// view, the updates read as the screen `updates` (`pending`, `uptodate`)
-/// shows them. Placed in 1 to 4 columns as `dashboard::layout` would.
+/// The Home page with the updates widget, the updates read as the screen
+/// `updates` (`pending`, `uptodate`) shows them.
 fn home_updates(window: &ui::AppWindow, updates_state: &str, language: Language) {
-    use ui::WidgetKind::{Disks, Memory, Processor, Reclaimable, System, Updates};
-    use ui::WidgetSize::{Full, Small, Wide};
     updates(window, updates_state, language);
     window.global::<ui::Updates>().set_read_at(ui::Moment {
         day: ui::DayKind::Today,
@@ -1382,6 +1380,93 @@ fn home_updates(window: &ui::AppWindow, updates_state: &str, language: Language)
         hour: 9,
         minute: 10,
     });
+    home_with(window, ui::WidgetKind::Updates, language);
+}
+
+/// The Home page with the folders widget: `home-folders`, taller with
+/// `-tall`, nothing followed yet with `-none`.
+fn home_folders(window: &ui::AppWindow, scene: &str, language: Language) {
+    let history = window.global::<ui::StorageHistory>();
+    history.set_read_on(storage_day(jiff::civil::date(2026, 12, 29), 0));
+    history.set_step(if scene.ends_with("-none") {
+        ui::StorageStep::Start
+    } else {
+        ui::StorageStep::Followed
+    });
+    let largest = [
+        (said(language, "projets", "projects"), 1712),
+        (".cache", 712),
+        (".gradle", 454),
+        (said(language, "Vidéos", "Videos"), 388),
+        (
+            "enregistrements-reunions-association-quartier-des-tilleuls",
+            251,
+        ),
+        (".local", 196),
+        ("snap", 87),
+        (".rustup", 61),
+        (".cargo", 48),
+    ];
+    history.set_largest(model(
+        largest
+            .into_iter()
+            .map(|(name, size)| ui::LargestFolder {
+                name: name.into(),
+                size: storage_size(size, false),
+            })
+            .collect(),
+    ));
+    if scene.ends_with("-tall") {
+        home_with_tall_folders(window, language);
+    } else {
+        home_with(window, ui::WidgetKind::Folders, language);
+    }
+}
+
+/// The Home page with the folders widget over two rows, under Récupérable.
+/// Placed in 1 to 4 columns as `dashboard::layout` would.
+fn home_with_tall_folders(window: &ui::AppWindow, language: Language) {
+    use ui::WidgetKind::{Disks, Folders, Processor, Reclaimable};
+    use ui::WidgetSize::{Full, Tall, Wide};
+    home(window, language);
+    let cells = vec![
+        cell(
+            Reclaimable,
+            Full,
+            (1..=4).map(|columns| place(0, 0, columns, 1)).collect(),
+        ),
+        cell(Folders, Tall, vec![place(0, 1, 1, 2); 4]),
+        cell(
+            Disks,
+            Wide,
+            vec![
+                place(0, 3, 1, 1),
+                place(0, 3, 2, 1),
+                place(1, 1, 2, 1),
+                place(1, 1, 2, 1),
+            ],
+        ),
+        cell(
+            Processor,
+            Wide,
+            vec![
+                place(0, 4, 1, 1),
+                place(0, 4, 2, 1),
+                place(1, 2, 2, 1),
+                place(1, 2, 2, 1),
+            ],
+        ),
+    ];
+    let dashboard = window.global::<ui::Dashboard>();
+    dashboard.set_cells(ModelRc::new(VecModel::from(cells)));
+    dashboard.set_rows(ModelRc::new(VecModel::from(vec![5, 5, 3, 3])));
+}
+
+/// The Home page with `added`, Small, just under Récupérable, in view.
+/// Placed in 1 to 4 columns as `dashboard::layout` would.
+fn home_with(window: &ui::AppWindow, added: ui::WidgetKind, language: Language) {
+    use ui::WidgetKind::{Disks, Memory, Processor, Reclaimable, System};
+    use ui::WidgetSize::{Full, Small, Wide};
     home(window, language);
     let cells = vec![
         cell(
@@ -1395,7 +1480,7 @@ fn home_updates(window: &ui::AppWindow, updates_state: &str, language: Language)
             ],
         ),
         cell(
-            Updates,
+            added,
             Small,
             vec![
                 place(0, 1, 1, 1),
@@ -3712,7 +3797,7 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
             app.global::<ui::OldVersions>().set_finding(true);
         }
         other => panic!(
-            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, sidebar-menu, sidebar-menu-small, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-memory, home-customize, home-move, disk-start, disk-start-many, disk-start-many-small, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-many, apps-old-versions-waiting, apps-old-versions-confirm, apps-old-versions-mixed, apps-old-versions-checking, apps-old-versions-refused, apps-old-versions-unfinished, apps-old-versions-interrupted, apps-old-versions-failed (each also -small), apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, disk-health, disk-health-states, disk-health-reading, disk-health-unreadable, disk-health-absent, disk-health-none, home-alert, home-alert-two, home-alert-small, protection, protection-advice, protection-advice-small, protection-unknown, protection-reading, monitor, monitor-unfolded, monitor-first, monitor-nodisks, monitor-nolist, monitor-lost, monitor-keys (each also -small), history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick, duplicates-start-kept, duplicates-start-kept-refused, duplicates-kept, duplicates-quick-kept, duplicates-kept-absent, downloads-list, downloads-long, downloads-ages, downloads-nothing, downloads-empty, downloads-reading, downloads-stopped, downloads-refused, downloads-no-folder, downloads-excluded, downloads-other-disk, downloads-unreadable, downloads-confirm, downloads-trashing, downloads-receipt, downloads-receipt-none, trash-bin, trash-bin-search, trash-bin-keyboard, trash-bin-reading, trash-bin-restoring, trash-bin-restored, trash-bin-kept, trash-bin-elsewhere, trash-bin-long, trash-bin-empty, trash-bin-no-result, trash-bin-unreadable (each also -small)"
+            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, sidebar-menu, sidebar-menu-small, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-folders, home-folders-tall, home-folders-none, home-memory, home-customize, home-move, disk-start, disk-start-many, disk-start-many-small, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-many, apps-old-versions-waiting, apps-old-versions-confirm, apps-old-versions-mixed, apps-old-versions-checking, apps-old-versions-refused, apps-old-versions-unfinished, apps-old-versions-interrupted, apps-old-versions-failed (each also -small), apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, disk-health, disk-health-states, disk-health-reading, disk-health-unreadable, disk-health-absent, disk-health-none, home-alert, home-alert-two, home-alert-small, protection, protection-advice, protection-advice-small, protection-unknown, protection-reading, monitor, monitor-unfolded, monitor-first, monitor-nodisks, monitor-nolist, monitor-lost, monitor-keys (each also -small), history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick, duplicates-start-kept, duplicates-start-kept-refused, duplicates-kept, duplicates-quick-kept, duplicates-kept-absent, downloads-list, downloads-long, downloads-ages, downloads-nothing, downloads-empty, downloads-reading, downloads-stopped, downloads-refused, downloads-no-folder, downloads-excluded, downloads-other-disk, downloads-unreadable, downloads-confirm, downloads-trashing, downloads-receipt, downloads-receipt-none, trash-bin, trash-bin-search, trash-bin-keyboard, trash-bin-reading, trash-bin-restoring, trash-bin-restored, trash-bin-kept, trash-bin-elsewhere, trash-bin-long, trash-bin-empty, trash-bin-no-result, trash-bin-unreadable (each also -small)"
         ),
     }
 }
@@ -4041,6 +4126,7 @@ fn main() {
         "home-disks" => home_tall(&app, true, language),
         "home-updates" => home_updates(&app, "pending", language),
         "home-updates-uptodate" => home_updates(&app, "uptodate", language),
+        scene if scene.starts_with("home-folders") => home_folders(&app, scene, language),
         "home-customize" | "home-move" => home_customize(&app, screen == "home-move", language),
         "home-memory" => home_tall(&app, false, language),
         "disk-start" => disk(&app, ui::DiskStep::Start, language),

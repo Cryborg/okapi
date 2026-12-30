@@ -6566,3 +6566,43 @@ msgstr "The readings cannot be read"
 msgctxt "StorageHistoryPage"
 msgid "Arrêter le suivi…"
 msgstr "Stop tracking…"
+
+msgctxt "DashboardWords"
+msgid "Plus gros dossiers"
+msgstr "Largest folders"
+
+msgctxt "FoldersWidget"
+msgid "Impossible de lire les relevés"
+msgstr "The readings cannot be read"
+
+msgctxt "FoldersWidget"
+msgid "Aucun gros dossier"
+msgstr "No large folder"
+
+msgctxt "FoldersWidget"
+msgid "Aucun relevé"
+msgstr "No reading yet"
+
+msgctxt "FoldersWidget"
+msgid "{} {}"
+msgstr "{} {}"
+
+msgctxt "FoldersWidget"
+msgid "{}, "
+msgstr "{}, "
+
+msgctxt "FoldersWidget"
+msgid "{} : {}"
+msgstr "{}: {}"
+
+msgctxt "FoldersWidget"
+msgid "Voir l'espace disque"
+msgstr "See disk space"
+
+msgctxt "FoldersWidget"
+msgid "Voir l'évolution du disque"
+msgstr "See disk history"
+
+msgctxt "FoldersWidget"
+msgid "Commencer le suivi"
+msgstr "Start tracking"

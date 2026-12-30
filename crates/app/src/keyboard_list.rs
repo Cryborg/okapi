@@ -103,14 +103,8 @@ impl KeyboardList<'_> {
 
     /// What the backend finds the keyboard's line by (`accessible-delegate-focus`,
     /// which nothing here can read): the list says how many lines it has, each
-    /// line in view its place, and no list stands between them.
+    /// line in view its place, and nothing it reads stands between them.
     pub(crate) fn says_the_place_of_each_line(&self) {
-        assert_ne!(
-            self.view().accessible_role(),
-            Some(AccessibleRole::List),
-            "{}: a list in the list",
-            self.view
-        );
         let lists = self
             .window
             .root_element()
@@ -122,16 +116,36 @@ impl KeyboardList<'_> {
             panic!("{}: {} lists say their lines", self.view, lists.len());
         };
         assert_eq!(list.accessible_item_count(), Some(self.lines));
+        let is_line = |element: &ElementHandle| {
+            matches!(
+                element.accessible_role(),
+                Some(AccessibleRole::ListItem | AccessibleRole::Checkbox)
+            )
+        };
+        let between = list
+            .query_descendants()
+            .match_predicate(move |element| {
+                element.accessible_role() != Some(AccessibleRole::None)
+                    && !is_line(element)
+                    && element
+                        .query_descendants()
+                        .match_predicate(is_line)
+                        .find_first()
+                        .is_some()
+            })
+            .find_first();
+        assert!(
+            between.is_none(),
+            "{}: {:?} between the list and its lines",
+            self.view,
+            between.and_then(|element| element.accessible_role())
+        );
         for (key, reached) in [(Key::End, self.lines - 1), (Key::Home, 0)] {
             self.press_to(key, reached);
-            let places: Vec<usize> = list
+            let places: Vec<usize> = self
+                .view()
                 .query_descendants()
-                .match_predicate(|element| {
-                    matches!(
-                        element.accessible_role(),
-                        Some(AccessibleRole::ListItem | AccessibleRole::Checkbox)
-                    )
-                })
+                .match_predicate(is_line)
                 .find_all()
                 .iter()
                 .map(|line| {

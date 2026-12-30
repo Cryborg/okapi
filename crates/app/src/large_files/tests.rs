@@ -1121,39 +1121,12 @@ fn the_line_of_the_keyboard_stays_in_view() {
     }
     let (window, _screen) = on_large_files(seams(&sandbox, &Rc::default(), &no_exclusion(), None));
     searched(&window);
-    crate::keyboard_list::KeyboardList {
+    let list = crate::keyboard_list::KeyboardList {
         window: &window,
         view: "BigList::view",
         lines: usize::from(FILES),
         words: &|line| names(&window)[line].clone(),
-    }
-    .keeps_the_line_of_the_keyboard_in_view();
-}
-
-#[test]
-fn every_line_says_its_place_in_the_list() {
-    let sandbox = Sandbox::new();
-    for (name, mebibytes) in [("a.mkv", 4), ("b.mkv", 3), ("c.mkv", 2)] {
-        sandbox.write(&format!("Vidéos/{name}"), mebibytes, 1, 10);
-    }
-    let (window, _screen) = on_large_files(seams(&sandbox, &Rc::default(), &no_exclusion(), None));
-    searched(&window);
-    let names = names(&window);
-    let list =
-        i_slint_backend_testing::ElementHandle::find_by_accessible_label(&window, "Gros fichiers")
-            .find(|element| {
-                element.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::List)
-            })
-            .unwrap();
-    assert_eq!(list.accessible_item_count(), Some(names.len()));
-    let lines = list
-        .query_descendants()
-        .match_predicate(|element| element.accessible_item_selectable() == Some(true))
-        .find_all();
-    assert_eq!(lines.len(), names.len());
-    for line in lines {
-        let name = &names[line.accessible_item_index().unwrap()];
-        let label = line.accessible_label().unwrap();
-        assert!(label.starts_with(name.as_str()), "{label}: {name}");
-    }
+    };
+    list.keeps_the_line_of_the_keyboard_in_view();
+    list.says_the_place_of_each_line();
 }

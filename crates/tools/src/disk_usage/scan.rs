@@ -578,6 +578,17 @@ impl UsageScan {
         lock(&self.shared.tree).view(of)
     }
 
+    /// Each directory below the root, at most `levels` below it, in no order:
+    /// its path from the root, and what it takes on disk (nothing for the
+    /// root of a mount not entered). In memory only. To be read as soon as
+    /// the analysis ends whole: once a directory is replaced
+    /// ([`Self::replace`]), the sizes are of two dates, and no longer
+    /// compare to the space used on the disk at either.
+    #[must_use]
+    pub fn folders(&self, levels: usize) -> Vec<(PathBuf, u64)> {
+        lock(&self.shared.tree).folders(levels)
+    }
+
     /// The folder analyzed, canonical.
     #[must_use]
     pub fn root(&self) -> &Path {

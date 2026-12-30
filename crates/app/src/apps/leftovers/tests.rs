@@ -1075,4 +1075,5 @@ fn the_line_of_the_keyboard_stays_in_view() {
     };
     list.focus_with_tab();
     list.keeps_the_line_of_the_keyboard_in_view();
+    list.says_the_place_of_each_line();
 }

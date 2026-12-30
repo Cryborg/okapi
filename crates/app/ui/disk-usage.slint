@@ -383,6 +383,7 @@ component Row inherits Rectangle {
     accessible-label: DiskWords.spoken(line);
     accessible-item-selectable: true;
     accessible-item-selected: DiskUsage.chosen == root.index;
+    accessible-item-index: root.index;
     accessible-action-default => {
         DiskUsage.enter(root.index);
     }
@@ -502,6 +503,8 @@ component Lines inherits FocusScope {
     in property <bool> narrow;
     accessible-role: list;
     accessible-label: @tr("Contenu du dossier");
+    accessible-item-count: DiskUsage.lines.length;
+    accessible-delegate-focus: DiskUsage.current;
     // The line whose name, cut short, has the focus; none (-1).
     property <int> cut: -1;
     // Where the line with the focus sits in what the list shows.
@@ -574,6 +577,8 @@ component Lines inherits FocusScope {
     }
 
     view := ListView {
+        // Its lines are read as the list's own: a list between them would keep the focus.
+        accessible-role: none;
         for line[index] in DiskUsage.lines: Row {
             line: line;
             index: index;

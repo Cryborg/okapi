@@ -830,11 +830,12 @@ fn the_line_of_the_keyboard_stays_in_view() {
         sandbox.write(&format!("file{file:02}.zip"), 1);
     }
     let (window, _screen) = sandbox.shown();
-    crate::keyboard_list::KeyboardList {
+    let list = crate::keyboard_list::KeyboardList {
         window: &window,
         view: "DownloadsList::view",
         lines: FILES,
         words: &|line| names(&window)[line].clone(),
-    }
-    .keeps_the_line_of_the_keyboard_in_view();
+    };
+    list.keeps_the_line_of_the_keyboard_in_view();
+    list.says_the_place_of_each_line();
 }

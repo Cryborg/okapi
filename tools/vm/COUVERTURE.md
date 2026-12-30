@@ -398,6 +398,8 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | CRB-006 | Un élément posé à la main dans `files/`, sans `.trashinfo` : listé, impossible à cocher | `echo > ~/.local/share/Trash/files/x` | `trash_restore` | oui |
 | CRB-007 | Clé FAT ou exFAT arrachée juste après une restauration : une fois rebranchée, chaque fichier est entier et à un seul endroit | clé USB de QEMU arrachée (`pull_key`), écriture différée du noyau suspendue ; un fichier déplacé à la main au même moment, lui, revient à son ancienne place | `trash_restore` | oui |
 | CRB-008 | Clé arrachée pendant la restauration, entre deux écritures | — | — | non : une fenêtre de quelques millisecondes, que le banc ne vise pas |
+| CRB-009 | « Restaurer dans… » : un élément sans `.trashinfo` revient dans le dossier choisi ; le sélecteur fermé ne dit rien | sélecteur du portail (Fichiers) : chemin tapé après Ctrl+L, puis Échap pour l'annulation | `trash_restore` | oui |
+| CRB-010 | Un dossier choisi sur un autre disque, ou qui contient déjà ce nom : l'élément reste, sa raison dite, rien d'écrasé ni de copié | disque ext4 en boucle, puis un fichier du même nom | `trash_restore` | oui |
 
 ### DSK : espace disque
 
@@ -630,7 +632,7 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 | HIS | 9 | 0 |
 | DBL | 15 | 0 |
 | GRF | 7 | 0 |
-| CRB | 8 | 1 |
+| CRB | 10 | 1 |
 | EVO | 4 | 0 |
 | DSK | 9 | 0 |
 | SAN | 7 | 0 |
@@ -644,7 +646,7 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 | LNG | 6 | 0 |
 | CLV | 10 | 0 |
 | PKG | 10 | 0 |
-| **Total** | **387** | **13** |
+| **Total** | **389** | **13** |
 
 INV se répartit en 8 (invariant 1), 9 (2), 10 (3), 8 (4), 6 (5), 9 (6), 19 (7).
 

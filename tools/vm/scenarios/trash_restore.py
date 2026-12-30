@@ -5,7 +5,10 @@ FAT key and on an exFAT one, listed together and restored from the screen
 (CRB-001, 002), the kernel's cache emptied before it: on FAT an entry then has
 another inode number. Then what must stay does, with its reason: a name taken
 since (CRB-003), a folder replaced by a file (CRB-004), a volume unmounted
-since the reading (CRB-005), an entry put by hand in `files/` (CRB-006). Last,
+since the reading (CRB-005), an entry put by hand in `files/` (CRB-006). That
+entry then goes into a folder chosen in the desktop's window, once the window
+closed for nothing, a folder of another disk and one where its name is taken
+have left it in the trash (CRB-009, 010). Last,
 a FAT key and an exFAT one pulled out of the machine as soon as the screen
 says « restauré », the kernel's own writing back held off, then plugged in
 again: each file is whole, at one place only (CRB-007). A file moved by hand
@@ -20,7 +23,7 @@ import time
 from dataclasses import dataclass
 
 from okapivm import common
-from okapivm.bench import Bench
+from okapivm.bench import Bench, Ui
 from scenarios import _user_files as files
 
 TAGS = ["trash", "mounts"]
@@ -29,6 +32,14 @@ PAGE = "Corbeille"
 LIST = "Corbeille"
 RESTORE = "Restaurer"
 REFRESH = "Actualiser"
+RESTORE_INTO = "Restaurer dans…"
+# The desktop's folder chooser: Files draws it, for the portal.
+CHOOSER = "nautilus"
+CHOOSE = r"^(Sélectionner|Ouvrir|Choisir)$"
+CHOOSER_TIMEOUT_SECONDS = 30
+# crates/app/src/folder_chooser.rs
+CHOSEN = "folder chosen"
+CLOSED = "folder chooser closed by the user"
 EMPTY = "La corbeille est vide"
 SIZE = 300_000
 KEY_MEGABYTES = 256
@@ -206,6 +217,68 @@ def stays(bench: Bench) -> None:
     check_back(bench, "CRB-003", taken)
 
 
+def ask_folder(bench: Bench, name: str) -> Ui:
+    """« Restaurer dans… » pressed for the entry `name`: the chooser, open."""
+    bench.click_at(*bench.ui.center(bench.ui.reveal(pattern=line(name), role="check-box", within=LIST)))
+    bench.ui.click(RESTORE_INTO, role="button")
+    chooser = Ui(bench, CHOOSER)
+    chooser.wait(pattern=CHOOSE, role="button", timeout=CHOOSER_TIMEOUT_SECONDS)
+    return chooser
+
+
+def wait_traced(bench: Bench, message: str, before: int) -> None:
+    deadline = time.monotonic() + CHOOSER_TIMEOUT_SECONDS
+    while len(common.traced(bench, message)) == before:
+        bench.check(time.monotonic() < deadline, f"the chooser answers: {message}")
+        time.sleep(POLL_SECONDS)
+
+
+def restore_into(bench: Bench, name: str, folder: str, said: str) -> None:
+    """The entry `name` asked for in `folder`, its path typed in the chooser."""
+    before = len(common.traced(bench, CHOSEN))
+    chooser = ask_folder(bench, name)
+    bench.key("Ctrl+l")
+    bench.key("Ctrl+a")
+    bench.type_text(common.expand_home(bench, folder))
+    bench.key("Enter")
+    bench.screenshot("selecteur")
+    chooser.click(pattern=CHOOSE, role="button")
+    wait_traced(bench, CHOSEN, before)
+    bench.check(common.traced(bench, CHOSEN)[-1]["folder"] == common.expand_home(bench, folder),
+                f"the folder typed is the one chosen ({folder})")
+    bench.ui.wait(said, timeout=RESTORE_TIMEOUT_SECONDS)
+
+
+def goes_elsewhere(bench: Bench) -> None:
+    """CRB-009 and CRB-010."""
+    name = "a-la-main.txt"
+    bench.user("mkdir ~/Retour ~/Occupe && echo autre > ~/Occupe/a-la-main.txt")
+    read_again(bench)
+
+    closed = len(common.traced(bench, CLOSED))
+    ask_folder(bench, name)
+    bench.key("Escape")
+    wait_traced(bench, CLOSED, closed)
+    # Traced before the screen hears it.
+    bench.ui.wait(RESTORE_INTO, role="button", state="enabled")
+    bench.check(not bench.ui.find("Rien n'a été restauré"), "CRB-009: the chooser closed, nothing is said")
+
+    for folder, reason in ((top(bench, DISK), "ce dossier est sur un autre disque"),
+                           ("~/Occupe", "un élément porte déjà ce nom à cet endroit")):
+        restore_into(bench, name, folder, "Rien n'a été restauré")
+        said = bench.ui.node(pattern=line(name), role="check-box")["name"]
+        bench.check(reason in said, f"CRB-010: it stays and says why ({said!r})")
+        read_again(bench)
+    bench.check(bench.user(f"cat ~/Occupe/{name} {common.shell_path(f'{TRASH}/files/{name}')}") == "autre\npose\n",
+                "CRB-010: nothing was written over, the entry is still in the trash")
+    bench.check(not exists(bench, f"{top(bench, DISK)}/{name}"), "CRB-010: nothing was copied to the other disk")
+
+    restore_into(bench, name, "~/Retour", "1 élément restauré")
+    bench.screenshot("restaure-dans")
+    bench.check(bench.user(f"cat ~/Retour/{name}") == "pose\n" and not exists(bench, f"{TRASH}/files/{name}"),
+                "CRB-009: the entry without information is in the folder chosen, and there only")
+
+
 def plug_in(bench: Bench, name: str, size_bytes: int | None = None) -> str:
     """The key plugged in, once the machine has seen it. Its device."""
     device = bench.machine.plug_key(name, size_bytes)
@@ -266,6 +339,7 @@ def run(bench: Bench) -> None:
     bench.user("gsettings set org.gnome.desktop.media-handling automount false")
     goes_back(bench)
     stays(bench)
+    goes_elsewhere(bench)
     bench.root(shlex.join(["sysctl", "--write", *HELD_OFF]))
     for name, filesystem in KEYS.items():
         pulled_out(bench, name, filesystem)

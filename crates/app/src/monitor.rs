@@ -375,8 +375,8 @@ fn placed(
     sorted.sort_by(|left, right| {
         compared(
             sorting,
-            (left.processor, left.resident_bytes, named(&left.name)),
-            (right.processor, right.resident_bytes, named(&right.name)),
+            (left.processor, left.memory_bytes, named(&left.name)),
+            (right.processor, right.memory_bytes, named(&right.name)),
         )
         .then_with(|| left.name.cmp(&right.name))
     });
@@ -399,8 +399,8 @@ fn placed(
                 processes.sort_by(|left, right| {
                     compared(
                         sorting,
-                        (left.processor, left.resident_bytes, &left.name),
-                        (right.processor, right.resident_bytes, &right.name),
+                        (left.processor, left.memory_bytes, &left.name),
+                        (right.processor, right.memory_bytes, &right.name),
                     )
                     .then_with(|| left.pid.cmp(&right.pid))
                 });
@@ -482,7 +482,7 @@ fn rows(
                 processes: shown(application.processes.len()),
                 unfolded: open,
                 processor: percent(application.processor),
-                memory: size(application.resident_bytes),
+                memory: size(application.memory_bytes),
                 processes_before: shown(processes_before),
                 ..ui::MonitorRow::default()
             },
@@ -507,7 +507,7 @@ fn rows(
                 name: process.name.clone().into(),
                 pid: shown(process.pid),
                 processor: percent(process.processor),
-                memory: size(process.resident_bytes),
+                memory: size(process.memory_bytes),
                 ..base
             }));
             processes_before += 1;

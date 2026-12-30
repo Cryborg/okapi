@@ -31,13 +31,13 @@ fn application(name: &str, processes: &[(u32, f64, u64)]) -> ApplicationUse {
             pid,
             name: format!("p{pid}"),
             processor: Some(percent / 100.0),
-            resident_bytes: megabytes * MB,
+            memory_bytes: megabytes * MB,
         })
         .collect();
     ApplicationUse {
         name: ApplicationName::Desktop(name.to_owned()),
         processor: processes.iter().map(|process| process.processor).sum(),
-        resident_bytes: processes.iter().map(|process| process.resident_bytes).sum(),
+        memory_bytes: processes.iter().map(|process| process.memory_bytes).sum(),
         processes,
     }
 }

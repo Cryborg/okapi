@@ -1602,7 +1602,7 @@ fn memory(
                                 name.clone().into()
                             }
                         },
-                        size: size(application.resident_bytes),
+                        size: size(application.memory_bytes),
                     })
                     .collect(),
             );
@@ -2995,12 +2995,12 @@ pub mod tests {
             top: vec![
                 okapi_tools::monitor::ApplicationMemory {
                     name: ApplicationName::Desktop("Firefox".to_owned()),
-                    resident_bytes: 3 * GB,
+                    memory_bytes: 3 * GB,
                     processes: 12,
                 },
                 okapi_tools::monitor::ApplicationMemory {
                     name: ApplicationName::Process("pipewire".to_owned()),
-                    resident_bytes: GB / 10,
+                    memory_bytes: GB / 10,
                     processes: 1,
                 },
             ],
@@ -3053,7 +3053,7 @@ pub mod tests {
             applications: Some(Ok(Applications {
                 top: vec![okapi_tools::monitor::ApplicationMemory {
                     name: ApplicationName::Desktop("Firefox".to_owned()),
-                    resident_bytes: 3 * GB,
+                    memory_bytes: 3 * GB,
                     processes: 12,
                 }],
                 unreadable: 0,
@@ -3269,7 +3269,7 @@ pub mod tests {
         Applications {
             top: vec![okapi_tools::monitor::ApplicationMemory {
                 name: ApplicationName::Desktop("Firefox".to_owned()),
-                resident_bytes: gigabytes * GB,
+                memory_bytes: gigabytes * GB,
                 processes: 12,
             }],
             unreadable: 0,

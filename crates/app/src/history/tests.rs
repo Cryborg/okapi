@@ -766,6 +766,47 @@ fn an_old_version_removed_is_named_so_with_what_snapd_gives_back_later() {
     assert!(!shows(&window, "Ses données ont été supprimées avec elle."));
 }
 
+#[test]
+fn a_kernel_and_the_packages_removed_are_named_as_such() {
+    // Catches them titled as an uninstallation, and what is said of an
+    // application's data said of them.
+    i_slint_backend_testing::init_no_event_loop();
+    let directory = tempfile::tempdir().unwrap();
+    for (part, name) in [
+        (UninstallPart::OldKernel, "7.0.0-44"),
+        (UninstallPart::UnneededPackage, "libllvm19"),
+    ] {
+        History::open(directory.path())
+            .unwrap()
+            .record_uninstall(&UninstallEntry {
+                time: before(1),
+                source: PackageSource::Deb,
+                name: name.to_owned(),
+                packages: vec![name.to_owned()],
+                freed_bytes: Some(1_600_000_000),
+                data_removed: false,
+                part,
+                later_bytes: None,
+            })
+            .unwrap();
+    }
+    let (window, _screen) = shown_history(seams(directory.path()));
+    let history = window.global::<ui::History>();
+    let titles = |rank: usize| match rows(&window)[rank].removed_part {
+        ui::RemovedPart::OldKernel => ("Ancien noyau retiré", "Noyau 7.0.0-44, "),
+        ui::RemovedPart::UnneededPackage => ("Paquets inutiles retirés", "libllvm19, "),
+        other => panic!("{other:?}"),
+    };
+    assert_ne!(titles(0), titles(1));
+    for (rank, index) in [(0, 0), (1, 1)] {
+        history.invoke_choose(index);
+        let (title, name) = titles(rank);
+        assert!(shows(&window, title));
+        assert!(shows_a_text_starting(&window, name));
+        assert!(!shows(&window, "Ses données ont été gardées."));
+    }
+}
+
 /// Newest first by their time, whatever the file's order (a clock set
 /// back); a day is told by its month and year too.
 #[test]

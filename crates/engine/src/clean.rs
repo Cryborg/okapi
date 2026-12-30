@@ -6,8 +6,8 @@ use std::time::{Instant, SystemTime};
 
 use okapi_platform::{
     DESCRIPTOR_REMOVAL_SUPPORTED, Deletion, Directory, EntryStatus, EntryType, FileIdentity,
-    IDENTITY_SUPPORTED, InformationRefusal, Reached, Unreached, reach_path, reach_with,
-    tells_mount_roots,
+    IDENTITY_SUPPORTED, InformationRefusal, Reached, Unreached, one_at_a_time, reach_path,
+    reach_with, tells_mount_roots,
 };
 use okapi_rules::{MiscRules, RuleSet, TemplateVariables};
 
@@ -287,9 +287,10 @@ impl CleanReceipt {
 ///
 /// Remaining risks: a file renamed over, or written in place, between its last
 /// check and its removal is removed; a directory moved elsewhere while it is
-/// being emptied keeps being emptied where it went; a browser started while
-/// an entry of its cache is being removed sees it go (its lock is read before
-/// each entry, in each pass).
+/// being emptied keeps being emptied where it went (for an entry of a trash,
+/// only when another process restores it: this one waits, [`one_at_a_time`]); a
+/// browser started while an entry of its cache is being removed sees it go
+/// (its lock is read before each entry, in each pass).
 #[must_use]
 pub fn clean(
     report: &ScanReport,
@@ -406,6 +407,15 @@ pub(crate) fn clean_items(
         .into_iter()
         .enumerate()
         .map(|(index, (id, checked))| {
+            // An entry of a trash is read again and removed with its
+            // `.trashinfo` while no other part of Okapi changes a trash:
+            // restored meanwhile, it would go on being emptied where it went.
+            // Waited for before the token is read: it may be cancelled then.
+            let _one_at_a_time = matches!(
+                checked,
+                Checked::Ready(item, _) if item.trash && !watch.is_cancelled()
+            )
+            .then(one_at_a_time);
             let cancelled_outcome = (CleanResult::Kept(KeepReason::Cancelled), None);
             let (path, (result, blocked)) = match checked {
                 Checked::Unknown => (None, (CleanResult::Kept(KeepReason::UnknownItem), None)),

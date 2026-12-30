@@ -84,6 +84,17 @@ pub enum Unreached {
     Io(#[from] io::Error),
 }
 
+impl Unreached {
+    /// The error code of the system, when it is the one that refused.
+    #[must_use]
+    pub fn code(&self) -> Option<i32> {
+        match self {
+            Self::Changed => None,
+            Self::Io(error) => error.raw_os_error(),
+        }
+    }
+}
+
 /// What [`reach_with`] reached.
 #[derive(Debug)]
 pub struct Reached {

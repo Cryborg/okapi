@@ -50,6 +50,8 @@ large-files = ["dep:okapi-platform", "dep:okapi-engine", "dep:jiff", "dep:thiser
 # What lies in the downloads folder, read on a thread of its own: it shares
 # the listing and the kinds of the large files.
 downloads = ["large-files"]
+# What the user's trashes hold, read and put back.
+trash-bin = ["dep:okapi-platform", "dep:okapi-engine", "dep:jiff", "dep:thiserror", "dep:tracing"]
 # The package managers' daemons, asked and never run: PackageKit and
 # flatpak's system helper on the system bus, snapd on its socket; and polkit
 # on the system bus.
@@ -118,6 +120,10 @@ required-features = ["protection"]
 [[example]]
 name = "startup"
 required-features = ["startup"]
+
+[[example]]
+name = "trash_bin"
+required-features = ["trash-bin"]
 
 [lints]
 workspace = true

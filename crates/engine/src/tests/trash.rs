@@ -599,3 +599,73 @@ fn a_group_sharing_the_root_of_a_trash_empties_a_trash() {
         assert!(!first.selected_by_default);
     }
 }
+
+/// Cleans the two entries of a trash, each long enough there, while another
+/// part of Okapi holds the right to change a trash: `meanwhile` runs once the
+/// cleaning had time to reach its removals. What became of each.
+fn cleaned_while_held(
+    fixture: &Fixture,
+    bin: &Bin<'_>,
+    meanwhile: impl FnOnce() + Send,
+) -> Vec<CleanResult> {
+    fixture.directory("home");
+    for name in ["photo.jpg", "project"] {
+        bin.went(name, 41 * DAY);
+    }
+    bin.file("photo.jpg");
+    bin.file("project/inner");
+    let run = bin.run();
+    let report = run.scan();
+    let (held, is_held) = std::sync::mpsc::channel();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            let _one_at_a_time = okapi_platform::one_at_a_time();
+            held.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(200));
+            meanwhile();
+        });
+        is_held.recv().unwrap();
+        let receipt = clean(&run, &report, &ids(&report));
+        receipt
+            .outcomes()
+            .iter()
+            .map(crate::clean::CleanOutcome::result)
+            .collect()
+    })
+}
+
+#[test]
+fn emptying_a_trash_waits_for_a_move() {
+    let fixture = Fixture::new();
+    let bin = Bin::new(&fixture);
+    let (photo, inner) = (bin.files("photo.jpg"), bin.files("project/inner"));
+    let results = cleaned_while_held(&fixture, &bin, || {
+        assert!(photo.exists() && inner.exists(), "it waits for the other");
+    });
+    assert!(
+        matches!(
+            results[..],
+            [CleanResult::Removed { .. }, CleanResult::Removed { .. }]
+        ),
+        "{results:?}"
+    );
+}
+
+#[test]
+fn an_entry_restored_before_its_turn_is_left_where_it_went() {
+    let fixture = Fixture::new();
+    let bin = Bin::new(&fixture);
+    let moves = ["photo.jpg", "project"].map(|name| {
+        let to = fixture.path("home").join(name);
+        (bin.files(name), to, bin.information(name))
+    });
+    let results = cleaned_while_held(&fixture, &bin, move || {
+        for (from, to, information) in moves {
+            fs::rename(from, to).unwrap();
+            fs::remove_file(information).unwrap();
+        }
+    });
+    assert_eq!(results, [CleanResult::Gone; 2]);
+    assert!(fixture.path("home/photo.jpg").exists());
+    assert!(fixture.path("home/project/inner").exists());
+}

@@ -52,8 +52,10 @@ pub use session::{
     open_journal, real_user, running_as_root, try_lock_journal_exclusive, try_lock_journal_shared,
 };
 pub use trash::{
-    Deletion, InformationRefusal, InformationRemoval, TRASH_FOLDER, Trash, TrashError, VolumeTrash,
-    home_trash, information_folder, is_volume_trash_name, read_deletion, remove_information,
+    Deletion, Information, InformationRefusal, InformationRemoval, RestoreError, TRASH_FOLDER,
+    Trash, TrashContents, TrashError, VolumeTrash, files_folder, home_trash, information_folder,
+    is_volume_trash_name, one_at_a_time, percent_decoded, read_deletion, read_information,
+    remove_information,
 };
 #[cfg(target_os = "linux")]
 pub use user_dirs::guarded_personal_folders;
@@ -61,8 +63,8 @@ pub use user_dirs::guarded_personal_folders;
 pub use user_dirs::{PersonalFolder, PersonalKind, personal_folders};
 #[cfg(target_os = "linux")]
 pub use variables::{
-    AutostartDirectories, VariablesError, autostart_directories, config_directory, home_directory,
-    state_directory, template_variables,
+    AutostartDirectories, VariablesError, autostart_directories, config_directory, data_home,
+    home_directory, state_directory, template_variables,
 };
 
 /// The personal folders to guard: unknown outside Linux yet, so none can be

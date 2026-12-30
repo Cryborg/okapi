@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -92,6 +94,27 @@ pub fn rotational(_source: &Path) -> io::Result<bool> {
     super::unsupported()
 }
 
+/// The kernel's names of the physical disks (`nvme0n1`) the block device at
+/// `source` lies on: several below a device-mapper volume over several.
+///
+/// # Errors
+///
+/// The system's error; [`io::ErrorKind::Unsupported`] outside Linux.
+#[cfg(target_os = "linux")]
+pub fn disks_under(source: &Path) -> io::Result<BTreeSet<String>> {
+    disks_in_sysfs(&sysfs_entry(source)?, MAPPER_DEPTH)
+}
+
+/// The physical disks a block device lies on: unknown here.
+///
+/// # Errors
+///
+/// [`io::ErrorKind::Unsupported`].
+#[cfg(not(target_os = "linux"))]
+pub fn disks_under(_source: &Path) -> io::Result<BTreeSet<String>> {
+    super::unsupported()
+}
+
 /// The sysfs entry of the block device at `source`, by its number.
 #[cfg(target_os = "linux")]
 fn sysfs_entry(source: &Path) -> io::Result<PathBuf> {
@@ -125,6 +148,18 @@ pub(crate) fn rotational_in_sysfs(entry: &Path, depth: usize) -> io::Result<bool
     any_disk(entry, depth, true, &|disk| {
         std::fs::read_to_string(disk.join("queue/rotational")).map(|flag| flag.trim() == FLAG_SET)
     })
+}
+
+/// The names of the disks the device whose sysfs entry is `entry` lies on.
+pub(crate) fn disks_in_sysfs(entry: &Path, depth: usize) -> io::Result<BTreeSet<String>> {
+    let names = RefCell::new(BTreeSet::new());
+    // Never yes: every disk is gone through.
+    any_disk(entry, depth, false, &|disk| {
+        let name = disk.file_name().and_then(|name| name.to_str());
+        names.borrow_mut().extend(name.map(str::to_owned));
+        Ok(false)
+    })?;
+    Ok(names.into_inner())
 }
 
 /// What sysfs writes for a flag that is set.
@@ -245,6 +280,30 @@ mod tests {
             "no deeper than allowed"
         );
         assert!(removable_in_sysfs(&numbers.join("0:29"), MAPPER_DEPTH).is_err());
+    }
+
+    #[test]
+    fn a_partition_and_a_volume_over_several_disks_name_the_disks_below() {
+        let (root, numbers) = sysfs();
+        let under = |entry: &Path| {
+            let disks = disks_in_sysfs(entry, MAPPER_DEPTH).unwrap();
+            disks.into_iter().collect::<Vec<_>>()
+        };
+        assert_eq!(under(&numbers.join("259:4")), ["nvme0n1"]);
+        assert_eq!(under(&numbers.join("253:0")), ["sdb"], "an encrypted one");
+        let devices = root.path().join("devices");
+        let spread = devices.join("virtual/block/dm-1");
+        fs::create_dir_all(spread.join("slaves")).unwrap();
+        for (name, below) in [
+            ("dm-0", devices.join("virtual/block/dm-0")),
+            (
+                "nvme0n1p4",
+                devices.join("pci0000:00/nvme/nvme0/nvme0n1/nvme0n1p4"),
+            ),
+        ] {
+            symlink(below, spread.join("slaves").join(name)).unwrap();
+        }
+        assert_eq!(under(&spread), ["nvme0n1", "sdb"]);
     }
 
     #[test]

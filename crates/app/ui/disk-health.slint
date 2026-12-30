@@ -4,9 +4,11 @@ import { Theme, Screen } from "theme.slint";
 import { Card, Icon, LoadingWheel, ScrolledList, SilentText, Title } from "widgets.slint";
 import { StateCard } from "startup.slint";
 import { Words } from "cleaner-model.slint";
-import { DiskHealth, DiskHealthLine, DiskHealthReading, DiskReason, DiskState, DurationUnit } from "disk-health-model.slint";
+import { DashboardWords } from "dashboard-widgets.slint";
+import { VolumeNaming } from "dashboard-model.slint";
+import { DiskHealth, DiskHealthLine, DiskHealthReading, DiskKind, DiskName, DiskReason, DiskState, DurationUnit } from "disk-health-model.slint";
 
-global DiskHealthWords {
+export global DiskHealthWords {
     pure public function state(state: DiskState) -> string {
         if state == DiskState.failing {
             return @tr("Panne possible");
@@ -80,6 +82,40 @@ global DiskHealthWords {
         before == "" ? after : after == "" ? before : before + separator + after
     }
 
+    pure function system(name: DiskName) -> string {
+        name.system ? DashboardWords.volume-name({ naming: VolumeNaming.system }) : ""
+    }
+
+    pure function home(name: DiskName) -> string {
+        name.home ? DashboardWords.volume-name({ naming: VolumeNaming.home }) : ""
+    }
+
+    pure function volumes(name: DiskName) -> string {
+        joined(joined(system(name), home(name), ", "), name.others, ", ")
+    }
+
+    pure public function name(name: DiskName) -> string {
+        volumes(name) == "" ? name.model : volumes(name)
+    }
+
+    pure function kind(kind: DiskKind) -> string {
+        if kind == DiskKind.nvme-ssd {
+            return @tr("SSD NVMe");
+        }
+        if kind == DiskKind.ssd {
+            return @tr("SSD");
+        }
+        if kind == DiskKind.hard-disk {
+            return @tr("Disque dur");
+        }
+        ""
+    }
+
+    // What the disk is, and its model when it is not its name.
+    pure public function identity(line: DiskHealthLine, separator: string) -> string {
+        joined(kind(line.kind), volumes(line.name) == "" ? "" : line.name.model, separator)
+    }
+
     pure function wear(line: DiskHealthLine) -> string {
         line.wear == 0 ? "" : @tr("Usure : {} %", line.wear)
     }
@@ -118,10 +154,13 @@ global DiskHealthWords {
         text == "" ? "" : text + "."
     }
 
+    pure function disk(line: DiskHealthLine) -> string {
+        joined(name(line.name), identity(line, ", "), ", ")
+    }
+
     // The whole card, as it is read.
     pure public function spoken(line: DiskHealthLine) -> string {
-        let disk = line.has-size ? line.model + ", " + Words.size(line.size) : line.model;
-        let first = sentence(disk + ", " + state(line.state).to-lowercase());
+        let first = sentence(joined(joined(disk(line), line.has-size ? Words.size(line.size) : "", ", "), state(line.state).to-lowercase(), ", "));
         joined(joined(joined(first, reason(line.reason), " "), sentence(facts(line, ", ")), " "), sentence(read-ago(line)), " ")
     }
 
@@ -151,6 +190,7 @@ global DiskHealthWords {
 
 component DiskCard inherits Card {
     in property <DiskHealthLine> line;
+    property <string> identity: DiskHealthWords.identity(line, " · ");
     property <string> reason: DiskHealthWords.reason(line.reason);
     property <string> facts: DiskHealthWords.facts(line, " · ");
     property <string> read-ago: DiskHealthWords.read-ago(line);
@@ -183,7 +223,7 @@ component DiskCard inherits Card {
                 HorizontalLayout {
                     spacing: Theme.spacing-s;
                     SilentText {
-                        text: line.model;
+                        text: DiskHealthWords.name(line.name);
                         color: Theme.text;
                         font-size: Theme.font-heading;
                         font-weight: Theme.weight-semibold;
@@ -213,6 +253,12 @@ component DiskCard inherits Card {
                             font-size: Theme.font-caption;
                         }
                     }
+                }
+                if root.identity != "": SilentText {
+                    text: root.identity;
+                    color: Theme.text-2;
+                    font-size: Theme.font-label;
+                    wrap: word-wrap;
                 }
                 SilentText {
                     text: DiskHealthWords.state(line.state);

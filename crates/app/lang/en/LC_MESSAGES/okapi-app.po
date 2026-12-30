@@ -1411,8 +1411,8 @@ msgid "Place {} sur {}"
 msgstr "Position {} of {}"
 
 msgctxt "DashboardPage"
-msgid "Le disque {} risque de tomber en panne. Sauvegardez vos données."
-msgstr "The disk {} may fail soon. Back up your data."
+msgid "Un disque risque de tomber en panne : {}. Sauvegardez vos données."
+msgstr "A disk may fail soon: {}. Back up your data."
 
 msgctxt "DashboardPage"
 msgid "Voir"
@@ -5304,6 +5304,18 @@ msgstr "The disk is not responding."
 msgctxt "DiskHealthWords"
 msgid "Son état n'a pas pu être lu."
 msgstr "Its state could not be read."
+
+msgctxt "DiskHealthWords"
+msgid "SSD NVMe"
+msgstr "NVMe SSD"
+
+msgctxt "DiskHealthWords"
+msgid "SSD"
+msgstr "SSD"
+
+msgctxt "DiskHealthWords"
+msgid "Disque dur"
+msgstr "Hard disk"
 
 msgctxt "DiskHealthWords"
 msgid "Usure : {} %"

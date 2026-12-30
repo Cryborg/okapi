@@ -69,8 +69,9 @@ packages = [
 # Docker's engine, asked on its socket and never run: its build cache
 # pruned.
 docker = ["dep:okapi-platform", "dep:serde", "dep:serde_json", "dep:thiserror", "dep:tracing"]
-# What the disks say of their health, read from udisks2.
-disk-health = ["packages"]
+# What the disks say of their health, read from udisks2, and the volumes on
+# them.
+disk-health = ["packages", "monitor"]
 # The programs the network reaches, the firewall and the SSH server.
 protection = ["packages", "dep:okapi-rules"]
 # What waits for an update, read from those daemons.

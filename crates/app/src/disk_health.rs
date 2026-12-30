@@ -12,10 +12,11 @@ use std::time::{Duration, SystemTime};
 
 use okapi_store::HiddenDiskAlert;
 use okapi_tools::disk_health::{
-    self, Disk, DiskHealthError, FailingReason, Health, UnknownReason, WatchReason,
+    self, Disk, DiskHealthError, DiskKind, FailingReason, Health, UnknownReason, WatchReason,
 };
-use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle as _, ModelRc, VecModel};
 
+use crate::dashboard::naming;
 use crate::shown::{short_size, show, shown, size};
 use crate::ui;
 
@@ -72,8 +73,8 @@ struct State {
     lines: Rc<VecModel<ui::DiskHealthLine>>,
     /// The disks about to fail, as last read, hidden or not.
     failing: Vec<Failing>,
-    /// The models the Home page alerts about, those of [`State::shown`].
-    alerts: Rc<VecModel<SharedString>>,
+    /// The disks the Home page alerts about, those of [`State::shown`].
+    alerts: Rc<VecModel<ui::DiskName>>,
     hidden: HiddenAlerts,
     /// Keeps the hidden alerts from one launch to the next.
     keep_hidden: Option<Rc<dyn Fn()>>,
@@ -81,7 +82,7 @@ struct State {
 }
 
 struct Failing {
-    model: SharedString,
+    name: ui::DiskName,
     alert: HiddenDiskAlert,
 }
 
@@ -91,7 +92,7 @@ impl Failing {
             return None;
         };
         Some(Self {
-            model: disk.model.as_str().into(),
+            name: name(disk),
             alert: HiddenDiskAlert {
                 disk: disk.id.as_str().to_owned(),
                 reason: reason.key().to_owned(),
@@ -111,12 +112,12 @@ impl State {
     }
 
     fn show_alerts(&self) {
-        let models = self
+        let names = self
             .shown()
             .iter()
-            .map(|failing| failing.model.clone())
+            .map(|failing| failing.name.clone())
             .collect();
-        show(&self.alerts, models);
+        show(&self.alerts, names);
     }
 }
 
@@ -305,11 +306,34 @@ impl DiskHealthScreen {
     }
 }
 
+fn name(disk: &Disk) -> ui::DiskName {
+    let mut name = ui::DiskName {
+        model: disk.model.as_str().into(),
+        ..ui::DiskName::default()
+    };
+    let mut others = Vec::new();
+    for volume in &disk.volumes {
+        match naming(volume) {
+            (ui::VolumeNaming::System, _) => name.system = true,
+            (ui::VolumeNaming::Home, _) => name.home = true,
+            (ui::VolumeNaming::Own, own) => others.push(own),
+        }
+    }
+    name.others = others.join(", ").into();
+    name
+}
+
 fn line(disk: &Disk, now: SystemTime) -> ui::DiskHealthLine {
     let (state, reason) = state_and_reason(disk.health);
     let (powered_on, powered_on_unit) = in_whole_units(disk.facts.powered_on_hours.unwrap_or(0));
     ui::DiskHealthLine {
-        model: disk.model.as_str().into(),
+        name: name(disk),
+        kind: match disk.kind {
+            Some(DiskKind::NvmeSsd) => ui::DiskKind::NvmeSsd,
+            Some(DiskKind::Ssd) => ui::DiskKind::Ssd,
+            Some(DiskKind::HardDisk) => ui::DiskKind::HardDisk,
+            None => ui::DiskKind::Unknown,
+        },
         size: disk.size.map(short_size).unwrap_or_default(),
         has_size: disk.size.is_some(),
         state,

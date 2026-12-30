@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io;
 use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
@@ -195,6 +195,11 @@ fn udisks(objects: Objects) -> (Udisks, Receiver<zbus::Message>) {
     udisks_with(objects, |_| None)
 }
 
+/// The disks of `udisks`, no volume mounted on any.
+fn read_from(udisks: &Udisks) -> Result<Vec<Disk>, DiskHealthError> {
+    read_with(udisks, BTreeMap::new())
+}
+
 fn healths(disks: &[Disk]) -> Vec<(&str, Health)> {
     disks
         .iter()
@@ -251,13 +256,19 @@ fn the_attributes_are_asked_without_any_option() {
 #[test]
 fn each_disk_is_told_with_its_facts_and_when_it_was_read() {
     let (udisks, _heard) = udisks(Objects::default().ata("Alpha", 'a').nvme("Beta", 'b'));
-    let disks = read_from(&udisks).unwrap();
+    let disks = read_with(
+        &udisks,
+        BTreeMap::from([("sda".to_owned(), vec![VolumeName::System, VolumeName::Home])]),
+    )
+    .unwrap();
     assert_eq!(
         disks,
         [
             Disk {
                 id: DiskId(format!("Alpha-{SERIAL}")),
                 model: "Alpha".to_owned(),
+                kind: Some(DiskKind::HardDisk),
+                volumes: vec![VolumeName::System, VolumeName::Home],
                 size: Some(1000),
                 health: Health::Fine,
                 facts: Facts {
@@ -272,6 +283,8 @@ fn each_disk_is_told_with_its_facts_and_when_it_was_read() {
             Disk {
                 id: DiskId(format!("Beta-{SERIAL}")),
                 model: "Beta".to_owned(),
+                kind: None,
+                volumes: Vec::new(),
                 size: Some(1000),
                 health: Health::Fine,
                 facts: Facts {
@@ -284,6 +297,41 @@ fn each_disk_is_told_with_its_facts_and_when_it_was_read() {
             },
         ]
     );
+}
+
+#[test]
+fn a_disk_is_an_ssd_or_a_hard_disk_only_when_that_is_sure() {
+    let turning = |objects: Objects, rate: i32, bus: &str| {
+        let (udisks, _heard) = udisks(
+            objects
+                .set("Alpha", DRIVE, "RotationRate", value(rate))
+                .set("Alpha", DRIVE, "ConnectionBus", value(bus.to_owned())),
+        );
+        read_from(&udisks).unwrap()[0].kind
+    };
+    let ata = || Objects::default().ata("Alpha", 'a');
+    let bare = || Objects::default().drive("Alpha", 'a');
+    assert_eq!(turning(ata(), 0, ""), Some(DiskKind::Ssd));
+    assert_eq!(turning(ata(), 7200, "usb"), Some(DiskKind::HardDisk));
+    assert_eq!(turning(ata(), -1, ""), Some(DiskKind::HardDisk));
+    assert_eq!(turning(ata(), -1, "usb"), None, "a case that does not tell");
+    assert_eq!(turning(bare(), -1, ""), None, "a virtual disk");
+    assert_eq!(turning(bare(), 0, "sdio"), None, "an eMMC chip");
+}
+
+#[test]
+fn an_nvme_disk_is_known_by_its_device_with_or_without_its_controller() {
+    let block = "/org/freedesktop/UDisks2/block_devices/sda";
+    let mut objects = Objects::default().drive("Alpha", 'a');
+    objects
+        .0
+        .get_mut(&path(block))
+        .unwrap()
+        .get_mut(BLOCK)
+        .unwrap()
+        .insert("Device", value(b"/dev/nvme0n1\0".to_vec()));
+    let (udisks, _heard) = udisks(objects);
+    assert_eq!(read_from(&udisks).unwrap()[0].kind, Some(DiskKind::NvmeSsd));
 }
 
 #[test]

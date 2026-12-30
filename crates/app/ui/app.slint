@@ -26,7 +26,7 @@ import { ChosenDownload, DownloadRow, Downloads, DownloadsSort, DownloadsState, 
 import { TrashBinPage } from "trash-bin.slint";
 import { TrashBin, TrashBinRow, TrashBinSort, TrashBinState, TrashBinWhy } from "trash-bin-model.slint";
 import { DiskHealthPage } from "disk-health.slint";
-import { DiskHealth, DiskHealthLine, DiskHealthReading, DiskReason, DiskState, DurationUnit } from "disk-health-model.slint";
+import { DiskHealth, DiskHealthLine, DiskHealthReading, DiskKind, DiskName, DiskReason, DiskState, DurationUnit } from "disk-health-model.slint";
 import { UpdatesPage } from "updates.slint";
 import { MonitorPage } from "monitor.slint";
 import { Decimal, Monitor, MonitorDisks, MonitorMemory, MonitorProcessor, MonitorRow, MonitorSort } from "monitor-model.slint";
@@ -61,7 +61,7 @@ export {
     AgeShown, ChosenFile, FileKindShown, KindCount, LargeFileRow, LargeFiles, LargeSort, LargeWhy,
     ChosenDownload, CutName, DownloadRow, Downloads, DownloadsSort, DownloadsState, KeptDownload,
     TrashBin, TrashBinRow, TrashBinSort, TrashBinState, TrashBinWhy,
-    DiskHealth, DiskHealthLine, DiskHealthReading, DiskReason, DiskState, DurationUnit,
+    DiskHealth, DiskHealthLine, DiskHealthReading, DiskKind, DiskName, DiskReason, DiskState, DurationUnit,
     EntryError, LanguageChoice, PathKind, PathList, PathRow, Preferences, SaveRefusal, SettingsState, ThemeChoice,
     // Read by the tests, to see the theme applied.
     Theme,

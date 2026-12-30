@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use okapi_platform::{Device, Mount, MountClass, Space};
@@ -10,8 +11,9 @@ use super::sampler::Unavailable;
 /// left is already more than this.
 const NEARLY_FULL_PERCENT: u128 = 90;
 
-/// How the interface names a volume (it says the words).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// How the interface names a volume (it says the words), in the order several
+/// are told.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum VolumeName {
     /// Mounted at `/`.
     System,
@@ -167,6 +169,23 @@ pub(crate) fn candidates(
         });
     }
     selection
+}
+
+/// The label of `mount`'s filesystem, by its device (resolved by
+/// `canonical`); a device that cannot be resolved has none.
+pub(crate) fn label_of(
+    canonical: impl Fn(&Path) -> io::Result<PathBuf>,
+    labels: &[(PathBuf, String)],
+    mount: &Mount,
+) -> Option<String> {
+    if mount.class != MountClass::Block {
+        return None;
+    }
+    let device = canonical(Path::new(&mount.source)).ok()?;
+    labels
+        .iter()
+        .find(|(labelled, _)| *labelled == device)
+        .map(|(_, label)| label.clone())
 }
 
 fn class_name(class: &MountClass) -> &'static str {

@@ -1747,7 +1747,8 @@ mod tests {
     }
 
     /// Texts the same in both languages.
-    const SAME_IN_ENGLISH: [&str; 35] = [
+    const SAME_IN_ENGLISH: [&str; 36] = [
+        "SSD",
         "Image",
         "Images",
         "Document",

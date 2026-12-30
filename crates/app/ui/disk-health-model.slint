@@ -12,10 +12,23 @@ export enum DiskReason {
     turned-off, not-answering, unread,
 }
 
+// unknown: nothing is said of it.
+export enum DiskKind { unknown, nvme-ssd, ssd, hard-disk }
+
 export enum DurationUnit { hours, days, months, years }
 
-export struct DiskHealthLine {
+// A disk by the volumes on it, or by its model when none is mounted.
+export struct DiskName {
+    system: bool,
+    home: bool,
+    // The other volumes, by their own names.
+    others: string,
     model: string,
+}
+
+export struct DiskHealthLine {
+    name: DiskName,
+    kind: DiskKind,
     size: Size,
     has-size: bool,
     state: DiskState,
@@ -36,8 +49,8 @@ export struct DiskHealthLine {
 export global DiskHealth {
     in property <DiskHealthReading> reading;
     in property <[DiskHealthLine]> disks;
-    // The models of the disks the Home page alerts about.
-    in property <[string]> alerts;
+    // The disks the Home page alerts about.
+    in property <[DiskName]> alerts;
     // Hides the alert at `index`, for this disk and its reason.
     callback hide(index: int);
 }

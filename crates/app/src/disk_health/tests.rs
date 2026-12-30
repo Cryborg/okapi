@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use okapi_rules::Language;
 use okapi_tools::disk_health::{DiskId, Facts};
+use okapi_tools::monitor::VolumeName;
 use slint::platform::Key;
 
 use super::*;
@@ -41,6 +42,8 @@ fn disk(model: &str, health: Health) -> Disk {
     Disk {
         id: DiskId::from(format!("{model}-serial")),
         model: model.to_owned(),
+        kind: None,
+        volumes: Vec::new(),
         size: Some(500_000_000_000),
         health,
         facts: Facts::default(),
@@ -93,6 +96,13 @@ fn cards(window: &ui::AppWindow) -> Vec<String> {
 fn each_state_is_said_with_its_reason_and_its_facts_on_one_card() {
     i_slint_backend_testing::init_no_event_loop();
     let worn = Disk {
+        kind: Some(DiskKind::NvmeSsd),
+        volumes: vec![
+            VolumeName::System,
+            VolumeName::Home,
+            VolumeName::Label("Photos".to_owned()),
+            VolumeName::MountPoint("/srv".into()),
+        ],
         facts: Facts {
             wear: Some(104),
             written: Some(300_400_000_000_000),
@@ -103,6 +113,7 @@ fn each_state_is_said_with_its_reason_and_its_facts_on_one_card() {
         ..disk("Crucial P3", Health::Failing(FailingReason::EndOfLife))
     };
     let unreadable = Disk {
+        kind: Some(DiskKind::HardDisk),
         facts: Facts {
             powered_on_hours: Some(HOURS_PER_YEAR),
             power_cycles: Some(1250),
@@ -120,8 +131,8 @@ fn each_state_is_said_with_its_reason_and_its_facts_on_one_card() {
     assert_eq!(
         cards_of(disks.clone(), Language::French),
         [
-            "Crucial P3, 500 Go, panne possible. Le disque est en fin de vie. Sauvegardez vos données et remplacez-le. Usure : 104 %, 300,4 To écrits, 3 ans de fonctionnement, 2 erreurs de lecture.",
-            "WDC, 500 Go, à surveiller. Des données de ce disque sont illisibles. Sauvegardez vos données. 1 an de fonctionnement, 1250 allumages, 1 secteur remplacé. Lu il y a 3 h.",
+            "Système, Dossier personnel, Photos, /srv, SSD NVMe, Crucial P3, 500 Go, panne possible. Le disque est en fin de vie. Sauvegardez vos données et remplacez-le. Usure : 104 %, 300,4 To écrits, 3 ans de fonctionnement, 2 erreurs de lecture.",
+            "WDC, Disque dur, 500 Go, à surveiller. Des données de ce disque sont illisibles. Sauvegardez vos données. 1 an de fonctionnement, 1250 allumages, 1 secteur remplacé. Lu il y a 3 h.",
             "Seagate, inconnu.",
             "Samsung, 500 Go, rien à signaler.",
         ]
@@ -129,8 +140,8 @@ fn each_state_is_said_with_its_reason_and_its_facts_on_one_card() {
     assert_eq!(
         cards_of(disks, Language::English),
         [
-            "Crucial P3, 500 GB, possible failure. The disk is at the end of its life. Back up your data and replace it. Wear: 104%, 300.4 TB written, 3 years of use, 2 read errors.",
-            "WDC, 500 GB, keep an eye on it. Some data on this disk cannot be read. Back up your data. 1 year of use, 1250 start-ups, 1 sector replaced. Read 3 h ago.",
+            "System, Home folder, Photos, /srv, NVMe SSD, Crucial P3, 500 GB, possible failure. The disk is at the end of its life. Back up your data and replace it. Wear: 104%, 300.4 TB written, 3 years of use, 2 read errors.",
+            "WDC, Hard disk, 500 GB, keep an eye on it. Some data on this disk cannot be read. Back up your data. 1 year of use, 1250 start-ups, 1 sector replaced. Read 3 h ago.",
             "Seagate, unknown.",
             "Samsung, 500 GB, nothing to report.",
         ]
@@ -346,7 +357,7 @@ fn alerts(window: &ui::AppWindow) -> Vec<String> {
         .collect()
 }
 
-const ALERT: &str = "Le disque Crucial P3 risque de tomber en panne. Sauvegardez vos données.";
+const ALERT: &str = "Un disque risque de tomber en panne : Crucial P3. Sauvegardez vos données.";
 
 #[test]
 fn the_home_page_alerts_only_about_the_disks_that_may_fail() {
@@ -368,7 +379,7 @@ fn the_home_page_alerts_only_about_the_disks_that_may_fail() {
     let (window, _screen) = home(seams(disks), Language::English);
     assert_eq!(
         alerts(&window)[0],
-        "The disk Crucial P3 may fail soon. Back up your data."
+        "A disk may fail soon: Crucial P3. Back up your data."
     );
 }
 

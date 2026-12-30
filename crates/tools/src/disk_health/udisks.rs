@@ -9,8 +9,8 @@ use std::collections::HashMap;
 
 use zbus::zvariant::{OwnedObjectPath, OwnedValue};
 
-use super::DiskId;
 use super::verdict::{self, AtaAttributes, AtaRecord, NvmeAttributes, NvmeRecord, Record};
+use super::{DiskId, DiskKind};
 use crate::packages::bus;
 
 pub(super) const DESTINATION: &str = "org.freedesktop.UDisks2";
@@ -81,6 +81,7 @@ pub(super) struct Drive {
     pub size: Option<u64>,
     /// The name of its device (`nvme0n1`).
     pub device: String,
+    pub kind: Option<DiskKind>,
     pub record: Record,
 }
 
@@ -158,6 +159,7 @@ impl Udisks {
                     .into(),
                 model,
                 size: property(drive, "Size").filter(|size| *size > 0),
+                kind: kind(drive, interfaces.contains_key(ATA), &device),
                 record: self.record(path, interfaces, &device),
                 device,
             });
@@ -242,6 +244,24 @@ impl Udisks {
             tracing::warn!(disk = device, error = %cause(error), "attributes of a disk not read");
         })
         .ok()
+    }
+}
+
+/// What the disk is, when that is sure. The kernel takes any disk that does
+/// not tell for a rotating one, of a speed unknown (-1): often so in a USB
+/// case, always in a virtual machine.
+fn kind(drive: &Properties, ata: bool, device: &str) -> Option<DiskKind> {
+    // The controller's interface is only there from udisks2 2.10.
+    if device.starts_with("nvme") {
+        return Some(DiskKind::NvmeSsd);
+    }
+    let bus: Option<String> = property(drive, "ConnectionBus");
+    match property::<i32>(drive, "RotationRate")? {
+        // An SD card or an eMMC chip.
+        0 if bus.as_deref() == Some("sdio") => None,
+        0 => Some(DiskKind::Ssd),
+        1.. => Some(DiskKind::HardDisk),
+        _ => (ata && bus.as_deref() != Some("usb")).then_some(DiskKind::HardDisk),
     }
 }
 

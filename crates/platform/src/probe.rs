@@ -29,7 +29,7 @@ mod space;
 mod system;
 mod units;
 
-pub use block::{device_labels, removable, rotational};
+pub use block::{device_labels, disks_under, removable, rotational};
 pub use capped::read_regular_capped;
 pub(crate) use capped::read_up_to;
 pub use confinement::confinement;

@@ -19,7 +19,7 @@ use super::round::{SpaceAnswer, SpaceRequest, VolumeRound};
 use super::schedule::{Schedule, Source};
 use super::system::SystemReading;
 use super::usage::{DiskActivity, DisksReading, ProcessTimes};
-use super::volumes::{Volume, VolumeKind, VolumeSpace, candidates};
+use super::volumes::{Volume, VolumeKind, VolumeSpace, candidates, label_of};
 
 const THREAD_NAME: &str = "okapi-dashboard";
 const SPACE_THREAD_NAME: &str = "okapi-space";
@@ -474,11 +474,11 @@ impl Worker {
             .available("labels", (self.readers.labels)())
             .unwrap_or_default();
         self.learn_kinds(&list.mounts);
-        let readers = &self.readers;
+        let canonical = &*self.readers.canonical;
         let kinds = &self.kinds;
         let selection = candidates(
             &list.mounts,
-            |mount| label_of(readers, &labels, mount),
+            |mount| label_of(canonical, &labels, mount),
             |mount| {
                 kinds
                     .get(&mount.device)
@@ -781,19 +781,6 @@ fn trace_volume(volume: &Volume, appeared: bool, timeout: Duration) {
             );
         }
     }
-}
-
-/// The label of `mount`'s filesystem, by its device (resolved); a device
-/// that cannot be resolved has none.
-fn label_of(readers: &Readers, labels: &[(PathBuf, String)], mount: &Mount) -> Option<String> {
-    if mount.class != MountClass::Block {
-        return None;
-    }
-    let device = (readers.canonical)(Path::new(&mount.source)).ok()?;
-    labels
-        .iter()
-        .find(|(labelled, _)| *labelled == device)
-        .map(|(_, label)| label.clone())
 }
 
 #[cfg(test)]

@@ -6,8 +6,10 @@
 mod udisks;
 mod verdict;
 
+use std::collections::BTreeMap;
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::monitor::{self, VolumeName};
 use crate::one_line;
 
 pub use udisks::DiskHealthError;
@@ -39,6 +41,13 @@ impl std::fmt::Debug for DiskId {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiskKind {
+    NvmeSsd,
+    Ssd,
+    HardDisk,
+}
+
 /// A disk that may keep a health record.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Disk {
@@ -46,6 +55,10 @@ pub struct Disk {
     /// On one line, without control characters; its device's name when it
     /// gives no model.
     pub model: String,
+    /// When it is known for sure.
+    pub kind: Option<DiskKind>,
+    /// Those mounted on it, the system first.
+    pub volumes: Vec<VolumeName>,
     /// In bytes, when known.
     pub size: Option<u64>,
     pub health: Health,
@@ -55,7 +68,7 @@ pub struct Disk {
 }
 
 impl Disk {
-    fn of(drive: Drive) -> Self {
+    fn of(drive: Drive, volumes: Vec<VolumeName>) -> Self {
         let model = one_line(&drive.model);
         Self {
             model: if model.is_empty() {
@@ -64,6 +77,8 @@ impl Disk {
                 model
             },
             id: drive.id,
+            kind: drive.kind,
+            volumes,
             size: drive.size,
             health: verdict::health(&drive.record),
             facts: verdict::facts(&drive.record),
@@ -84,11 +99,14 @@ impl Disk {
 pub fn read() -> Result<Vec<Disk>, DiskHealthError> {
     let _span = tracing::info_span!("disk_health").entered();
     Udisks::connect()
-        .and_then(|udisks| read_from(&udisks))
+        .and_then(|udisks| read_with(&udisks, monitor::volumes_by_disk()))
         .inspect_err(|error| tracing::warn!(%error, "health of the disks not read"))
 }
 
-fn read_from(udisks: &Udisks) -> Result<Vec<Disk>, DiskHealthError> {
+fn read_with(
+    udisks: &Udisks,
+    mut volumes: BTreeMap<String, Vec<VolumeName>>,
+) -> Result<Vec<Disk>, DiskHealthError> {
     let started = Instant::now();
     let listing = udisks.drives()?;
     let mut disks: Vec<Disk> = listing
@@ -97,9 +115,11 @@ fn read_from(udisks: &Udisks) -> Result<Vec<Disk>, DiskHealthError> {
         .map(|drive| {
             let device = drive.device.clone();
             let record = drive.record.clone();
-            let disk = Disk::of(drive);
+            let disk = Disk::of(drive, volumes.remove(&device).unwrap_or_default());
             tracing::info!(
                 disk = device,
+                kind = ?disk.kind,
+                volumes = disk.volumes.len(),
                 health = ?disk.health,
                 age = ?disk.read_at.and_then(|at| at.elapsed().ok()),
                 ?record,

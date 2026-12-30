@@ -631,6 +631,14 @@ fn startup_services() -> Vec<ui::StartupService> {
 const LONG_MODEL: &str =
     "Western Digital WD_BLACK SN850X NVMe Internal Gaming Solid State Drive with Heatsink";
 
+/// A disk with no volume mounted.
+fn disk_named(model: &str) -> ui::DiskName {
+    ui::DiskName {
+        model: model.into(),
+        ..ui::DiskName::default()
+    }
+}
+
 /// The disk health screen as `scene` says it: a disk with nothing to report,
 /// the four states (one of a very long model when small), or what stands for
 /// the disks.
@@ -647,7 +655,7 @@ fn disk_health(window: &ui::AppWindow, scene: &str) {
     });
     let line = |model: &str, whole: i32, unit: ui::SizeUnit, state: ui::DiskState, years: i32| {
         ui::DiskHealthLine {
-            model: model.into(),
+            name: disk_named(model),
             size: ui::Size {
                 has_tenths: false,
                 ..size(whole, 0, unit)
@@ -660,6 +668,12 @@ fn disk_health(window: &ui::AppWindow, scene: &str) {
         }
     };
     let fine = ui::DiskHealthLine {
+        name: ui::DiskName {
+            system: true,
+            home: true,
+            ..disk_named("Samsung SSD 990 PRO")
+        },
+        kind: ui::DiskKind::NvmeSsd,
         wear: 13,
         written: size(52, 4, ui::SizeUnit::Terabyte),
         has_written: true,
@@ -673,6 +687,7 @@ fn disk_health(window: &ui::AppWindow, scene: &str) {
     };
     let states = [
         ui::DiskHealthLine {
+            kind: ui::DiskKind::Ssd,
             reason: ui::DiskReason::EndOfLife,
             wear: 104,
             written: size(300, 4, ui::SizeUnit::Terabyte),
@@ -687,6 +702,11 @@ fn disk_health(window: &ui::AppWindow, scene: &str) {
             )
         },
         ui::DiskHealthLine {
+            name: ui::DiskName {
+                others: "Photos, Sauvegardes".into(),
+                ..disk_named("WDC WD20EZBX")
+            },
+            kind: ui::DiskKind::HardDisk,
             reason: ui::DiskReason::UnreadableData,
             power_cycles: 1250,
             replaced_sectors: 6,
@@ -969,10 +989,10 @@ fn home_alerts(window: &ui::AppWindow, scene: &str, language: Language) {
         "home-alert-small" => &[LONG_MODEL],
         _ => &["Crucial P3"],
     };
-    let models: Vec<slint::SharedString> = models.iter().map(|model| (*model).into()).collect();
+    let disks: Vec<_> = models.iter().map(|model| disk_named(model)).collect();
     window
         .global::<ui::DiskHealth>()
-        .set_alerts(ModelRc::new(VecModel::from(models)));
+        .set_alerts(ModelRc::new(VecModel::from(disks)));
 }
 
 /// The operations the History screen shows, newest first.

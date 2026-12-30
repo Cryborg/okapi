@@ -4,6 +4,7 @@ import { Theme, Screen } from "theme.slint";
 import { Title, Detail, Icon, ScrolledList, ActionButton, ButtonKind, Banner, FocusRing, ModalFrame } from "widgets.slint";
 import { AddableWidget, CellPlace, Dashboard, FocusPart, MoveCancel, ReadingState, ReclaimableState, WidgetKind, WidgetSize } from "dashboard-model.slint";
 import { DiskHealth } from "disk-health-model.slint";
+import { DiskHealthWords } from "disk-health.slint";
 import { DashboardWords, DisksWidget, MemoryWidget, ProcessorWidget, ReclaimableWidget, SystemWidget } from "dashboard-widgets.slint";
 import { UpdatesWidget } from "updates-widget.slint";
 
@@ -393,9 +394,9 @@ export component DashboardPage inherits Rectangle {
 
                 if DiskHealth.alerts.length > 0: VerticalLayout {
                     spacing: Theme.spacing-s;
-                    for model[index] in DiskHealth.alerts: Banner {
+                    for disk[index] in DiskHealth.alerts: Banner {
                         danger: true;
-                        text: @tr("Le disque {} risque de tomber en panne. Sauvegardez vos données.", model);
+                        text: @tr("Un disque risque de tomber en panne : {}. Sauvegardez vos données.", DiskHealthWords.name(disk));
                         ActionButton {
                             text: @tr("Voir");
                             compact: true;

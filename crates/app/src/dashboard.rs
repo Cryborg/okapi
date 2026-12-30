@@ -1493,9 +1493,9 @@ fn reading<T>(read: Option<&Result<T, Unavailable>>) -> Result<&T, ui::ReadingSt
     }
 }
 
-/// What a volume shows, here and on the disk usage screen.
-pub(crate) fn volume(volume: &Volume) -> ui::VolumeShown {
-    let (naming, name) = match &volume.name {
+/// How a volume is named: by the interface's words, or by its own.
+pub(crate) fn naming(name: &VolumeName) -> (ui::VolumeNaming, String) {
+    match name {
         VolumeName::System => (ui::VolumeNaming::System, String::new()),
         VolumeName::Home => (ui::VolumeNaming::Home, String::new()),
         VolumeName::Pool(name)
@@ -1503,7 +1503,12 @@ pub(crate) fn volume(volume: &Volume) -> ui::VolumeShown {
         | VolumeName::Label(name)
         | VolumeName::Folder(name) => (ui::VolumeNaming::Own, name.clone()),
         VolumeName::MountPoint(path) => (ui::VolumeNaming::Own, path.display().to_string()),
-    };
+    }
+}
+
+/// What a volume shows, here and on the disk usage screen.
+pub(crate) fn volume(volume: &Volume) -> ui::VolumeShown {
+    let (naming, name) = naming(&volume.name);
     let (space, known) = match volume.space {
         VolumeSpace::Known(space) => (ui::SpaceState::Known, Some(space)),
         VolumeSpace::NotResponding => (ui::SpaceState::NotResponding, None),

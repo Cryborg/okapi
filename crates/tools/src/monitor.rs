@@ -5,6 +5,8 @@
 //! is due and sends [`Sample`]s; nothing here waits on a
 //! filesystem that stopped answering, nor makes its caller wait.
 
+#[cfg(feature = "disk-health")]
+mod by_disk;
 mod memory;
 mod processor;
 mod round;
@@ -14,6 +16,8 @@ mod system;
 mod usage;
 mod volumes;
 
+#[cfg(feature = "disk-health")]
+pub(crate) use by_disk::volumes_by_disk;
 pub use memory::{
     ApplicationMemory, ApplicationName, ApplicationUse, Applications, MemoryReading, ProcessUse,
     ProcessesReading,

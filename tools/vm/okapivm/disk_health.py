@@ -37,12 +37,13 @@ THRESHOLD = 10
 
 
 def card(model: str, state: str) -> str:
-    return f"^{model}, .*{state}\\."
+    # After the names of the volumes on it, when it has some.
+    return f"(^|, ){model}, .*{state}\\."
 
 
 def alert(model: str) -> str:
     """What the Home page says of a disk about to fail."""
-    return f"Le disque {model} risque de tomber en panne. Sauvegardez vos données."
+    return f"Un disque risque de tomber en panne : {model}. Sauvegardez vos données."
 
 
 def wait_said(bench: Bench, model: str, state: str) -> str:

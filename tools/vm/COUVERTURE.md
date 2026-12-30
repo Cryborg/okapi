@@ -247,6 +247,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | INV-406 | Jamais un scope où tournent Okapi ou un ancêtre : Okapi lancé depuis le scope d'un gnome-terminal qu'on désinstalle | lancer Okapi depuis gnome-terminal (même scope), demander de désinstaller un `.deb` factice dont le lanceur est celui du terminal → rien fermé, message | `apps_close_scopes` | oui |
 | INV-407 | Lignée inconnue : rien fermé | — | — | partiel : lignée illisible difficile à provoquer ; `okapi_platform::lineage_cgroups`, testé |
 | INV-408 | snapd et flatpak : requêtes figées des anciennes versions (`{"action":"remove","revision":"N"}`, `Uninstall` puis un `PruneLocalRepo` sans `RunTriggers`) | `dbus-monitor --system` et journal de snapd pendant OLD-004/005 | `apps_old_versions` | oui |
+| INV-409 | PackageKit, pour les anciens noyaux et les paquets devenus inutiles : `Resolve`, `RemovePackages` simulé puis réel `(0, ids, false, false)`, rien d'autre | `dbus-monitor --system` pendant OLD-009 → appels exacts | `unneeded_packages` | oui |
 
 **Invariant 5 : pas de présélection des réinitialisations ni des maintenances**
 
@@ -254,7 +255,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 |---|---|---|---|---|
 | INV-501 | Aucune ligne `cacheReset` cochée (polices, `Code Cache`, `startupCache`, shaders, GPU) | planter un de chaque → décochés | `inv_preselection` | oui |
 | INV-502 | Maintenances jamais cochées : journal, Docker, uv, pnpm, ni avant ni après les droits, ni par la case de leur catégorie | cocher la catégorie Applis → Docker toujours décoché | `inv_preselection` | oui |
-| INV-503 | Corbeille, dossiers choisis (« Mes dossiers »), anciennes versions des snaps et environnements flatpak : décochés | après analyse et après un retrait (OLD) | `inv_preselection` | partiel : corbeille et « Mes dossiers » oui ; l'image de base n'a ni révision de snap désactivée ni environnement flatpak jugé inutilisé (12 jugés, 0 inutilisé), l'onglet « Anciennes versions » est vide et le scénario le trace sans rien prouver |
+| INV-503 | Corbeille, dossiers choisis (« Mes dossiers »), anciennes versions des snaps, environnements flatpak, anciens noyaux et paquets devenus inutiles : décochés | après analyse et après un retrait (OLD) | `inv_preselection`, `unneeded_packages`, `old_kernels` | partiel : corbeille et « Mes dossiers » oui ; pour `inv_preselection`, l'image de base n'a ni révision de snap désactivée ni environnement flatpak jugé inutilisé (12 jugés, 0 inutilisé), l'onglet « Anciennes versions » est vide et il le trace sans rien prouver ; les deux autres prouvent les noyaux et les paquets |
 | INV-504 | Un choix retenu (`selections.json`) ne coche jamais ; un `selections.json` forgé qui dirait « coché » ne coche rien | ssh : écrire un `selections.json` valide qui ne liste que des décochages + une clé inconnue → aucun groupe à choisir coché | `inv_preselection` | oui |
 | INV-505 | Analyse limitée à une catégorie garde l'attribut de la racine partagée | Unity, catégorie Applis seule → décoché | `rules_gaming_gpu` | oui |
 | INV-506 | La ligne « À faire vous-même » n'est jamais cochable | case `enabled` faux | `rules_apps` | oui |
@@ -502,6 +503,14 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | OLD-005 | Environnements flatpak inutilisés : « Branche {} », « partagée », seulement si tout est lu ; ceux de l'utilisateur non proposés | runtimes faits dans la VM (`install_runtime`) : un orphelin système, un épinglé (`flatpak pin`), un `--user` ; un dossier de runtime illisible → aucun proposé | `apps_old_versions` | oui |
 | OLD-006 | Place rendue : « Libéré tout de suite », « Rendu par snapd dans les 30 jours… » | textes | `apps_old_versions` | oui |
 | OLD-007 | Droits refusés : « Rien n'a été retiré : les droits n'ont pas été donnés. » | polkit NO | `apps_old_versions` | oui |
+| OLD-008 | Paquets devenus inutiles proposés : tous dans la liste d'apt, jamais un paquet qu'un motif protège, un lanceur, un paquet suggéré, un micrologiciel ni un métapaquet du noyau ; un motif illisible → aucun | `.deb` factices marqués « auto », un par cas, comparés à `apt-get --simulate autoremove` | `unneeded_packages` | oui |
+| OLD-009 | Tout ce qui part est nommé, « En dépend » compris ; une seule transaction, une seule ligne d'historique ; « Annuler » et droits refusés → tout reste | un paquet coché, un autre en dépend → les deux nommés, puis partis | `unneeded_packages` | oui |
+| OLD-010 | Le noyau en cours et un de secours restent, le plus ancien seul est proposé ; la machine redémarre après son retrait | deux vrais noyaux plus anciens tirés de l'archive → l'ancien parti (paquets, `/boot`), redémarrage sur un noyau gardé | `old_kernels` | partiel : demande le réseau ; pas de module Nvidia ni DKMS dans la VM |
+| OLD-011 | `/boot` plein, noyau neuf à moitié configuré : le retrait d'un ancien termine son installation | `/boot` rempli pour l'image sans l'`initrd`, `apt-get install linux-virtual` → `half-configured` ; après le retrait → `installed`, `initrd` là | `boot_full_configured` | oui (réseau) |
+| OLD-012 | `/boot` plein, noyau neuf non déballé : « Une installation est restée inachevée. », rien demandé ; la commande montrée répare | `/boot` rempli pour moins que l'image → refus ; la commande lue à l'écran, lancée en root, finit à 0 | `boot_full_unpacked` | oui (réseau) |
+| OLD-013 | Un paquet qui en dépend installé pendant le mot de passe : rien ne part | polkit `AUTH_SELF`, fenêtre de GNOME ouverte, `apt-get install` en root, puis le mot de passe → « Rien n'a été retiré » | `unneeded_changed` | oui |
+| OLD-014 | Un script de fin en échec : « Le retrait s'est interrompu », jamais dit retiré | `postrm` qui rend 1 → `half-installed`, aucune ligne d'historique | `unneeded_packages` | oui |
+| OLD-015 | Un apt au travail, même sans rien écrire : rien demandé | verrou `fcntl` tenu en root sur `/var/cache/apt/archives/lock` → « Une autre installation est en cours. », aucun appel à PackageKit | `unneeded_packages` | oui |
 
 ### MAJ : mises à jour
 
@@ -630,20 +639,23 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 | NAV | 13 | 0 |
 | ACC | 20 | 0 |
 | CLN | 39 | 0 |
-| ADM | 23 | 1 |
-| RGL | 31 | 2 |
-| INV | 69 | 7 |
+| ADM | 24 | 1 |
+| RGL | 32 | 2 |
+| INV | 71 | 7 |
 | RGG | 18 | 0 |
 | HIS | 9 | 0 |
 | DBL | 15 | 0 |
 | GRF | 7 | 0 |
-| CRB | 10 | 1 |
+| TEL | 6 | 0 |
 | EVO | 8 | 0 |
+| CRB | 10 | 1 |
 | DSK | 9 | 0 |
 | SAN | 7 | 0 |
+| MON | 5 | 0 |
+| PRO | 8 | 0 |
 | APP | 18 | 0 |
 | RST | 8 | 0 |
-| OLD | 7 | 0 |
+| OLD | 15 | 0 |
 | MAJ | 14 | 2 |
 | DEM | 13 | 0 |
 | DCK | 7 | 0 |
@@ -651,9 +663,9 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 | LNG | 6 | 0 |
 | CLV | 10 | 0 |
 | PKG | 10 | 0 |
-| **Total** | **394** | **13** |
+| **Total** | **425** | **13** |
 
-INV se répartit en 8 (invariant 1), 9 (2), 10 (3), 8 (4), 6 (5), 9 (6), 19 (7).
+INV se répartit en 8 (invariant 1), 9 (2), 10 (3), 9 (4), 7 (5), 9 (6), 19 (7).
 
 ## Lots
 
@@ -668,7 +680,7 @@ Chaque lot est un ensemble de scénarios qu'une session écrit seule, en une jou
 | L05 `invariants-temps` | INV 2, 5 | 2 : `inv_age`, `inv_preselection` | INV-201 à 207, 501 à 504, 507 | BIB-06 ; utilise L02 pour INV-207 (archives du journal) : l'entrée va dans `admin_journal`, écrite par L02 |
 | L06 `corbeille-fichiers` | DBL, GRF, INV 7 (doublons, gros fichiers) | 7 : `duplicates_search`, `duplicates_choose`, `duplicates_trash`, `duplicates_references`, `large_files_list`, `inv_duplicates`, `inv_large_files` | DBL, GRF, INV-701 à 710, 716, 718, 719 | BIB-08, 11 ; `dosfstools` et `bindfs` dans l'image |
 | L07 `applis` | APP, INV 4 (scopes) | 5 : `apps_list`, `apps_uninstall_deb`, `apps_uninstall_snap`, `apps_uninstall_flatpak`, `apps_close_scopes` | APP-001 à 018, NAV-011, INV-405, 406 | BIB-03, 07, 10 ; un runtime et une appli flatpak dans l'image de base (Flathub, réseau à la préparation, environ 1 Go) ; `dbus-monitor` (présent) |
-| L08 `restes-et-versions` | RST, OLD, INV 7 (restes), INV 4 (snapd, flatpak) | 4 : `apps_leftovers`, `apps_snap_copies`, `apps_old_versions`, `inv_leftovers` | RST, OLD, INV-408, 711 à 714 | BIB-07, 10 ; même runtime flatpak que L07 (plus un second runtime orphelin) ; partage la fabrique de snap local avec L07 : dans la bibliothèque |
+| L08 `restes-et-versions` | RST, OLD, INV 7 (restes), INV 4 (snapd, flatpak, PackageKit) | 9 : `apps_leftovers`, `apps_snap_copies`, `apps_old_versions`, `inv_leftovers`, `unneeded_packages`, `unneeded_changed`, `old_kernels`, `boot_full_configured`, `boot_full_unpacked` | RST, OLD, INV-408, 409, 711 à 714 | BIB-07, 10 ; le réseau pour les vrais noyaux ; même runtime flatpak que L07 (plus un second runtime orphelin) ; partage la fabrique de snap local avec L07 : dans la bibliothèque |
 | L09 `mises-a-jour` | MAJ | 5 : `updates_check`, `updates_closing`, `updates_install`, `updates_security`, `updates_snaps` | MAJ-001 à 012, MAJ-014, ACC-018 | BIB-07, 10 (dépôt apt local signé) ; `dpkg-dev` et `gnupg` dans l'image ; MAJ-011 seulement si la VM a le réseau au moment du scénario |
 | L10 `accueil-reglages-historique` | ACC, RGG, HIS | 8 : `home_layout`, `home_recoverable`, `home_monitor`, `settings_basics`, `settings_exclusions`, `settings_custom_folders`, `settings_files`, `history_view` | ACC (sauf 018, 020), RGG, HIS, INV-607, 608 | BIB-01, 03, 06, 11 ; `nfs-kernel-server` pour ACC-014 (facultatif) |
 | L11 `cli-docker-disque` | CLI, DCK, DSK | 7 : `cli_scan`, `cli_clean`, `cli_options`, `cli_exit_codes`, `cli_automatic`, `docker_prune`, `disk_usage_browse` | CLI, DCK, DSK, INV-107, 404 | BIB-05, 09 (groupe docker) ; Docker est déjà dans l'image |

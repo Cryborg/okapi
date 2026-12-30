@@ -635,6 +635,17 @@ fn a_restoration_waits_for_another_change_of_a_trash() {
         drop(held);
         assert_eq!(restoration.join().unwrap(), [RESTORED]);
     });
+    trashed(&trash, "b", &sandbox.path("elsewhere/b"), LATER);
+    let report = sandbox.read();
+    let held = okapi_platform::one_at_a_time();
+    let chosen = sandbox.path("home");
+    std::thread::scope(|scope| {
+        let restoration = scope.spawn(|| restore_into(&report, id_of(&report, "b"), &chosen));
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(trash.join("files/b").exists(), "so does one into a folder");
+        drop(held);
+        assert_eq!(restoration.join().unwrap(), RESTORED);
+    });
 }
 
 #[test]
@@ -660,5 +671,175 @@ fn a_deletion_date_is_local_time() {
     assert_eq!(
         deleted,
         [at("2026-07-15T10:00:00Z"), at("2026-01-15T11:00:00Z")]
+    );
+}
+
+/// The entry of `report` named `name`.
+fn id_of(report: &BinReport, name: &str) -> BinItemId {
+    let item = report.items().iter().find(|item| item.name() == name);
+    item.unwrap_or_else(|| panic!("no entry {name}")).id()
+}
+
+#[test]
+fn an_entry_without_origin_goes_into_the_folder_chosen() {
+    let sandbox = Sandbox::new();
+    let trash = sandbox.home_trash();
+    fs::write(trash.join("files/left.pdf"), "by hand").unwrap();
+    fs::write(trash.join("files/odd"), "odd").unwrap();
+    fs::write(information(&trash, "odd"), "not an information").unwrap();
+    fs::create_dir(sandbox.path("home/real")).unwrap();
+    symlink("real", sandbox.path("home/chosen")).unwrap();
+    let report = sandbox.read();
+    for name in ["left.pdf", "odd"] {
+        // Through a link, as the user may choose it.
+        let result = restore_into(&report, id_of(&report, name), &sandbox.path("home/chosen"));
+        assert_eq!(result, RESTORED, "{name}");
+        assert!(sandbox.path("home/real").join(name).exists(), "{name}");
+        assert!(!trash.join("files").join(name).exists(), "{name}");
+    }
+}
+
+#[test]
+fn an_entry_of_another_disk_goes_into_the_folder_chosen_under_its_own_name() {
+    let mut sandbox = Sandbox::new();
+    sandbox.mounted.push(sandbox.path("home"));
+    let trash = sandbox.home_trash();
+    trashed(&trash, "b.2", &sandbox.path("elsewhere/b"), LATER);
+    let report = sandbox.read();
+    assert!(matches!(origins(&report)[..], [Origin::OtherDisk(_)]));
+    let chosen = sandbox.path("home");
+    assert_eq!(
+        restore_into(&report, id_of(&report, "b"), &chosen),
+        RESTORED
+    );
+    assert_eq!(fs::read(chosen.join("b")).unwrap(), b"b.2");
+    assert!(!information(&trash, "b.2").exists());
+}
+
+#[test]
+fn a_folder_chosen_on_another_disk_or_in_a_trash_is_refused() {
+    let mut sandbox = Sandbox::new();
+    let volume = sandbox.volume("key");
+    let trash = sandbox.home_trash();
+    fs::create_dir_all(trash.join("files/folder/deep")).unwrap();
+    symlink(trash.join("files"), sandbox.path("home/link")).unwrap();
+    let recycled = sandbox.path("key/$RECYCLE.BIN/S-1");
+    fs::create_dir_all(&recycled).unwrap();
+    let report = sandbox.read();
+    let id = id_of(&report, "folder");
+    for chosen in [
+        trash.clone(),
+        trash.join("files"),
+        // Itself.
+        trash.join("files/folder/deep"),
+        sandbox.path("home/link"),
+        volume.join("files"),
+        recycled,
+    ] {
+        assert_eq!(
+            restore_into(&report, id, &chosen),
+            kept(KeepReason::InTrash),
+            "{chosen:?}"
+        );
+    }
+    // Another filesystem, on every Linux.
+    assert_eq!(
+        restore_into(&report, id, Path::new("/proc")),
+        kept(KeepReason::OtherDevice)
+    );
+    assert!(trash.join("files/folder/deep").exists());
+}
+
+#[test]
+fn a_home_trash_behind_a_link_takes_nothing_back() {
+    let sandbox = Sandbox::new();
+    fs::create_dir(sandbox.path("disk")).unwrap();
+    fs::rename(sandbox.path("home"), sandbox.path("disk/home")).unwrap();
+    symlink(sandbox.path("disk/home"), sandbox.path("home")).unwrap();
+    let files = sandbox.home_trash().join("files");
+    fs::write(files.join("a"), "a").unwrap();
+    fs::create_dir(files.join("folder")).unwrap();
+    let report = sandbox.read();
+    for chosen in [files.clone(), files.join("folder")] {
+        assert_eq!(
+            restore_into(&report, id_of(&report, "a"), &chosen),
+            kept(KeepReason::InTrash)
+        );
+    }
+}
+
+#[test]
+fn an_entry_of_a_volume_goes_into_a_folder_of_it_without_any_home_trash() {
+    let mut sandbox = Sandbox::new();
+    let volume = sandbox.volume("key");
+    fs::write(volume.join("files/a"), "a").unwrap();
+    fs::remove_dir_all(sandbox.home_trash()).unwrap();
+    let chosen = sandbox.path("key/chosen");
+    fs::create_dir(&chosen).unwrap();
+    let report = sandbox.read();
+    assert_eq!(
+        restore_into(&report, id_of(&report, "a"), &chosen),
+        RESTORED
+    );
+    assert!(chosen.join("a").exists());
+    assert!(!sandbox.home_trash().exists());
+}
+
+#[test]
+fn a_name_taken_in_the_folder_chosen_is_never_written_over() {
+    let sandbox = Sandbox::new();
+    let trash = sandbox.home_trash();
+    for name in ["file", "folder", "link"] {
+        fs::write(trash.join("files").join(name), "trashed").unwrap();
+    }
+    let chosen = sandbox.path("home/chosen");
+    fs::create_dir_all(chosen.join("folder")).unwrap();
+    fs::write(chosen.join("file"), "there").unwrap();
+    symlink("nowhere", chosen.join("link")).unwrap();
+    let report = sandbox.read();
+    for name in ["file", "folder", "link"] {
+        let result = restore_into(&report, id_of(&report, name), &chosen);
+        assert_eq!(result, kept(KeepReason::Taken), "{name}");
+        assert!(trash.join("files").join(name).exists(), "{name}");
+    }
+    assert_eq!(fs::read(chosen.join("file")).unwrap(), b"there");
+    assert!(chosen.join("link").is_symlink());
+}
+
+#[test]
+fn a_folder_chosen_that_is_gone_is_not_created() {
+    let sandbox = Sandbox::new();
+    fs::write(sandbox.home_trash().join("files/a"), "a").unwrap();
+    let report = sandbox.read();
+    let gone = sandbox.path("home/gone");
+    assert!(matches!(
+        restore_into(&report, id_of(&report, "a"), &gone),
+        RestoreResult::Kept(KeepReason::Refused(_))
+    ));
+    assert!(!gone.exists());
+}
+
+#[test]
+fn an_entry_changed_or_of_another_report_never_goes_into_the_folder_chosen() {
+    let sandbox = Sandbox::new();
+    let trash = sandbox.home_trash();
+    trashed(&trash, "dated", &sandbox.path("home/dated"), EARLIER);
+    fs::write(trash.join("files/bare"), "bare").unwrap();
+    let (report, other) = (sandbox.read(), sandbox.read());
+    // Another entry took the name of one that said nothing.
+    say(&trash, "bare", &sandbox.path("home/bare"), LATER);
+    say(&trash, "dated", &sandbox.path("home/dated"), LATER);
+    let chosen = sandbox.path("home");
+    for name in ["bare", "dated"] {
+        assert_eq!(
+            restore_into(&report, id_of(&report, name), &chosen),
+            kept(KeepReason::Changed),
+            "{name}"
+        );
+        assert!(!chosen.join(name).exists(), "{name}");
+    }
+    assert_eq!(
+        restore_into(&report, id_of(&other, "bare"), &chosen),
+        kept(KeepReason::UnknownItem)
     );
 }

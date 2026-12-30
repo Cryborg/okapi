@@ -6,12 +6,14 @@
 //! `file://` address; the portal answers each call by a `Response` signal on
 //! its request.
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fmt;
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStringExt as _;
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -201,6 +203,30 @@ impl Request {
         let answer = answers.next().await.ok_or(Refusal::NoAnswer)?;
         let (code, results): (u32, HashMap<String, OwnedValue>) = answer.body().deserialize()?;
         answered(code).map(|()| results)
+    }
+}
+
+/// Runs `asked` on the event loop, and gives what it answers to
+/// `done`: `unavailable` when it cannot run.
+pub(crate) fn answer<T: 'static>(
+    asked: impl Future<Output = T> + 'static,
+    done: Box<dyn FnOnce(T)>,
+    unavailable: T,
+) {
+    // Answered once: by the portal, or at once when it cannot be asked.
+    let done = Rc::new(Cell::new(Some(done)));
+    let answer_to = Rc::clone(&done);
+    let spawned = slint::spawn_local(async move {
+        let answer = asked.await;
+        if let Some(done) = answer_to.take() {
+            done(answer);
+        }
+    });
+    if let Err(error) = spawned {
+        tracing::error!(%error, "portal not asked: no event loop");
+        if let Some(done) = done.take() {
+            done(unavailable);
+        }
     }
 }
 

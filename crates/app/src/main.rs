@@ -25,6 +25,7 @@ mod downloads;
 mod duplicates;
 mod elevation;
 mod file_manager;
+mod folder_chooser;
 mod history;
 mod kept_automatic;
 mod kept_interface;
@@ -1912,6 +1913,7 @@ mod tests {
         "BigKindMenu",
         "BigAgeMenu",
         "SortHeader",
+        "TrashBin",
         "TrashBinWords",
         "EntryList",
         "EntryPanel",

@@ -25,7 +25,7 @@ use crate::cleaner::tests::{
 };
 use crate::cleaner::{Problem, Seams};
 use crate::dashboard::tests::inert;
-use crate::settings::Chosen;
+use crate::folder_chooser::Chosen;
 use crate::user_files::ReadFolders;
 
 /// How long a test waits for the screen: a fault fails, it never hangs.

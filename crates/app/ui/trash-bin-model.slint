@@ -12,8 +12,12 @@ export enum TrashBinSort { deleted, name }
 // Why an entry cannot be restored: nothing says where it was, or it was on
 // another disk. Or why it was not when it was asked for: something there has
 // its name, its folder was replaced, it is gone, it changed since the
-// reading, its place is on another disk now, the system refused, Okapi did.
-export enum TrashBinWhy { none, unknown-origin, other-disk, taken, blocked, gone, changed, other-device, refused, okapi }
+// reading, its place is on another disk now, the folder chosen for it is, or
+// is in a trash, no folder could be asked for, the system refused, Okapi did.
+export enum TrashBinWhy {
+    none, unknown-origin, other-disk,
+    taken, blocked, gone, changed, other-device, folder-other-disk, folder-in-trash, chooser, refused, okapi,
+}
 
 // One line of the list: an entry of a trash.
 export struct TrashBinRow {
@@ -36,7 +40,8 @@ export struct TrashBinRow {
 }
 
 // The trash screen: Rust fills it, the page shows it and calls back. What is
-// restored is named by the boxes checked, never by a path.
+// restored is named by the boxes checked or the line with the focus, never by
+// a path.
 export global TrashBin {
     in property <TrashBinState> state;
     in property <TrashBinSort> sort;
@@ -52,6 +57,11 @@ export global TrashBin {
     // Those of them the search hides.
     in property <int> chosen-hidden;
     in property <bool> restoring;
+    // An entry goes into a folder the user chooses, from the chooser's
+    // opening to the end of its restoration.
+    in property <bool> placing;
+    // Read by Rust.
+    out property <string> chooser-title: @tr("Choisir où restaurer");
     // What the last restoration did, until the next one or the next reading.
     in property <bool> told;
     in property <int> restored;
@@ -66,4 +76,6 @@ export global TrashBin {
     // How many characters the folder of a line may take.
     callback path-room(int);
     callback restore();
+    // The entry of the line with the focus, in a folder to choose.
+    callback restore-into();
 }

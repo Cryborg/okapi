@@ -94,6 +94,8 @@ impl Sandbox {
                 )?)
             }),
             restore: Arc::new(restore),
+            restore_into: Arc::new(restore_into),
+            choose_folder: Rc::new(|_, _| panic!("no folder is asked for")),
             now,
             zone: TimeZone::UTC,
         }
@@ -264,8 +266,8 @@ fn a_kept_line_is_unchecked_and_takes_the_focus() {
     assert_eq!(page(&window).get_chosen_hidden(), 2);
     assert!(shows(&window, "2 éléments, dont 2 hors de la recherche"));
     // By the keyboard: the focus is then on the button, not on the list.
-    // « Tout cocher » and the two headers before it.
-    for _ in 0..4 {
+    // « Tout cocher », the two headers and « Restaurer dans… » before it.
+    for _ in 0..5 {
         press(&window, Key::Tab);
     }
     press(&window, Key::Return);
@@ -539,12 +541,15 @@ fn the_trash_button_is_busy_until_the_restoration_ends() {
         Some(false)
     );
     assert!(shows(&window, "Restauration…"));
+    assert!(!enabled(&window, PLACE));
     // Nothing changes meanwhile, whatever asks.
     page(&window).invoke_toggle(1);
     page(&window).invoke_toggle_all();
     page(&window).invoke_sort_by(ui::TrashBinSort::Name);
     page(&window).invoke_refresh();
     page(&window).invoke_restore();
+    page(&window).invoke_restore_into();
+    assert!(!page(&window).get_placing());
     assert_eq!(page(&window).get_state(), ui::TrashBinState::Read);
     assert_eq!(page(&window).get_sort(), ui::TrashBinSort::Deleted);
     assert_eq!(checked(&window), ["a.txt"]);
@@ -706,4 +711,174 @@ fn a_folder_too_long_for_its_line_is_whole_in_its_row() {
     let row = rows(&window).remove(0);
     assert!(row.place.starts_with('…') && row.place.ends_with("deep"));
     assert!(row.whole_place.starts_with("~/Documents/deep"));
+}
+
+/// What a chooser still open answers to.
+type Asked = Rc<RefCell<Option<Box<dyn FnOnce(Chosen)>>>>;
+
+/// `seams` with a chooser that stays open until its answer is taken.
+fn choosing(seams: TrashBinSeams) -> (TrashBinSeams, Asked) {
+    let asked = Asked::default();
+    let answer_to = Rc::clone(&asked);
+    let seams = TrashBinSeams {
+        choose_folder: Rc::new(move |title, done| {
+            assert_eq!(title, "Choisir où restaurer");
+            assert!(answer_to.replace(Some(done)).is_none(), "one at a time");
+        }),
+        ..seams
+    };
+    (seams, asked)
+}
+
+fn answer(asked: &Asked, chosen: Chosen) {
+    let done = asked.borrow_mut().take().expect("a folder asked for");
+    done(chosen);
+}
+
+const PLACE: &str = "Restaurer dans…";
+
+fn enabled(window: &ui::AppWindow, name: &str) -> bool {
+    button(window, name).accessible_enabled() == Some(true)
+}
+
+/// The entry `name` asked for in a folder.
+fn place(window: &ui::AppWindow, name: &str) {
+    let at = names(window).iter().position(|row| row == name).unwrap();
+    page(window).set_current(shown(at));
+    button(window, PLACE).invoke_accessible_default_action();
+}
+
+fn wait_placed(window: &ui::AppWindow) {
+    look_until(window, |page| page.get_told() && !page.get_placing());
+}
+
+#[test]
+fn an_entry_goes_into_the_folder_chosen_whatever_the_list_does_meanwhile() {
+    let sandbox = Sandbox::new();
+    sandbox.trashed("a.txt", "2026-12-30T14:00:00");
+    sandbox.left_by_hand("found.bin");
+    let folder = sandbox.root().join("Documents");
+    fs::create_dir(&folder).unwrap();
+    let (seams, asked) = choosing(sandbox.seams());
+    let (window, _screen) = on_trash(seams);
+    toggle(&window, "a.txt");
+    place(&window, "found.bin");
+    slint::platform::update_timers_and_animations();
+    // What would change the trash or the list read waits; the rest does not.
+    for name in [PLACE, "Restaurer", "Actualiser"] {
+        assert!(!enabled(&window, name), "{name}");
+    }
+    page(&window).invoke_restore_into();
+    page(&window).invoke_restore();
+    page(&window).invoke_refresh();
+    assert_eq!(page(&window).get_state(), ui::TrashBinState::Read);
+    assert!(!page(&window).get_restoring());
+    page(&window).invoke_sort_by(ui::TrashBinSort::Name);
+    page(&window).set_current(0);
+    toggle(&window, "a.txt");
+    show_page(&window, ui::Page::Home);
+    show_page(&window, ui::Page::TrashBin);
+    assert_eq!(page(&window).get_state(), ui::TrashBinState::Read);
+
+    answer(&asked, Chosen::Folder(folder.clone()));
+    wait_placed(&window);
+    assert!(folder.join("found.bin").exists());
+    assert_eq!(names(&window), ["a.txt"]);
+    assert!(shows(&window, "1 élément restauré"));
+    assert!(enabled(&window, PLACE) && enabled(&window, "Actualiser"));
+}
+
+#[test]
+fn a_folder_chooser_closed_says_nothing() {
+    let sandbox = Sandbox::new();
+    sandbox.left_by_hand("found.bin");
+    let (seams, asked) = choosing(sandbox.seams());
+    let (window, _screen) = on_trash(seams);
+    let before = rows(&window);
+    place(&window, "found.bin");
+    answer(&asked, Chosen::Cancelled);
+    assert!(!page(&window).get_told());
+    assert_eq!(rows(&window), before);
+    // Asked again, it opens again.
+    place(&window, "found.bin");
+    answer(&asked, Chosen::Cancelled);
+}
+
+#[test]
+fn an_entry_that_cannot_go_into_the_folder_chosen_says_why() {
+    let sandbox = Sandbox::new();
+    sandbox.trashed("a.txt", "2026-12-30T14:00:00");
+    sandbox.left_by_hand("found.bin");
+    let taken = sandbox.root().join("Documents");
+    fs::create_dir(&taken).unwrap();
+    fs::write(taken.join("found.bin"), "another").unwrap();
+    let (seams, asked) = choosing(sandbox.seams());
+    let (window, _screen) = on_trash(seams);
+    for (chosen, why) in [
+        (
+            // Another filesystem, on every Linux.
+            Chosen::Folder("/proc".into()),
+            "ce dossier est sur un autre disque",
+        ),
+        (
+            Chosen::Folder(sandbox.trash()),
+            "ce dossier est dans une corbeille",
+        ),
+        (
+            Chosen::Folder(taken.clone()),
+            "un élément porte déjà ce nom à cet endroit",
+        ),
+        (
+            Chosen::Unavailable,
+            "le sélecteur de dossiers n'a pas pu s'ouvrir",
+        ),
+    ] {
+        place(&window, "found.bin");
+        answer(&asked, chosen);
+        wait_placed(&window);
+        assert!(shows(&window, "Rien n'a été restauré"), "{why}");
+        assert!(
+            shows(
+                &window,
+                &format!("found.bin, autre, {why}, ne peut pas être coché")
+            ),
+            "{why}"
+        );
+        assert_eq!(page(&window).get_current(), 1);
+    }
+    assert_eq!(fs::read(taken.join("found.bin")).unwrap(), b"another");
+    assert!(sandbox.trash().join("files/found.bin").exists());
+}
+
+/// As where no portal can be asked: the chooser answers before it returns.
+#[test]
+fn a_chooser_that_answers_at_once_is_heard() {
+    let sandbox = Sandbox::new();
+    sandbox.left_by_hand("found.bin");
+    let (window, _screen) = on_trash(TrashBinSeams {
+        choose_folder: Rc::new(|_, done| done(Chosen::Unavailable)),
+        ..sandbox.seams()
+    });
+    place(&window, "found.bin");
+    assert_eq!(rows(&window)[0].why, ui::TrashBinWhy::Chooser);
+    assert!(!page(&window).get_placing());
+}
+
+#[test]
+fn the_line_of_an_entry_gone_into_a_folder_goes_to_the_next_one() {
+    let sandbox = Sandbox::new();
+    sandbox.trashed("a.txt", "2026-12-30T14:00:00");
+    for name in ["b.bin", "c.bin", "d.bin"] {
+        sandbox.left_by_hand(name);
+    }
+    let folder = sandbox.root().join("Documents");
+    fs::create_dir(&folder).unwrap();
+    let (seams, asked) = choosing(sandbox.seams());
+    let (window, _screen) = on_trash(seams);
+    for (name, next) in [("c.bin", 2), ("d.bin", 1)] {
+        place(&window, name);
+        answer(&asked, Chosen::Folder(folder.clone()));
+        wait_placed(&window);
+        assert_eq!(page(&window).get_current(), next, "{name}");
+    }
 }

@@ -3,7 +3,7 @@
 //! first, and the one chosen in detail, with its entries by result when its
 //! deletion log was kept. The history is read on a thread of its own each
 //! time the page is shown, and when a line is written while it is; the window
-//! looks for what it read every [`READ_EVERY`]. A reading asked for while
+//! looks for what it read every [`ANSWER_EVERY`]. A reading asked for while
 //! one runs is done once it ends, never two at once. Also how the other
 //! screens add their lines ([`open_to_record`]).
 
@@ -14,6 +14,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
+use std::time::Duration;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -24,7 +25,6 @@ use okapi_store::{
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
 use crate::cleaner::{line_shown, problem_of_key};
-use crate::disk_usage::READ_EVERY;
 use crate::receipt::{OutcomeFacts, ReceiptLines};
 use crate::shown::{show, shown, size};
 use crate::ui;
@@ -32,6 +32,8 @@ use crate::updates::record::Reason;
 
 /// The thread that reads the history.
 const READER_NAME: &str = "okapi-history-read";
+/// How often the window looks for what the reader said, while it works.
+const ANSWER_EVERY: Duration = Duration::from_millis(50);
 
 /// Writes the history line of an operation (an uninstallation, updates
 /// installed); a failure is traced where it is met.
@@ -213,7 +215,7 @@ impl HistoryScreen {
         let weak = Rc::downgrade(&self.0);
         state
             .timer
-            .start(slint::TimerMode::Repeated, READ_EVERY, move || {
+            .start(slint::TimerMode::Repeated, ANSWER_EVERY, move || {
                 if let Some(state) = weak.upgrade() {
                     Self(state).take();
                 }

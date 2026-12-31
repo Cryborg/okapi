@@ -22,7 +22,7 @@ import shlex
 import time
 from dataclasses import dataclass
 
-from okapivm import common
+from okapivm import common, config
 from okapivm.bench import Bench, Ui
 from scenarios import _user_files as files
 
@@ -33,8 +33,9 @@ LIST = "Corbeille"
 RESTORE = "Restaurer"
 REFRESH = "Actualiser"
 RESTORE_INTO = "Restaurer dans…"
-# The desktop's folder chooser: Files draws it, for the portal.
-CHOOSER = "nautilus"
+# The desktop's folder chooser: Files draws it for the portal, which draws its own on Ubuntu 24.04.
+FILES_CHOOSER = "nautilus"
+PORTAL_CHOOSER = "xdg-desktop-portal-gnome"
 CHOOSE = r"^(Sélectionner|Ouvrir|Choisir)$"
 BACK = "En arrière"
 CHOOSER_TIMEOUT_SECONDS = 30
@@ -222,7 +223,7 @@ def ask_folder(bench: Bench, name: str) -> Ui:
     """« Restaurer dans… » pressed for the entry `name`: the chooser, open."""
     bench.click_at(*bench.ui.center(bench.ui.reveal(pattern=line(name), role="check-box", within=LIST)))
     bench.ui.click(RESTORE_INTO, role="button")
-    chooser = Ui(bench, CHOOSER)
+    chooser = Ui(bench, FILES_CHOOSER if bench.machine.home.ubuntu == config.HOST_UBUNTU else PORTAL_CHOOSER)
     chooser.wait(pattern=CHOOSE, role="button", timeout=CHOOSER_TIMEOUT_SECONDS)
     return chooser
 
@@ -241,11 +242,16 @@ def restore_into(bench: Bench, name: str, folder: str, said: str) -> None:
     bench.key("Ctrl+l")
     bench.key("Ctrl+a")
     bench.type_text(common.expand_home(bench, folder))
+    if chooser.application == PORTAL_CHOOSER:
+        # It completes the path by itself with the only file of the folder.
+        bench.key("Delete")
     bench.key("Enter")
-    # Until it gets there, the chooser would give the folder it opened on.
-    chooser.wait(BACK, role="button", state="sensitive", timeout=CHOOSER_TIMEOUT_SECONDS)
-    bench.screenshot("selecteur")
-    chooser.click(pattern=CHOOSE, role="button")
+    # The portal's own chooser takes the folder typed at once.
+    if chooser.application == FILES_CHOOSER:
+        # Until it gets there, the chooser would give the folder it opened on.
+        chooser.wait(BACK, role="button", state="sensitive", timeout=CHOOSER_TIMEOUT_SECONDS)
+        bench.screenshot("selecteur")
+        chooser.click(pattern=CHOOSE, role="button")
     wait_traced(bench, CHOSEN, before)
     bench.check(common.traced(bench, CHOSEN)[-1]["folder"] == common.expand_home(bench, folder),
                 f"the folder typed is the one chosen ({folder})")

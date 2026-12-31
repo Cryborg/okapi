@@ -9,6 +9,8 @@ readings and nothing else, and keeps out of its journal what names a disk.
 
 from __future__ import annotations
 
+import time
+
 from okapivm import common, config, disk_health
 from okapivm.bench import Bench
 
@@ -19,6 +21,7 @@ SENT = {
     ("org.freedesktop.UDisks2.Drive.Ata", "SmartGetAttributes"),
     ("org.freedesktop.UDisks2.NVMe.Controller", "SmartGetAttributes"),
 }
+KEPT_TIMEOUT_SECONDS = 20
 NAMES_A_DISK = ("okapi-vm-sata", "okapi-vm-nvme", "UDisks2/drives", "eui.", "nqn.")
 
 
@@ -50,6 +53,11 @@ def hide_an_alert(bench: Bench, failing: str, hidden: str) -> None:
     index = sorted([failing, hidden]).index(hidden)
     bench.ui.click("Masquer", role="button", index=index)
     bench.ui.wait(disk_health.alert(hidden), gone=True)
+    # Written apart from the interface, which the bench stops without closing its window.
+    deadline = time.monotonic() + KEPT_TIMEOUT_SECONDS
+    while common.read_store(bench, "interface.json") is None:
+        bench.check(time.monotonic() < deadline, "the alert hidden is kept")
+        time.sleep(1)
     bench.stop_app()
     bench.launch_app()
     bench.ui.wait(disk_health.alert(failing))

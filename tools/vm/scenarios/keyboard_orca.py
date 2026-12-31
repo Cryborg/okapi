@@ -200,7 +200,7 @@ def figures_kept_until_a_key(bench: Bench, orca: Orca) -> None:
     now = line
     for _ in range(KEYS_PRESSED):
         # Nothing to unfold: it only takes the figures of now.
-        orca.key("Return")
+        orca.key("Enter")
         time.sleep(monitor.READING_SECONDS)
         now = current(bench) or ""
         if now != line:

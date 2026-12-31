@@ -30,10 +30,12 @@ apt-get install --yes --no-install-recommends \
     libpam-tmpdir \
     auditd \
     bindfs \
-    dosfstools \
+    dosfstools exfatprogs \
     dpkg-dev apt-utils \
     gnupg \
     nfs-kernel-server
+# The kernel of the 24.04 cloud image leaves exFAT to a package of its own.
+modprobe --dry-run exfat || apt-get install --yes --no-install-recommends "linux-modules-extra-$(uname -r)"
 apt-get clean
 
 # pam_tmpdir moves every session's TMPDIR: off by default, a scenario turns it
@@ -65,6 +67,11 @@ network:
   renderer: networkd
 EOF
 chmod 0600 /etc/netplan/90-okapi-vm.yaml
+
+# Ubuntu 24.04 opens its updates and its next release over the application a
+# scenario drives, and takes the keyboard from it.
+rm -f /etc/xdg/autostart/update-notifier.desktop
+systemctl --global mask update-notifier-release.path
 
 dconf update
 systemctl set-default graphical.target

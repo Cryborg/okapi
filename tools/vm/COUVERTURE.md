@@ -162,7 +162,7 @@ Les 320 entrées de règles Linux (`crates/rules/data/linux/`) se regroupent en 
 | RGL-004 | DNF, Pacman, Zypper absents d'Ubuntu : aucune ligne | analyse → noms absents | `rules_system_admin` | oui |
 | RGL-005 | Caches de polices (compte et système) : `cacheReset`, décochés, « À choisir » | planter → décochés | `rules_system` | oui |
 | RGL-006 | Caches snap et flatpak des applis (`~/snap/*/common/.cache`, `~/.var/app/*/cache`) : `childSubdir` | deux applis factices → deux entrées | `rules_system` | oui |
-| RGL-007 | Corbeille : décochée, « Supprimé définitivement », une entrée part entière d'après son `.trashinfo` de plus de 30 j + 1 j de marge | `gio trash` de fichiers, horloge +32 j → entrée et `.trashinfo` partis ; une de 30 j reste | `rules_trash` | oui |
+| RGL-007 | Corbeille : décochée, « Supprimé définitivement », une entrée part entière, ses liens compris, d'après son `.trashinfo` de plus de 30 j + 1 j de marge ; ce que vise un lien reste | `gio trash` de fichiers, horloge +32 j → entrée et `.trashinfo` partis ; une de 30 j reste | `rules_trash` | oui |
 | RGL-008 | Corbeille : `.trashinfo` réécrit entre analyse et nettoyage (date récente) garde son entrée | ssh : réécrire `DeletionDate` → gardée | `rules_trash` | oui |
 | RGL-009 | Corbeille : `.trashinfo` lien, trop gros (> 32 Kio), sans date, d'un autre propriétaire → entrée gardée | quatre entrées piégées → toutes gardées | `rules_trash` | oui |
 | RGL-010 | Corbeille : une entrée restaurée entre analyse et nettoyage est « Déjà partie », son nouveau `.trashinfo` reste | `gio trash --restore` entre les deux | `rules_trash` | oui |

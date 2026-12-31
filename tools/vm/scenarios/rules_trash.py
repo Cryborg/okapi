@@ -4,7 +4,8 @@ Files put in the trash by `gio trash`, 32 days ago and one 30 days ago, the
 trash group unchecked and said gone for good; a minimum age of 33 days set
 between the analysis and the cleaning keeps every entry (INV-208). With an
 age of 24 h, the entries old enough go whole with their `.trashinfo`, the
-one of 30 days stays (RGL-007); one redated between the analysis and the
+one of 30 days stays, and so does what a link in one of them points to
+(RGL-007); one redated between the analysis and the
 cleaning stays (RGL-008); `.trashinfo` that is a link, too big, undated or
 another's keep their entries (RGL-009); one restored between the two is
 already gone, the information of another of its name trashed meanwhile left
@@ -47,6 +48,9 @@ OFFERED = [AGED, FOLDER, REDATED, RESTORED]
 # Above the 32 KiB a `.trashinfo` may weigh (crates/platform/src/trash.rs).
 BIG_PADDING = 33 * 1024
 LINK_TARGET = "~/okapi-vm-elsewhere.trashinfo"
+# What the link in the folder trashed points to.
+WITNESS_FOLDER = "~/okapi-vm-witness"
+WITNESS = f"{WITNESS_FOLDER}/kept.txt"
 TRASH = "Corbeille"
 GONE_FOR_GOOD_PATTERN = r"Supprimé définitivement : il ne pourra plus être restauré\.$"
 TRASH_WARNING = "Ce qui part de la corbeille ne pourra plus être restauré."
@@ -83,7 +87,8 @@ def set_trashed_at(bench: Bench, name: str, days_ago: int) -> None:
 def prepare(bench: Bench) -> None:
     bench.root(shlex.join(["systemctl", "stop", TMPFILES_TIMER]))
     files = [f"{ORIGIN}/{name}" for name in [AGED, REDATED, RESTORED, YOUNG, *TRAPS]]
-    common.plant(bench, account_files(bench, *files, f"{ORIGIN}/{FOLDER}/inner.txt"))
+    common.plant(bench, account_files(bench, *files, f"{ORIGIN}/{FOLDER}/inner.txt", WITNESS))
+    bench.user(f"ln -s -- {common.shell_path(WITNESS_FOLDER)} {common.shell_path(f'{ORIGIN}/{FOLDER}/link')}")
     trash(bench, AGED, FOLDER, REDATED, RESTORED, *TRAPS)
     bench.advance_clock((OLD_ENOUGH_DAYS - YOUNG_DAYS) * DAY_SECONDS)
     trash(bench, YOUNG)
@@ -172,10 +177,11 @@ def run(bench: Bench) -> None:
     bench.log(f"deletion log: {done}")
 
     common.check_gone(bench, account_files(bench, entry(AGED), information(AGED), entry(FOLDER), information(FOLDER)))
-    common.check_kept(bench, account_files(bench, entry(YOUNG), information(YOUNG)))
+    common.check_kept(bench, account_files(bench, entry(YOUNG), information(YOUNG), WITNESS))
     bench.check(done.get(AGED, {}).get("result") == "removed" and done.get(FOLDER, {}).get("result") == "removed",
                 f"RGL-007: with an age of {USER_AGE_DAYS} day, the entries trashed {OLD_ENOUGH_DAYS} days ago go "
-                f"whole with their information, the one of {YOUNG_DAYS} days stays (INV-208) ({done})")
+                f"whole with their information, the one of {YOUNG_DAYS} days stays (INV-208), and what the link of the "
+                f"folder points to ({done})")
     common.check_kept(bench, account_files(bench, entry(REDATED), information(REDATED)))
     bench.check(done.get(REDATED, {}).get("reason") == "recent",
                 f"RGL-008: the entry redated after the analysis stays, its information too ({done.get(REDATED)})")

@@ -96,6 +96,8 @@ sudo apt install ./okapi_0.1.0_amd64.deb
 
 It brings the interface, the command line, the administrator's helper and the launcher. Okapi does not update itself yet: to get a new version, download its package and install it the same way.
 
+The package also installs a timer for the weekly automatic cleaning, which deletes nothing until you turn it on in Okapi. If you do not want this timer, run `systemctl --user mask okapi-automatic.timer`.
+
 If you built Okapi from source before and ran `install-helper.sh` or `install-desktop-entry.sh`, undo that before installing the package. In the folder of the sources, run `packaging/linux/uninstall-helper.sh`, then delete the launcher and the icon they left in your home, which would hide the package's: `~/.local/share/applications/io.github.cryborg.Okapi.desktop` and `~/.local/share/icons/hicolor/scalable/apps/io.github.cryborg.Okapi.svg`.
 
 ### Optional: checking where the package comes from
@@ -150,8 +152,6 @@ packaging/linux/build-deb.sh
 sudo apt install ./target/deb/okapi_0.1.0_amd64.deb
 ```
 
-The package also installs a timer for the weekly automatic cleaning, which deletes nothing until you turn it on in Okapi. If you do not want this timer, run `systemctl --user mask okapi-automatic.timer`.
-
 The two scripts below are only for running Okapi without the package.
 
 ### Optional: cleaning system locations
@@ -174,7 +174,7 @@ packaging/linux/install-desktop-entry.sh
 
 ## Command line
 
-Build the `okapi` binary once:
+The package installs the `okapi` command. From the sources, build it once, then run `./target/release/okapi` instead of `okapi`:
 
 ```bash
 cargo build --release -p okapi
@@ -183,19 +183,19 @@ cargo build --release -p okapi
 Scan and show what could be removed, without touching anything:
 
 ```bash
-./target/release/okapi
+okapi
 ```
 
 Clean the preselected groups (never the cache resets, never what needs the administrator):
 
 ```bash
-./target/release/okapi --clean
+okapi --clean
 ```
 
 Scan only browsers and apps, as JSON, for a script:
 
 ```bash
-./target/release/okapi --json --browsers --apps
+okapi --json --browsers --apps
 ```
 
 `okapi --help` lists every option: categories (`--system`, `--browsers`, `--apps`, `--gaming`, `--gpu`, and `--custom` for your own folders), `--exclude`, `--min-age`, `--verbose`, `--quiet`, and the exit codes.

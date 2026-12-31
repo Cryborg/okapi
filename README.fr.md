@@ -96,6 +96,8 @@ sudo apt install ./okapi_0.1.0_amd64.deb
 
 Il apporte l'interface, la ligne de commande, le programme d'aide administrateur et le lanceur. Okapi ne se met pas encore à jour tout seul : pour passer à une nouvelle version, téléchargez son paquet et installez-le de la même façon.
 
+Le paquet installe aussi un minuteur pour le nettoyage automatique de chaque semaine, qui ne supprime rien tant que vous ne l'avez pas activé dans Okapi. Si vous ne voulez pas de ce minuteur, lancez `systemctl --user mask okapi-automatic.timer`.
+
 Si vous aviez compilé Okapi depuis les sources et lancé `install-helper.sh` ou `install-desktop-entry.sh`, défaites-le avant d'installer le paquet. Dans le dossier des sources, lancez `packaging/linux/uninstall-helper.sh`, puis supprimez le lanceur et l'icône restés dans votre dossier personnel, qui cacheraient ceux du paquet : `~/.local/share/applications/io.github.cryborg.Okapi.desktop` et `~/.local/share/icons/hicolor/scalable/apps/io.github.cryborg.Okapi.svg`.
 
 ### En option : vérifier d'où vient le paquet
@@ -150,8 +152,6 @@ packaging/linux/build-deb.sh
 sudo apt install ./target/deb/okapi_0.1.0_amd64.deb
 ```
 
-Le paquet installe aussi un minuteur pour le nettoyage automatique de chaque semaine, qui ne supprime rien tant que vous ne l'avez pas activé dans Okapi. Si vous ne voulez pas de ce minuteur, lancez `systemctl --user mask okapi-automatic.timer`.
-
 Les deux scripts ci-dessous ne servent qu'à utiliser Okapi sans le paquet.
 
 ### En option : nettoyer les emplacements du système
@@ -174,7 +174,7 @@ packaging/linux/install-desktop-entry.sh
 
 ## Ligne de commande
 
-Compilez le binaire `okapi` une fois :
+Le paquet installe la commande `okapi`. Depuis les sources, compilez-la une fois, puis lancez `./target/release/okapi` au lieu de `okapi` :
 
 ```bash
 cargo build --release -p okapi
@@ -183,19 +183,19 @@ cargo build --release -p okapi
 Analyser et montrer ce qui pourrait partir, sans rien toucher :
 
 ```bash
-./target/release/okapi
+okapi
 ```
 
 Nettoyer les groupes présélectionnés (jamais les réinitialisations de cache, jamais ce qui exige l'administrateur) :
 
 ```bash
-./target/release/okapi --clean
+okapi --clean
 ```
 
 Analyser seulement les navigateurs et les applis, en JSON, pour un script :
 
 ```bash
-./target/release/okapi --json --browsers --apps
+okapi --json --browsers --apps
 ```
 
 `okapi --help` liste toutes les options : les catégories (`--system`, `--browsers`, `--apps`, `--gaming`, `--gpu`, et `--custom` pour vos propres dossiers), `--exclude`, `--min-age`, `--verbose`, `--quiet`, et les codes de sortie.

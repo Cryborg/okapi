@@ -613,7 +613,8 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | CLV-007 | Listes défilantes : flèches, Page préc./suiv., Début, Fin | Historique, Licences | `keyboard_tour` | oui |
 | CLV-008 | Bandeaux lus à leur apparition (`live-region`) | Orca actif, journal d'Orca (`orca --debug`) → bandeau annoncé | `keyboard_orca` | oui |
 | CLV-009 | Noms et descriptions accessibles : chaque bouton à icône a un nom, chaque case son état, l'en-tête trié dit son sens | parcourir l'arbre de chaque page → aucun nœud interactif sans nom | `keyboard_tour` | oui |
-| CLV-010 | Doublons, Gros fichiers, Téléchargements, Applications, Restes, Anciennes versions (paquets), Évolution du disque, Espace disque, Activité : la ligne où mène le clavier est lue, au premier passage et au retour sur l'écran ; les choix d'un filtre aussi | Orca actif, listes plus longues que l'écran, flèches, Début, Fin, et Espace dans les trois premiers → une ligne `SPEECH OUTPUT` du journal d'Orca porte le nom de la ligne | `keyboard_orca` | oui |
+| CLV-010 | Doublons, Gros fichiers, Téléchargements, Applications, Restes, Anciennes versions (paquets), Évolution du disque, Espace disque, Moniteur, Activité : la ligne où mène le clavier est lue, au premier passage et au retour sur l'écran ; les choix d'un filtre aussi | Orca actif, listes plus longues que l'écran, flèches, Début, Fin (sauf au Moniteur, dont les dernières lignes vont et viennent), et Espace dans les trois premiers → une ligne `SPEECH OUTPUT` du journal d'Orca porte le nom de la ligne | `keyboard_orca` | oui |
+| CLV-011 | Moniteur : la ligne du clavier garde ses mots et sa place, et Orca ne la relit pas de lui-même ; une touche lui donne les chiffres du moment | un programme qui travaille par à-coups, Orca actif : dix secondes sans touche, puis Entrée | `keyboard_orca` | oui |
 
 ### PKG : paquet Debian
 
@@ -661,9 +662,9 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 | DCK | 7 | 0 |
 | CLI | 23 | 0 |
 | LNG | 6 | 0 |
-| CLV | 10 | 0 |
+| CLV | 11 | 0 |
 | PKG | 10 | 0 |
-| **Total** | **425** | **13** |
+| **Total** | **426** | **13** |
 
 INV se répartit en 8 (invariant 1), 9 (2), 10 (3), 9 (4), 7 (5), 9 (6), 19 (7).
 

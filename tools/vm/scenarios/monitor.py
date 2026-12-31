@@ -17,6 +17,7 @@ from okapivm.bench import Bench
 TAGS = ["monitor"]
 
 PAGE = "Moniteur"
+READING_SECONDS = 2
 BUSY = "okapi-busy"
 BUSY_PROGRAM = f"~/{BUSY}"
 # The rest of the machine takes its part, and the readings are two seconds apart.

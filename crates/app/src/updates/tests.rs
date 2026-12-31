@@ -2694,6 +2694,43 @@ fn the_widget_keeps_the_last_verdict_while_another_search_runs() {
 }
 
 #[test]
+fn the_dates_are_said_again_while_the_home_page_stays_shown() {
+    let fake = Arc::new(Fake::default());
+    // Shown at launch: never said shown.
+    let (window, _directory) = on_home(&fake, true);
+    read(&window);
+    let show = |page: &str| {
+        button(&window, page).invoke_accessible_default_action();
+        slint::platform::update_timers_and_animations();
+    };
+    let day_after_midnight = || {
+        later(24 * 60 * 60);
+        i_slint_backend_testing::mock_elapsed_time(MINUTES_EVERY);
+        slint::platform::update_timers_and_animations();
+        updates(&window).get_read_at().day
+    };
+    assert_eq!(updates(&window).get_read_at().day, ui::DayKind::Today);
+    assert_eq!(day_after_midnight(), ui::DayKind::Yesterday);
+    assert_eq!(fake.readings.load(Ordering::SeqCst), 1, "no new search");
+
+    show("Nettoyeur");
+    later(-24 * 60 * 60);
+    assert_eq!(
+        day_after_midnight(),
+        ui::DayKind::Yesterday,
+        "not said again"
+    );
+    assert_eq!(day_after_midnight(), ui::DayKind::Yesterday, "stopped");
+
+    // Come back to: a new search, then the minutes go on there too.
+    show("Accueil");
+    read_until(&window, |window| {
+        updates(window).get_read_at().day == ui::DayKind::Today
+    });
+    assert_eq!(day_after_midnight(), ui::DayKind::Yesterday);
+}
+
+#[test]
 fn the_home_page_without_the_widget_reads_no_update_until_it_is_added() {
     let fake = Arc::new(Fake::default());
     let (window, _directory) = on_home(&fake, false);

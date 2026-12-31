@@ -521,6 +521,67 @@ fn whether_it_may_be_cancelled_is_asked_before_any_wait() {
 }
 
 #[test]
+fn only_an_object_or_a_service_unknown_says_a_transaction_gone() {
+    // Catches any failed look taken for a death: two answers late and a
+    // removal still running would be given up.
+    let name = |text: &str| zbus::names::OwnedErrorName::try_from(text.to_owned()).unwrap();
+    let message = zbus::Message::method_call("/", "Get")
+        .unwrap()
+        .build(&())
+        .unwrap();
+    let look = |error: &str| -> Result<(), zbus::Error> {
+        Err(zbus::Error::MethodError(name(error), None, message.clone()))
+    };
+    for gone in TRANSACTION_GONE
+        .into_iter()
+        .chain(super::bus::UNKNOWN_SERVICE)
+    {
+        assert!(is_gone(&look(gone)), "{gone}");
+    }
+    for there in [
+        "org.freedesktop.DBus.Error.NoReply",
+        "org.freedesktop.DBus.Error.AccessDenied",
+    ] {
+        assert!(!is_gone(&look(there)), "{there}");
+    }
+    assert!(!is_gone(&Ok(())));
+}
+
+#[test]
+fn a_transaction_gone_at_two_looks_in_a_row_ends_the_wait() {
+    // Catches a PackageKit that died waited for until the deadline (its
+    // signals' stream never ends), and one look alone taken for its death.
+    const GONE: &str = "org.freedesktop.DBus.Error.UnknownMethod";
+    let looks = std::sync::atomic::AtomicUsize::new(0);
+    let (connection, heard) =
+        fake_bus::serving(move |call| match looks.fetch_add(1, Ordering::Relaxed) {
+            1 => fake_bus::reply(call, &Value::from(true)),
+            _ => fake_bus::error(call, GONE),
+        });
+    let bus = PackageKit {
+        connection,
+        locale: "C".to_owned(),
+    };
+    let path = zbus::zvariant::OwnedObjectPath::try_from(TRANSACTION_PATH).unwrap();
+    let transaction = block_on(bus.proxy(&path, TRANSACTION)).unwrap();
+    let properties = block_on(bus.proxy(&path, PROPERTIES)).unwrap();
+    let cancel = AtomicBool::new(false);
+    let watched = block_on(futures_lite::future::or(
+        async { Some(watch_cancel(&transaction, &properties, &cancel, &|_| {}).await) },
+        async {
+            async_io::Timer::after(HEARD_WITHIN).await;
+            None
+        },
+    ));
+    assert!(matches!(watched, Some(Err(PackageKitError::Vanished))));
+    assert_eq!(
+        heard.try_iter().count(),
+        4,
+        "gone, there, gone twice: only the last two end it"
+    );
+}
+
+#[test]
 fn a_simulated_removal_that_would_install_anything_is_refused_never_filtered() {
     // Catches a filter that drops what is not a removal: an install unseen,
     // or every removal said by PackageKit 1.3 (`Remove`) thrown away.

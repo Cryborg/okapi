@@ -58,6 +58,12 @@ const UPDATE_WAIT: Duration = Duration::from_hours(2);
 /// How often a removal or an update is asked whether it may still be
 /// cancelled, and cancelled once asked to and allowed.
 const CANCEL_LOOK_EVERY: Duration = Duration::from_millis(300);
+/// What the bus answers for a transaction that is no more: `GDBus`, which
+/// serves PackageKit's objects, says the method unknown.
+const TRANSACTION_GONE: [&str; 2] = [
+    "org.freedesktop.DBus.Error.UnknownObject",
+    "org.freedesktop.DBus.Error.UnknownMethod",
+];
 const ALLOW_CANCEL: &str = "AllowCancel";
 
 /// The hints of a transaction that reads: never ask the user anything; and
@@ -903,7 +909,11 @@ impl Asked<'_> {
 /// Looks at once, then every so often, whether `transaction` may be cancelled
 /// (a small removal may be for less than [`CANCEL_LOOK_EVERY`]), tells
 /// `cancellable` when that changes, and cancels it once `cancel` is set and
-/// it can be; never ends by itself (the transaction's end does).
+/// it can be. The transaction's end ends it, heard by [`follow`]; it ends
+/// by itself only when the transaction is gone at two looks in a row, its
+/// end never heard: a PackageKit that died ends no stream of signals (zbus
+/// keeps one open when the name loses its owner), and one look alone may
+/// come between an end and its signal.
 async fn watch_cancel(
     transaction: &zbus::Proxy<'_>,
     properties: &zbus::Proxy<'_>,
@@ -913,10 +923,17 @@ async fn watch_cancel(
     let mut allowed = false;
     let mut asked = false;
     let mut unreadable_told = false;
+    let mut gone = false;
     loop {
         let read = properties
             .call::<_, _, OwnedValue>("Get", &(TRANSACTION, ALLOW_CANCEL))
-            .await
+            .await;
+        let was_gone = std::mem::replace(&mut gone, is_gone(&read));
+        if gone && was_gone {
+            tracing::warn!(error = ?read.as_ref().err(), "the transaction is gone, its end never heard");
+            return Err(PackageKitError::Vanished);
+        }
+        let read = read
             .map_err(|error| error.to_string())
             .and_then(|value| bool::try_from(value).map_err(|error| error.to_string()));
         let now = match read {
@@ -993,6 +1010,17 @@ fn only_removing(packages: Vec<Package>) -> Result<Vec<Package>, PackageKitError
         .collect();
     tracing::warn!(?packages, "a removal simulated would not only remove");
     Err(PackageKitError::NotOnlyRemoving { packages })
+}
+
+/// Whether `read`, a look at a transaction, says that it is no more, or
+/// PackageKit with it.
+fn is_gone<T>(read: &Result<T, zbus::Error>) -> bool {
+    matches!(
+        read,
+        Err(zbus::Error::MethodError(name, ..))
+            if TRANSACTION_GONE.contains(&name.as_str())
+                || bus::UNKNOWN_SERVICE.contains(&name.as_str())
+    )
 }
 
 /// Whether the transaction was left while it may still run: it would hold

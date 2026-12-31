@@ -101,8 +101,8 @@ fn fields_after_name(stat: &[u8]) -> Option<std::str::SplitWhitespace<'_>> {
 }
 
 /// The parent's pid a `stat` line says.
-pub(crate) fn parent_pid(stat: &str) -> Option<u32> {
-    fields_after_name(stat.as_bytes())?.nth(1)?.parse().ok()
+pub(crate) fn parent_pid(stat: &[u8]) -> Option<u32> {
+    fields_after_name(stat)?.nth(1)?.parse().ok()
 }
 
 /// What a `stat` line says of a process's time.
@@ -188,7 +188,7 @@ mod linux {
                 io::Error::new(io::ErrorKind::InvalidData, "no unified cgroup hierarchy")
             })?;
             cgroups.push(cgroup.to_owned());
-            let stat = read_capped(&directory.join("stat"), STAT_LIMIT)?;
+            let stat = read_capped_bytes(&directory.join("stat"), STAT_LIMIT)?;
             let parent = parent_pid(&stat)
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "stat"))?;
             if parent == 0 {
@@ -445,10 +445,15 @@ mod tests {
 
     #[test]
     fn the_parent_is_read_past_a_name_that_holds_anything() {
-        assert_eq!(parent_pid("1234 (cargo) S 987 1234 1234 0"), Some(987));
-        assert_eq!(parent_pid("42 (a) b) c) R 7 42"), Some(7));
-        assert_eq!(parent_pid("1 (systemd) S 0 1 1"), Some(0));
-        assert_eq!(parent_pid("garbage"), None);
+        assert_eq!(parent_pid(b"1234 (cargo) S 987 1234 1234 0"), Some(987));
+        assert_eq!(parent_pid(b"42 (a) b) c) R 7 42"), Some(7));
+        assert_eq!(parent_pid(b"1 (systemd) S 0 1 1"), Some(0));
+        assert_eq!(parent_pid(b"garbage"), None);
+        assert_eq!(
+            parent_pid(b"9 (t\xc3\xa9l\xc3\xa9chargeme\xc3) S 4 9"),
+            Some(4),
+            "a name cut in the middle of a character"
+        );
     }
 
     #[test]

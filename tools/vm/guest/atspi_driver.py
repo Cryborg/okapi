@@ -9,9 +9,11 @@ across SSH.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
+import resource
 import sys
 import time
 from dataclasses import dataclass
@@ -28,6 +30,8 @@ GLib.log_set_handler("dbind", GLib.LogLevelFlags.LEVEL_WARNING, lambda *_: None)
 POLL_SECONDS = 0.5
 DEFAULT_TIMEOUT_SECONDS = 30.0
 SHELL_APPLICATION = "gnome-shell"
+OKAPI_APPLICATION = "okapi"
+DESKTOP_OPEN_FILES = 65_536
 ACTIVATING_ACTIONS = ("click", "press", "activate", "toggle", "default")
 CHECKABLE = "checkable"
 # Not `enabled`: GTK 4 never sets it, even on a button that answers.
@@ -103,6 +107,21 @@ def applications() -> list[Atspi.Accessible]:
         if child is not None:
             found.append(child)
     return found
+
+
+def raise_open_files_limits() -> None:
+    """GTK 3 applications keep three pidfds of every process that read their
+    tree, each run of this driver being one: at 1,024 they spin, and a call
+    takes 15 s. Okapi keeps its limit, for a leak of its own to show."""
+    for candidate in applications():
+        if OKAPI_APPLICATION in (candidate.get_name() or "").lower():
+            continue
+        # Gone since it was listed.
+        with contextlib.suppress(ProcessLookupError, GLib.Error):
+            process = candidate.get_process_id()
+            soft, hard = resource.prlimit(process, resource.RLIMIT_NOFILE)
+            if soft < DESKTOP_OPEN_FILES <= hard:
+                resource.prlimit(process, resource.RLIMIT_NOFILE, (DESKTOP_OPEN_FILES, hard))
 
 
 def application(name: str) -> Atspi.Accessible | None:
@@ -263,7 +282,7 @@ def run(arguments: argparse.Namespace) -> object:
 
 def parser() -> argparse.ArgumentParser:
     root = argparse.ArgumentParser(description=__doc__)
-    root.add_argument("--app", default="okapi", help="part of the application's accessible name")
+    root.add_argument("--app", default=OKAPI_APPLICATION, help="part of the application's accessible name")
     commands = root.add_subparsers(dest="command", required=True)
     commands.add_parser("applications", help="names of the applications on the bus")
     tree = commands.add_parser("tree", help="the application's tree, one node per line")
@@ -290,6 +309,7 @@ def parser() -> argparse.ArgumentParser:
 def main() -> int:
     ensure_session_bus()
     arguments = parser().parse_args()
+    raise_open_files_limits()
     try:
         result = run(arguments)
     except DriverError as error:

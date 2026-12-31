@@ -35,15 +35,20 @@
 
 | | |
 |---|---|
-| **Cleaner** | Finds what applications leave behind (caches, logs, temporary files, crash reports) for the system, Chromium and Firefox based browsers, dozens of desktop apps and developer tools, games and GPU shader caches. Every group says why it is safe to remove. |
-| **Dashboard** | A home screen you arrange yourself: reclaimable space, disks, memory, processor, system. Widgets move with the mouse or the keyboard. |
+| **Cleaner** | Finds what applications leave behind (caches, logs, temporary files, crash reports) for the system, Chromium and Firefox based browsers, dozens of desktop apps and developer tools, games and GPU shader caches. Every group says why it is safe to remove. It can also empty your trashes and the folders you choose, and clean every week by itself if you turn that on. |
+| **Dashboard** | A home screen you arrange yourself: reclaimable space, disks, memory, processor, system, updates, largest folders. Widgets move with the mouse or the keyboard. |
 | **Disk space** | Shows what takes up space, folder by folder, and opens any of them in your file manager. |
+| **Disk history** | Notes the size of your folders once a week, while Okapi is open, and shows which ones fill the disk over the months. It starts only when you ask for it. |
 | **Duplicates** | Finds files with identical content (BLAKE3) and moves the copies you pick to the trash. The last copy of a file never leaves. |
+| **Large files** | Finds the largest files in your personal folders, with filters by size, type and date, and moves the ones you pick to the trash. |
 | **Downloads** | Lists the files and folders left alone in your downloads folder, the oldest first, and moves the ones you pick to the trash. Nothing is picked for you. |
-| **Applications** | Lists installed apps (deb, snap, flatpak) with the space each one really takes, uninstalls them, and finds the folders that uninstalled apps left behind. |
+| **Applications** | Lists installed apps (deb, snap, flatpak) with the space each one really takes, uninstalls them, and finds the folders that uninstalled apps left behind. Also removes old kernels, old snap versions, unused flatpak runtimes and packages that are no longer needed. |
 | **Updates** | Shows pending apt and snap updates, with security updates flagged, and installs them. |
-| **Startup** | Lists the programs started with your session, snaps included, and turns them off or back on without deleting anything. |
-| **Trash** | Lists what your trashes hold, those of your USB keys and other disks included, and puts what you pick back where it was. It never writes over anything. |
+| **Monitor** | Shows what the processor, the memory and the disks are doing, and which applications use them. |
+| **Startup** | Lists the programs started with your session, snaps included, and turns them off or back on without deleting anything. For the services started with the computer, it gives you the command to run. |
+| **Disk health** | Shows what each disk reports about its own condition (SMART): wear, errors, hours of use, and whether it is time to back up your data. |
+| **Protection** | Shows whether updates are waiting, whether a firewall is on, which programs can be reached from the network and how people sign in to your SSH server. It only reads these settings and never changes them. |
+| **Trash** | Lists what your trashes hold, those of your USB keys and other disks included, and puts what you pick back where it was, or in another folder. It never writes over anything. |
 | **Activity** | The cleanings, uninstallations and updates Okapi keeps, newest first, with each receipt, and the paths removed when the deletion log is on. The oldest go once the history grows past a size limit. |
 | **Command line** | `okapi` scans and cleans from a terminal or a script, with JSON output and meaningful exit codes. |
 
@@ -59,6 +64,10 @@ The interface is available in French and English, in a light and a dark theme, a
 |---|---|
 | <img src="assets/screenshots/en/applications.png" alt="Applications: installed apps with the space taken by the app and its data, and an uninstall button"> | <img src="assets/screenshots/en/updates.png" alt="Updates: pending apt and snap updates, with security updates flagged"> |
 
+| Disk history | Protection |
+|---|---|
+| <img src="assets/screenshots/en/storage-history.png" alt="Disk history: a curve of the space used over three months, and the folders that grew or shrank the most"> | <img src="assets/screenshots/en/protection.png" alt="Protection: updates, firewall, programs reachable from the network and SSH server, each with its state"> |
+
 ## Safe by design
 
 A cleaner is only useful if you can trust it. These rules are enforced in the code and covered by tests:
@@ -67,11 +76,11 @@ A cleaner is only useful if you can trust it. These rules are enforced in the co
 - **Checked again at the last moment.** The age of every entry, descendants included, is read again right before it is removed. Something that came back into use since the scan stays.
 - **Symbolic links are never followed**, neither by the scan nor by the deletion. Cleaning walks down from a known root through file descriptors, so a folder swapped for a link in the meantime leads nowhere.
 - **Your important folders can never be a target.** A deletion root is never your home, your configuration folder or any of their parents. This is checked by file identity, not by comparing names.
-- **Nothing risky is ticked for you.** Cleanups that slow the next start (performance caches) and maintenance operations are always left unchecked.
-- **Your own files go to the trash.** Duplicates, old downloads and application leftovers are moved to the trash, never deleted, after checking that the file is still the one that was analysed. Only caches and other regenerable files found by the cleaner are removed for good, and the confirmation says so.
+- **Nothing risky is ticked for you.** Cleanups that slow the next start (performance caches), maintenance operations, trashes, your own folders and old versions are always left unchecked.
+- **Your own files go to the trash.** Duplicates, large files, old downloads and application leftovers are moved to the trash, never deleted, after checking that the file is still the one that was analysed. The cleaner removes for good what you tick there, and the confirmation says so.
 - **Rules are data.** A cleaning rule can name folders and patterns, never a command, a program or an argument.
 - **Okapi never runs as root.** Cleaning system locations goes through a tiny helper started with `pkexec` under a polkit policy. It accepts a closed list of operations and redoes the analysis itself instead of trusting what it is told. Installing updates and uninstalling apps is delegated to PackageKit, snapd and Flatpak's system helper: Okapi never sees a password.
-- **Everything stays on your machine.** No account, no cloud, no telemetry. The binaries embed no HTTP client: Okapi only talks to local services (D-Bus, the snapd socket).
+- **Everything stays on your machine.** No account, no cloud, no telemetry. The binaries embed no HTTP client: Okapi only talks to local services (D-Bus, the snapd and Docker sockets).
 
 On the code side, `unsafe` is denied across the whole workspace and Clippy's pedantic lints are the norm.
 
@@ -169,7 +178,7 @@ Scan only browsers and apps, as JSON, for a script:
 ./target/release/okapi --json --browsers --apps
 ```
 
-`okapi --help` lists every option: categories (`--system`, `--browsers`, `--apps`, `--gaming`, `--gpu`), `--exclude`, `--min-age`, `--verbose`, `--quiet`, and the exit codes.
+`okapi --help` lists every option: categories (`--system`, `--browsers`, `--apps`, `--gaming`, `--gpu`, and `--custom` for your own folders), `--exclude`, `--min-age`, `--verbose`, `--quiet`, and the exit codes.
 
 Okapi reads its settings from `~/.config/okapi/settings.json` and keeps its history and logs under `~/.local/state/okapi/`.
 
@@ -183,7 +192,7 @@ A Cargo workspace where the interface and the CLI are thin shells over the libra
 | `okapi-platform` | Operating system traits (paths, elevation, trash...), one module per OS. |
 | `okapi-engine` | Scan, safe cleaning, receipts, progress and cancellation. |
 | `okapi-store` | Settings, dashboard layout, history, logs, with atomic writes. |
-| `okapi-tools` | One module per tool: disk usage, duplicates, downloads, applications, updates, monitoring. |
+| `okapi-tools` | One module per tool: disk usage, duplicates, large files, downloads, applications, updates, startup, monitoring, disk health, protection. |
 | `okapi-helper` | The privileged binary started through `pkexec`, with its closed list of operations. |
 | `okapi` | The command line. |
 | `okapi-app` | The desktop interface, built with [Slint](https://slint.dev). |
@@ -192,9 +201,7 @@ A Cargo workspace where the interface and the CLI are thin shells over the libra
 
 Ideas being worked on, in no promised order:
 
-- Large files, empty folders and systemd services
-- Scheduled cleanups
-- Disk health
+- An apt repository, so that Okapi updates along with the rest of the system
 - Windows, then macOS
 
 ## Contributing

@@ -35,15 +35,20 @@
 
 | | |
 |---|---|
-| **Nettoyeur** | Trouve ce que les applications laissent derrière elles (caches, journaux, fichiers temporaires, rapports de plantage) pour le système, les navigateurs basés sur Chromium et Firefox, des dizaines d'applis de bureau et d'outils de développement, les jeux et les caches de shaders. Chaque groupe dit pourquoi on peut le retirer sans risque. |
-| **Tableau de bord** | Un écran d'accueil que vous arrangez vous-même : espace récupérable, disques, mémoire, processeur, système. Les widgets se déplacent à la souris ou au clavier. |
+| **Nettoyeur** | Trouve ce que les applications laissent derrière elles (caches, journaux, fichiers temporaires, rapports de plantage) pour le système, les navigateurs basés sur Chromium et Firefox, des dizaines d'applis de bureau et d'outils de développement, les jeux et les caches de shaders. Chaque groupe dit pourquoi on peut le retirer sans risque. Il peut aussi vider vos corbeilles et les dossiers que vous choisissez, et nettoyer tout seul chaque semaine si vous l'activez. |
+| **Tableau de bord** | Un écran d'accueil que vous arrangez vous-même : espace récupérable, disques, mémoire, processeur, système, mises à jour, plus gros dossiers. Les widgets se déplacent à la souris ou au clavier. |
 | **Espace disque** | Montre ce qui prend de la place, dossier par dossier, et ouvre n'importe lequel dans le gestionnaire de fichiers. |
+| **Évolution du disque** | Note la taille de vos dossiers une fois par semaine, quand Okapi est ouvert, et montre lesquels remplissent le disque au fil des mois. Le suivi ne commence que si vous le demandez. |
 | **Doublons** | Retrouve les fichiers au contenu identique (BLAKE3) et met à la corbeille les copies que vous choisissez. La dernière copie d'un fichier ne part jamais. |
+| **Gros fichiers** | Trouve les plus gros fichiers de vos dossiers personnels, avec des filtres par taille, type et date, et met à la corbeille ceux que vous choisissez. |
 | **Téléchargements** | Liste les fichiers et les dossiers oubliés dans votre dossier Téléchargements, les plus anciens d'abord, et met à la corbeille ceux que vous choisissez. Rien n'est coché d'avance. |
-| **Applications** | Liste les applis installées (deb, snap, flatpak) avec la place que chacune prend vraiment, les désinstalle, et retrouve les dossiers laissés par les applis désinstallées. |
+| **Applications** | Liste les applis installées (deb, snap, flatpak) avec la place que chacune prend vraiment, les désinstalle, et retrouve les dossiers laissés par les applis désinstallées. Retire aussi les anciens noyaux, les anciennes versions des snaps, les environnements flatpak inutilisés et les paquets devenus inutiles. |
 | **Mises à jour** | Montre les mises à jour apt et snap en attente, celles de sécurité signalées, et les installe. |
-| **Démarrage** | Liste les programmes lancés à l'ouverture de votre session, ceux des snaps compris, et les coupe ou les remet sans rien supprimer. |
-| **Corbeille** | Liste ce que contiennent vos corbeilles, celles de vos clés USB et de vos autres disques comprises, et remet à leur place les éléments que vous choisissez. Rien n'est jamais écrasé. |
+| **Moniteur** | Montre ce que font le processeur, la mémoire et les disques, et quelles applications s'en servent. |
+| **Démarrage** | Liste les programmes lancés à l'ouverture de votre session, ceux des snaps compris, et les coupe ou les remet sans rien supprimer. Pour les services lancés avec l'ordinateur, il vous donne la commande à lancer. |
+| **Santé des disques** | Montre ce que chaque disque dit de son propre état (SMART) : son usure, ses erreurs, ses heures de fonctionnement, et s'il est temps de sauvegarder vos données. |
+| **Protection** | Montre si des mises à jour attendent, si un pare-feu est actif, quels programmes sont joignables depuis le réseau et comment on se connecte à votre serveur SSH. Cet écran lit ces réglages et ne les modifie jamais. |
+| **Corbeille** | Liste ce que contiennent vos corbeilles, celles de vos clés USB et de vos autres disques comprises, et remet les éléments que vous choisissez à leur place ou dans un autre dossier. Rien n'est jamais écrasé. |
 | **Activité** | Les nettoyages, les désinstallations et les mises à jour qu'Okapi garde, les plus récents d'abord, chacun avec son reçu, et les chemins supprimés quand le journal des suppressions est activé. Les plus anciens partent quand l'historique dépasse une taille limite. |
 | **Ligne de commande** | `okapi` analyse et nettoie depuis un terminal ou un script, avec une sortie JSON et des codes de sortie parlants. |
 
@@ -59,6 +64,10 @@ L'interface existe en français et en anglais, en thème clair et sombre, et ell
 |---|---|
 | <img src="assets/screenshots/fr/applications.png" alt="Applications : les applis installées, la place de l'appli et de ses données, et le bouton pour désinstaller"> | <img src="assets/screenshots/fr/updates.png" alt="Mises à jour : les mises à jour apt et snap en attente, celles de sécurité signalées"> |
 
+| Évolution du disque | Protection |
+|---|---|
+| <img src="assets/screenshots/fr/storage-history.png" alt="Évolution du disque : la courbe de l'espace occupé sur trois mois, et les dossiers qui ont le plus grossi ou maigri"> | <img src="assets/screenshots/fr/protection.png" alt="Protection : les mises à jour, le pare-feu, les programmes joignables depuis le réseau et le serveur SSH, chacun avec son état"> |
+
 ## Sûr par construction
 
 Un nettoyeur n'a d'intérêt que si on peut lui faire confiance. Ces règles sont imposées dans le code et couvertes par des tests :
@@ -67,11 +76,11 @@ Un nettoyeur n'a d'intérêt que si on peut lui faire confiance. Ces règles son
 - **Revérifié au dernier moment.** L'âge de chaque élément, descendants compris, est relu juste avant sa suppression. Ce qui a resservi depuis l'analyse reste en place.
 - **Aucun lien symbolique n'est suivi**, ni par l'analyse ni par la suppression. Le nettoyage redescend depuis une racine connue par descripteurs de fichiers : un dossier remplacé entre-temps par un lien ne mène nulle part.
 - **Vos dossiers importants ne peuvent pas être une cible.** Une racine de suppression n'est jamais votre dossier personnel, votre dossier de configuration ni l'un de leurs parents. Le contrôle se fait par identité de fichier, pas en comparant des noms.
-- **Rien de risqué n'est coché à votre place.** Les nettoyages qui ralentissent le prochain démarrage (caches de performance) et les opérations de maintenance restent toujours décochés.
-- **Vos fichiers vont à la corbeille.** Les doublons, les vieux téléchargements et les restes d'applis sont mis à la corbeille, jamais supprimés, après vérification que le fichier est bien celui de l'analyse. Seuls les caches et autres fichiers que le système recrée, trouvés par le nettoyeur, sont supprimés pour de bon, et la confirmation le dit.
+- **Rien de risqué n'est coché à votre place.** Les nettoyages qui ralentissent le prochain démarrage (caches de performance), les opérations de maintenance, les corbeilles, vos propres dossiers et les anciennes versions restent toujours décochés.
+- **Vos fichiers vont à la corbeille.** Les doublons, les gros fichiers, les vieux téléchargements et les restes d'applis sont mis à la corbeille, jamais supprimés, après vérification que le fichier est bien celui de l'analyse. Le Nettoyeur, lui, supprime pour de bon ce que vous y cochez, et la confirmation le dit.
 - **Une règle est de la donnée.** Une règle de nettoyage nomme des dossiers et des motifs, jamais une commande, un programme ni un argument.
 - **Okapi ne tourne jamais en root.** Le nettoyage des emplacements du système passe par un tout petit programme lancé par `pkexec` sous une politique polkit. Il n'accepte qu'une liste fermée d'opérations et refait lui-même l'analyse au lieu de croire ce qu'on lui dit. L'installation des mises à jour et la désinstallation des applis sont confiées à PackageKit, à snapd et au service système de Flatpak : Okapi ne voit jamais de mot de passe.
-- **Tout reste sur votre machine.** Pas de compte, pas de cloud, pas de télémétrie. Les binaires n'embarquent aucun client HTTP : Okapi ne parle qu'à des services locaux (D-Bus, la socket de snapd).
+- **Tout reste sur votre machine.** Pas de compte, pas de cloud, pas de télémétrie. Les binaires n'embarquent aucun client HTTP : Okapi ne parle qu'à des services locaux (D-Bus, les sockets de snapd et de Docker).
 
 Côté code, `unsafe` est refusé dans tout le workspace et les lints pedantic de Clippy sont la norme.
 
@@ -169,7 +178,7 @@ Analyser seulement les navigateurs et les applis, en JSON, pour un script :
 ./target/release/okapi --json --browsers --apps
 ```
 
-`okapi --help` liste toutes les options : les catégories (`--system`, `--browsers`, `--apps`, `--gaming`, `--gpu`), `--exclude`, `--min-age`, `--verbose`, `--quiet`, et les codes de sortie.
+`okapi --help` liste toutes les options : les catégories (`--system`, `--browsers`, `--apps`, `--gaming`, `--gpu`, et `--custom` pour vos propres dossiers), `--exclude`, `--min-age`, `--verbose`, `--quiet`, et les codes de sortie.
 
 Okapi lit ses réglages dans `~/.config/okapi/settings.json` et garde son historique et ses journaux sous `~/.local/state/okapi/`.
 
@@ -183,7 +192,7 @@ Un workspace Cargo où l'interface et la ligne de commande sont de fines coquill
 | `okapi-platform` | Les traits du système d'exploitation (chemins, élévation, corbeille...), un module par OS. |
 | `okapi-engine` | Analyse, nettoyage sûr, reçus, progression et annulation. |
 | `okapi-store` | Réglages, disposition du tableau de bord, historique, journaux, avec écriture atomique. |
-| `okapi-tools` | Un module par outil : espace disque, doublons, téléchargements, applications, mises à jour, relevés du système. |
+| `okapi-tools` | Un module par outil : espace disque, doublons, gros fichiers, téléchargements, applications, mises à jour, démarrage, relevés du système, santé des disques, protection. |
 | `okapi-helper` | Le binaire privilégié lancé par `pkexec`, avec sa liste fermée d'opérations. |
 | `okapi` | La ligne de commande. |
 | `okapi-app` | L'interface de bureau, faite avec [Slint](https://slint.dev). |
@@ -192,10 +201,7 @@ Un workspace Cargo où l'interface et la ligne de commande sont de fines coquill
 
 Des idées en cours, sans ordre promis :
 
-- Gros fichiers, dossiers vides et services systemd
-- Un écran d'historique des nettoyages
-- Des nettoyages planifiés
-- La santé du disque
+- Un dépôt apt, pour qu'Okapi se mette à jour avec le reste du système
 - Windows, puis macOS
 
 ## Contribuer

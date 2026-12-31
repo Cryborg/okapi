@@ -84,7 +84,7 @@ pub(crate) fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
     feature = "monitor",
     all(
         target_os = "linux",
-        any(feature = "disk-health", feature = "protection")
+        any(feature = "disk-health", feature = "protection", feature = "startup")
     )
 ))]
 pub(crate) fn one_line(text: &str) -> String {

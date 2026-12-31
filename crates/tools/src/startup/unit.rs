@@ -31,7 +31,9 @@ pub(super) fn parse(text: &str) -> Unit {
         };
         let value = value.trim();
         match (section.as_str(), key.trim_end()) {
-            ("Unit", "Description") => unit.description = shown(value),
+            ("Unit", "Description") => {
+                unit.description = Some(crate::one_line(value)).filter(|text| !text.is_empty());
+            }
             ("Service", "Type") => unit.one_shot = value == "oneshot",
             ("Install", "WantedBy") => wanted = !value.is_empty(),
             ("Install", "RequiredBy") => required = !value.is_empty(),
@@ -65,14 +67,6 @@ fn logical_lines(text: &str) -> Vec<String> {
     lines
 }
 
-fn shown(value: &str) -> Option<String> {
-    let text: String = value
-        .chars()
-        .filter(|character| !character.is_control())
-        .collect();
-    Some(text).filter(|text| !text.is_empty())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,11 +75,11 @@ mod tests {
     fn a_service_says_its_name_its_kind_and_what_starts_it() {
         assert_eq!(
             parse(
-                "# A comment\n[Unit]\nDescription = MySQL \u{1b}Community\\\n; between\n  Server\n\
+                "# A comment\n[Unit]\nDescription = MySQL\t\u{1b}Community\\\n; between\n  Server\n\
                  [Service]\nType=notify\nDescription=not here\n[Install]\nWantedBy=multi-user.target\n"
             ),
             Unit {
-                description: Some("MySQL Community   Server".to_owned()),
+                description: Some("MySQL Community Server".to_owned()),
                 one_shot: false,
                 installable: true,
             }

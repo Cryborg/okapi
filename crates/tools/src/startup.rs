@@ -104,8 +104,17 @@ pub struct StartupEntry {
 impl StartupEntry {
     fn new(name: EntryName, entry: DesktopEntry, enabled: bool) -> Self {
         Self {
-            title: entry.name.unwrap_or_default(),
-            description: entry.comment.or(entry.exec).unwrap_or_default(),
+            title: entry
+                .name
+                .as_deref()
+                .map(crate::one_line)
+                .unwrap_or_default(),
+            description: entry
+                .comment
+                .or(entry.exec)
+                .as_deref()
+                .map(crate::one_line)
+                .unwrap_or_default(),
             icon: entry.icon,
             name,
             enabled,

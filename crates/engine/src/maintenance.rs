@@ -70,10 +70,9 @@ pub(crate) fn found(entries: &[RuleEntry<'_>], planning: &Planning<'_>) -> Vec<M
     entries
         .iter()
         .filter_map(|entry| {
-            let (origin, action, affected, label, description, needs_admin) = match entry {
+            let (action, affected, label, description, needs_admin) = match entry {
                 RuleEntry::Target(target) => match target.effect() {
                     Effect::Maintenance { action, affected } => (
-                        Origin::of_target(target),
                         *action,
                         std::slice::from_ref(affected),
                         target.subcategory(),
@@ -82,12 +81,8 @@ pub(crate) fn found(entries: &[RuleEntry<'_>], planning: &Planning<'_>) -> Vec<M
                     ),
                     Effect::Delete(_) => return None,
                 },
-                RuleEntry::App { file, rule } => match rule.effect() {
+                RuleEntry::App { rule, .. } => match rule.effect() {
                     Effect::Maintenance { action, affected } => (
-                        Origin::App {
-                            file: *file,
-                            id: rule.id().clone(),
-                        },
                         *action,
                         &affected[..],
                         rule.name(),
@@ -102,6 +97,7 @@ pub(crate) fn found(entries: &[RuleEntry<'_>], planning: &Planning<'_>) -> Vec<M
                 | RuleEntry::Custom(_)
                 | RuleEntry::VolumeTrash(_) => return None,
             };
+            let origin = entry.origin();
             if !options.chooses(std::slice::from_ref(&origin)) {
                 return None;
             }

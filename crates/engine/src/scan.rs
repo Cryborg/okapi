@@ -126,7 +126,7 @@ impl Category {
     pub fn default_choice(self, rules: &RuleSet) -> DefaultChoice {
         let chosen = entries_of(rules, &[])
             .iter()
-            .any(|entry| entry.category() == self && entry.is_selected_by_default());
+            .any(|entry| entry.is_selected_by_default() && entry.origin().category() == self);
         if chosen {
             DefaultChoice::Chosen
         } else {
@@ -745,7 +745,10 @@ mod tests {
                 ..
             })
         ));
-        let categories: Vec<Category> = entries.iter().map(RuleEntry::category).collect();
+        let categories: Vec<Category> = entries
+            .iter()
+            .map(|entry| entry.origin().category())
+            .collect();
         assert!(
             categories.is_sorted(),
             "system, browsers, apps, gaming, then GPU caches"
@@ -927,37 +930,13 @@ mod tests {
             .collect()
     }
 
-    /// What names a rule in the user's choices, or nothing for a rule that
-    /// plans no group of its own without a volume or a folder of the user's.
-    fn key_of(entry: &RuleEntry<'_>) -> Option<String> {
-        let origin = match entry {
-            RuleEntry::Target(target) => crate::report::Origin::of_target(target),
-            RuleEntry::File(target) => crate::report::Origin::SystemFile {
-                subcategory: target.subcategory().clone(),
-                path: target.path().clone(),
-            },
-            RuleEntry::App { file, rule } => crate::report::Origin::App {
-                file: *file,
-                id: rule.id().clone(),
-            },
-            RuleEntry::Browser {
-                browser, directory, ..
-            } => crate::report::Origin::Browser {
-                browser: browser.kind(),
-                directory: directory.directory().clone(),
-            },
-            RuleEntry::Custom(_) | RuleEntry::VolumeTrash(_) => return None,
-        };
-        Some(origin.key().join("|"))
-    }
-
     #[test]
     fn the_rules_checked_by_default_are_those_judged() {
         let rules = RuleSet::embedded(Os::Linux).unwrap();
         let checked: BTreeSet<String> = entries_of(&rules, &[])
             .iter()
             .filter(|entry| entry.is_selected_by_default() && entry.admin_origin().is_none())
-            .filter_map(key_of)
+            .map(|entry| entry.origin().key().join("|"))
             .collect();
         let judged = checked_as_judged();
         let new: Vec<_> = checked.difference(&judged).collect();

@@ -20,8 +20,7 @@ use crate::options::ScanOptions;
 use crate::paths::{NotADirectory, is_absent, is_system_temporary, real_directory};
 use crate::protection::ProtectedRoots;
 use crate::report::{
-    AppFile, BrowserLock, Category, EntryKind, GroupAttributes, Origin, ScanIssue, ScanStats,
-    UnsafeReason,
+    AppFile, BrowserLock, EntryKind, GroupAttributes, Origin, ScanIssue, ScanStats, UnsafeReason,
 };
 use crate::volumes::{Volume, locate};
 use crate::walk::{Found, Readers, by_name};
@@ -65,12 +64,31 @@ impl BrowserRule<'_> {
 }
 
 impl RuleEntry<'_> {
-    pub(crate) const fn category(&self) -> Category {
+    /// What names the rule in the groups and issues it gives.
+    pub(crate) fn origin(&self) -> Origin {
         match self {
-            Self::Target(_) | Self::File(_) | Self::VolumeTrash(_) => Category::System,
-            Self::App { file, .. } => Category::of_file(*file),
-            Self::Browser { .. } => Category::Browsers,
-            Self::Custom(_) => Category::Custom,
+            Self::Target(target) => Origin::of_target(target),
+            Self::File(target) => Origin::SystemFile {
+                subcategory: target.subcategory().clone(),
+                path: target.path().clone(),
+            },
+            Self::App { file, rule } => Origin::App {
+                file: *file,
+                id: rule.id().clone(),
+            },
+            Self::Browser {
+                browser, directory, ..
+            } => Origin::Browser {
+                browser: browser.kind(),
+                directory: directory.directory().clone(),
+            },
+            Self::Custom(folder) => Origin::Custom {
+                folder: (*folder).clone(),
+            },
+            Self::VolumeTrash(volume) => Origin::VolumeTrash {
+                subcategory: volume.rule.subcategory().clone(),
+                mount_point: volume.mount_point.clone(),
+            },
         }
     }
 
@@ -92,7 +110,7 @@ impl RuleEntry<'_> {
     /// the system's may.
     pub(crate) fn admin_origin(&self) -> Option<Origin> {
         match self {
-            Self::Target(target) => target.needs_admin().then(|| Origin::of_target(target)),
+            Self::Target(target) => target.needs_admin().then(|| self.origin()),
             Self::File(_)
             | Self::App { .. }
             | Self::Browser { .. }
@@ -237,31 +255,29 @@ pub(crate) struct Planner<'a> {
 
 impl Planner<'_> {
     pub(crate) fn plan(&mut self, entry: RuleEntry<'_>) -> Vec<PlannedRoot> {
+        let origin = &entry.origin();
         match entry {
-            RuleEntry::Custom(folder) => self.plan_custom(folder),
-            RuleEntry::VolumeTrash(volume) => self.plan_volume(volume),
-            RuleEntry::Target(target) => self.plan_target(target),
-            RuleEntry::File(target) => self.plan_file(target).into_iter().collect(),
-            RuleEntry::App { file, rule } => self.plan_app(file, rule),
+            RuleEntry::Custom(folder) => self.plan_custom(origin, folder),
+            RuleEntry::VolumeTrash(volume) => self.plan_volume(origin, volume),
+            RuleEntry::Target(target) => self.plan_target(origin, target),
+            RuleEntry::File(target) => self.plan_file(origin, target).into_iter().collect(),
+            RuleEntry::App { rule, .. } => self.plan_app(origin, rule),
             RuleEntry::Browser {
                 browser,
                 directory,
                 shared,
-            } => self.plan_browser(browser, directory, shared),
+            } => self.plan_browser(origin, browser, directory, shared),
         }
     }
 
     fn plan_browser(
         &mut self,
+        origin: &Origin,
         browser: BrowserRule<'_>,
         directory: &BrowserCacheDirectory,
         shared: bool,
     ) -> Vec<PlannedRoot> {
-        let origin = Origin::Browser {
-            browser: browser.kind(),
-            directory: directory.directory().clone(),
-        };
-        let Some(bases) = self.browser_bases(&origin, browser) else {
+        let Some(bases) = self.browser_bases(origin, browser) else {
             return Vec::new();
         };
         let Some((first, rest)) = directory.directory().segments().split_first() else {
@@ -290,16 +306,16 @@ impl Planner<'_> {
                 .chain(install.cache.iter().filter(|_| !shared));
             for (home, device) in homes {
                 if shared || install.profiles.is_empty() {
-                    roots.extend(self.reach(&origin, home.join(first.as_str()), rest, *device));
+                    roots.extend(self.reach(origin, home.join(first.as_str()), rest, *device));
                 } else {
                     for profile in &install.profiles {
                         let segments = directory.directory().segments();
-                        roots.extend(self.reach(&origin, home.join(profile), segments, *device));
+                        roots.extend(self.reach(origin, home.join(profile), segments, *device));
                     }
                 }
             }
         }
-        self.check_roots(&origin, roots, None, &attributes)
+        self.check_roots(origin, roots, None, &attributes)
     }
 
     /// The bases of `browser`, read the first time one of its directories is
@@ -601,12 +617,11 @@ impl Planner<'_> {
         }
     }
 
-    fn plan_target(&mut self, target: &CleanTarget) -> Vec<PlannedRoot> {
+    fn plan_target(&mut self, origin: &Origin, target: &CleanTarget) -> Vec<PlannedRoot> {
         let Effect::Delete(deletion) = target.effect() else {
             return Vec::new();
         };
-        let origin = Origin::of_target(target);
-        let Some(base) = self.open_base(&origin, deletion.path()) else {
+        let Some(base) = self.open_base(origin, deletion.path()) else {
             return Vec::new();
         };
         // Judged on the real path: `/tmp/x` may be a link to a folder of the
@@ -629,19 +644,16 @@ impl Planner<'_> {
             locks: BTreeSet::new(),
         };
         let roots = match deletion.child_subdirectory() {
-            Some(subdirectory) => self.expand(&origin, &base, subdirectory),
+            Some(subdirectory) => self.expand(origin, &base, subdirectory),
             None => vec![Candidate::walked(base)],
         };
         let rule_age = deletion.min_age().map(AgeDays::duration);
-        self.check_roots(&origin, roots, rule_age, &attributes)
+        self.check_roots(origin, roots, rule_age, &attributes)
     }
 
     /// The folder's contents, if it is one a scan may walk
     /// ([`CustomFolder::locate`]); and the user's exclusions, as for any root.
-    fn plan_custom(&mut self, folder: &CustomFolder) -> Vec<PlannedRoot> {
-        let origin = Origin::Custom {
-            folder: folder.clone(),
-        };
+    fn plan_custom(&mut self, origin: &Origin, folder: &CustomFolder) -> Vec<PlannedRoot> {
         let guard = Guard {
             protected: self.protected,
             personal: self.planning.personal,
@@ -677,7 +689,7 @@ impl Planner<'_> {
             RuleEntry::Custom(folder).is_selected_by_default(),
         );
         let issues = self.issues.len();
-        let planned = self.check_roots(&origin, vec![Candidate::walked(path)], None, &attributes);
+        let planned = self.check_roots(origin, vec![Candidate::walked(path)], None, &attributes);
         // Gone since it was judged: said, as when it was not there.
         if planned.is_empty() && self.issues.len() == issues {
             return refuse(self, CustomFolderRefusal::Absent);
@@ -695,7 +707,7 @@ impl Planner<'_> {
     /// any root and emptied by the age their rule says. What keeps one out
     /// before that is only in the journal: a volume without a trash of the
     /// user's is the usual case.
-    fn plan_volume(&mut self, volume: &Volume<'_>) -> Vec<PlannedRoot> {
+    fn plan_volume(&mut self, origin: &Origin, volume: &Volume<'_>) -> Vec<PlannedRoot> {
         let (Effect::Delete(deletion), Some(user)) = (volume.rule.effect(), self.planning.user)
         else {
             return Vec::new();
@@ -706,10 +718,6 @@ impl Planner<'_> {
             self.planning.options.exclusions(),
             self.planning.readers,
         );
-        let origin = Origin::VolumeTrash {
-            subcategory: volume.rule.subcategory().clone(),
-            mount_point: volume.mount_point.clone(),
-        };
         let attributes = GroupAttributes {
             trash: true,
             ..GroupAttributes::plain(
@@ -724,7 +732,7 @@ impl Planner<'_> {
             .map(|(files, _)| Candidate::walked(files.clone()))
             .collect();
         let rule_age = deletion.min_age().map(AgeDays::duration);
-        let mut planned = self.check_roots(&origin, roots, rule_age, &attributes);
+        let mut planned = self.check_roots(origin, roots, rule_age, &attributes);
         // Read again by `check_roots`: another folder put there since it was
         // judged is never walked in its place.
         planned.retain(|root| {
@@ -739,19 +747,17 @@ impl Planner<'_> {
         planned
     }
 
-    fn plan_app(&mut self, file: AppFile, rule: &AppCacheRule) -> Vec<PlannedRoot> {
+    fn plan_app(&mut self, origin: &Origin, rule: &AppCacheRule) -> Vec<PlannedRoot> {
         let Effect::Delete(deletion) = rule.effect() else {
             return Vec::new();
-        };
-        let origin = Origin::App {
-            file,
-            id: rule.id().clone(),
         };
         let subdirectory = match deletion.matcher() {
             PathMatcher::WholeDirectory => None,
             PathMatcher::ChildSubdirectory(subdirectory) => Some(subdirectory),
             PathMatcher::Recursive(_) | PathMatcher::DirectFiles(_) => {
-                self.issues.push(ScanIssue::Unsupported { origin });
+                self.issues.push(ScanIssue::Unsupported {
+                    origin: origin.clone(),
+                });
                 return Vec::new();
             }
         };
@@ -769,61 +775,57 @@ impl Planner<'_> {
         };
         let mut roots = Vec::new();
         for path in deletion.paths() {
-            let Some(base) = self.open_base(&origin, path) else {
+            let Some(base) = self.open_base(origin, path) else {
                 continue;
             };
             match subdirectory {
-                Some(subdirectory) => roots.extend(self.expand(&origin, &base, subdirectory)),
+                Some(subdirectory) => roots.extend(self.expand(origin, &base, subdirectory)),
                 None => roots.push(Candidate::walked(base)),
             }
         }
         let rule_age = deletion.min_age().map(AgeDays::duration);
-        self.check_roots(&origin, roots, rule_age, &attributes)
+        self.check_roots(origin, roots, rule_age, &attributes)
     }
 
-    fn plan_file(&mut self, target: &SingleFileTarget) -> Option<PlannedRoot> {
-        let origin = Origin::SystemFile {
-            subcategory: target.subcategory().clone(),
-            path: target.path().clone(),
-        };
-        let resolved = self.resolve(&origin, target.path())?;
+    fn plan_file(&mut self, origin: &Origin, target: &SingleFileTarget) -> Option<PlannedRoot> {
+        let resolved = self.resolve(origin, target.path())?;
         let metadata = match fs::symlink_metadata(&resolved) {
             Ok(metadata) => metadata,
             Err(error) if is_absent(&error) => return None,
-            Err(error) => return self.unreadable(&origin, resolved, error.kind()),
+            Err(error) => return self.unreadable(origin, resolved, error.kind()),
         };
         if !metadata.file_type().is_file() {
-            return self.unsafe_root(&origin, resolved, &metadata, UnsafeReason::NotAFile);
+            return self.unsafe_root(origin, resolved, &metadata, UnsafeReason::NotAFile);
         }
         let canonical = match fs::canonicalize(&resolved) {
             Ok(canonical) => canonical,
             Err(error) if is_absent(&error) => return None,
-            Err(error) => return self.unreadable(&origin, resolved, error.kind()),
+            Err(error) => return self.unreadable(origin, resolved, error.kind()),
         };
         let metadata = match fs::symlink_metadata(&canonical) {
             Ok(again) if again.file_type().is_file() => match self.same_object(&metadata, &again) {
                 Some(true) => again,
-                Some(false) => return self.replaced(&origin, canonical),
-                None => return self.unreadable(&origin, canonical, io::ErrorKind::Unsupported),
+                Some(false) => return self.replaced(origin, canonical),
+                None => return self.unreadable(origin, canonical, io::ErrorKind::Unsupported),
             },
-            Ok(_) => return self.replaced(&origin, canonical),
+            Ok(_) => return self.replaced(origin, canonical),
             Err(error) if is_absent(&error) => return None,
-            Err(error) => return self.unreadable(&origin, canonical, error.kind()),
+            Err(error) => return self.unreadable(origin, canonical, error.kind()),
         };
         let mount_root = match (self.planning.readers.mount_root)(&canonical) {
             Ok(mount_root) => mount_root == Some(true),
             Err(error) if is_absent(&error) => return None,
-            Err(error) => return self.unreadable(&origin, canonical, error.kind()),
+            Err(error) => return self.unreadable(origin, canonical, error.kind()),
         };
         let (Some(last_change), Some(identity)) = (
             (self.planning.readers.last_change)(&metadata),
             (self.planning.readers.identity)(&metadata),
         ) else {
-            return self.unreadable(&origin, canonical, io::ErrorKind::Unsupported);
+            return self.unreadable(origin, canonical, io::ErrorKind::Unsupported);
         };
         if let Some(variable) = self.protected.refusal(identity) {
             self.issues.push(ScanIssue::ProtectedRoot {
-                origins: vec![origin],
+                origins: vec![origin.clone()],
                 path: canonical,
                 variable,
             });
@@ -831,7 +833,7 @@ impl Planner<'_> {
         }
         if self.planning.options.exclusions().excludes(&canonical) {
             self.issues.push(ScanIssue::Excluded {
-                origins: vec![origin],
+                origins: vec![origin.clone()],
                 path: canonical,
             });
             return None;
@@ -844,7 +846,7 @@ impl Planner<'_> {
         // The global age was checked before planning: it is within the clock.
         let cutoff = self.planning.options.cutoff(None)?;
         let attributes = GroupAttributes::plain(
-            origin,
+            origin.clone(),
             target.subcategory().clone(),
             target.description().cloned().into_iter().collect(),
             target.is_selected_by_default(),

@@ -25,8 +25,6 @@ const RESIDUAL: &str = "config-files";
 const NOT_INSTALLED: &str = "not-installed";
 /// What the user wants of a package they hold.
 const HOLD: &str = "hold";
-/// What `dpkg.log` says of a package removed.
-const REMOVALS: [&str; 2] = ["remove", "purge"];
 
 /// What names one package installed, and no other.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -201,28 +199,6 @@ pub fn parse_status(text: &str) -> Status {
         });
     }
     status
-}
-
-/// The packages `text` (a `dpkg.log`) says were removed or purged, by name
-/// (`gimp:amd64` gives `gimp`), each once, in their order.
-#[must_use]
-pub fn parse_removals(text: &str) -> Vec<String> {
-    let mut removed: Vec<String> = Vec::new();
-    for line in text.lines() {
-        // `<date> <time> <action> <package> <version> <version>`.
-        let mut words = line.split_whitespace().skip(2);
-        let (Some(action), Some(package)) = (words.next(), words.next()) else {
-            continue;
-        };
-        if !REMOVALS.contains(&action) {
-            continue;
-        }
-        let name = package.split(':').next().unwrap_or(package);
-        if !removed.iter().any(|known| known == name) {
-            removed.push(name.to_owned());
-        }
-    }
-    removed
 }
 
 /// The packages apt says came as dependencies (`extended_states`).
@@ -480,20 +456,6 @@ Installed-Size: 1
         assert_eq!(package.recommends, ["e"]);
         assert_eq!(package.suggests, ["f"]);
         assert_eq!(package.provides, ["g", "h"]);
-    }
-
-    #[test]
-    fn the_packages_removed_or_purged_are_read_from_dpkg_s_log_once_each() {
-        let log = "\
-2026-11-01 10:00:00 startup packages remove
-2026-11-01 10:00:01 remove gimp:amd64 3.0.4-1 <none>
-2026-11-01 10:00:02 status half-configured gimp:amd64 3.0.4-1
-2026-11-02 09:00:00 install vlc:amd64 <none> 3.0
-2026-11-03 09:00:00 purge Solaar:all 1.1 <none>
-2026-11-04 09:00:00 remove gimp:amd64 3.0.4-1 <none>
-truncated
-";
-        assert_eq!(parse_removals(log), ["gimp", "Solaar"]);
     }
 
     #[test]

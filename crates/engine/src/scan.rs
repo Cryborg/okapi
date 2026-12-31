@@ -269,6 +269,7 @@ pub(crate) fn scan_entries(
                     // would only be read to be kept.
                     recent_holds_below: trash
                         || group_attributes.is_some_and(GroupAttributes::holds_a_custom_folder),
+                    takes_links: trash,
                 };
                 walk_root(&mut report, &root, &origins, context, trash, &mut progress)
             }
@@ -280,15 +281,7 @@ pub(crate) fn scan_entries(
         }
         if !withheld {
             roots_done += 1;
-            watch.emit(Progress::RootDone {
-                categories,
-                entries: found.len(),
-                bytes: found
-                    .iter()
-                    .map(|found| found.size)
-                    .fold(0, u64::saturating_add),
-                issues: report.issue_count(),
-            });
+            watch.emit(root_done(categories, &found, report.issue_count()));
         }
         found_by_group.entry(group).or_default().extend(
             found
@@ -309,6 +302,19 @@ pub(crate) fn scan_entries(
         );
     }
     report.finish()
+}
+
+/// What the watcher is told once a root is walked.
+fn root_done(categories: BTreeSet<Category>, found: &[Found], issues: usize) -> Progress {
+    Progress::RootDone {
+        categories,
+        entries: found.len(),
+        bytes: found
+            .iter()
+            .map(|found| found.size)
+            .fold(0, u64::saturating_add),
+        issues,
+    }
 }
 
 /// `found` below `root`, its group keeping its files with other names or

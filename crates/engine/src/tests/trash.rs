@@ -7,7 +7,8 @@
 //! rule's 30 days; the deletion dates are written relative to that instant.
 //! The trash is the running user's: run as root, root never empties one.
 
-use std::os::unix::fs::{MetadataExt as _, symlink};
+use std::os::unix::fs::{MetadataExt as _, lchown, symlink};
+use std::os::unix::net::UnixListener;
 use std::time::UNIX_EPOCH;
 
 use super::clean::{clean, ids};
@@ -184,11 +185,11 @@ fn an_entry_whose_information_does_not_let_it_go_is_kept() {
 fn an_entry_part_of_which_may_not_go_is_kept_whole() {
     let fixture = Fixture::new();
     let bin = Bin::new(&fixture);
-    // A link in it: never its other files one by one.
-    bin.file("venv/lib/a.py");
-    bin.file("venv/lib/b.py");
-    symlink("/usr/bin/python3", bin.files("venv/python")).unwrap();
-    bin.went("venv", 41 * DAY);
+    // A socket in it: never its other files one by one.
+    bin.file("running/lib/a.py");
+    bin.file("running/lib/b.py");
+    let _socket = UnixListener::bind(bin.files("running/socket")).unwrap();
+    bin.went("running", 41 * DAY);
     // A file in it written since.
     bin.file("busy/old");
     let written = bin.file("busy/deep/written");
@@ -317,6 +318,164 @@ fn an_entry_goes_then_its_information() {
     }
     assert!(bin.files("recent").exists());
     assert!(bin.information("recent").exists());
+}
+
+#[test]
+fn an_entry_goes_with_its_links_and_never_what_they_point_to() {
+    let fixture = Fixture::new();
+    let bin = Bin::new(&fixture);
+    let outside = fixture.file("outside/kept", 1, 2 * HOUR);
+    bin.file("project/package/run.js");
+    for (link, target) in [
+        ("project/inside", Path::new("package/run.js")),
+        ("project/up", Path::new("..")),
+        ("project/broken", Path::new("nowhere")),
+        ("project/file", outside.as_path()),
+        ("project/folder", outside.parent().unwrap()),
+        // Entries of the trash themselves.
+        ("shortcut", outside.parent().unwrap()),
+        ("dangling", Path::new("nowhere")),
+    ] {
+        symlink(target, bin.files(link)).unwrap();
+    }
+    for name in ["project", "shortcut", "dangling"] {
+        bin.went(name, 41 * DAY);
+    }
+    let run = bin.run();
+    let report = run.scan();
+    assert_eq!(
+        offered(&report),
+        [
+            (bin.files("dangling"), EntryKind::Link),
+            (bin.files("project"), EntryKind::Directory),
+            (bin.files("shortcut"), EntryKind::Link),
+        ]
+    );
+    assert_eq!(report.stats().links(), 0);
+    let receipt = clean(&run, &report, &ids(&report));
+    assert!(receipt.is_complete(), "{receipt:?}");
+    // A link weighs the path it holds, never what is there.
+    let dangling = receipt
+        .outcomes()
+        .iter()
+        .find(|outcome| outcome.path() == Some(bin.files("dangling").as_path()))
+        .unwrap();
+    assert_eq!(
+        dangling.result(),
+        CleanResult::Removed {
+            bytes: "nowhere".len() as u64
+        }
+    );
+    let shortcut = report
+        .groups()
+        .iter()
+        .flat_map(crate::ScanGroup::items)
+        .find(|item| item.path() == bin.files("shortcut"))
+        .unwrap();
+    assert_eq!(
+        shortcut.size(),
+        outside.parent().unwrap().as_os_str().len() as u64
+    );
+    for gone in ["project", "shortcut", "dangling"] {
+        assert!(fs::symlink_metadata(bin.files(gone)).is_err(), "{gone}");
+        assert!(!bin.information(gone).exists(), "{gone}");
+    }
+    assert!(outside.exists());
+}
+
+/// When the entry at `path`, a link itself, last changed.
+fn changed(path: &Path) -> SystemTime {
+    okapi_platform::last_change(&fs::symlink_metadata(path).unwrap()).unwrap()
+}
+
+#[test]
+fn a_link_changed_since_keeps_its_entry_whole() {
+    let fixture = Fixture::new();
+    let mut bin = Bin::new(&fixture);
+    let file = bin.file("project/file");
+    let inner = bin.files("project/link");
+    let entry = bin.files("shortcut");
+    symlink("file", &inner).unwrap();
+    symlink("project", &entry).unwrap();
+    // The cutoff is the last change of all that: a link touched after it is
+    // recent, and nothing else is, its folder included.
+    let settled = [&inner, &entry, &file, &bin.files("project")]
+        .map(|path| changed(path))
+        .into_iter()
+        .max()
+        .unwrap();
+    bin.now = settled + 30 * DAY;
+    for name in ["project", "shortcut"] {
+        bin.went(name, 41 * DAY);
+    }
+    let mut run = bin.run();
+    // The dates of the inodes, which the scan of the tests leaves out.
+    run.readers.last_change = okapi_platform::last_change;
+    let before = run.scan();
+    assert_eq!(
+        offered_paths(&before),
+        [bin.files("project"), entry.clone()]
+    );
+    for link in [&inner, &entry] {
+        let owner = fs::symlink_metadata(link).unwrap().uid();
+        // The clock of the inodes moves by ticks.
+        while changed(link) <= settled {
+            lchown(link, Some(owner), None).unwrap();
+        }
+    }
+    assert!(changed(&bin.files("project")) <= settled);
+    let receipt = clean(&run, &before, &ids(&before));
+    assert_eq!(receipt.outcomes().len(), 2);
+    for outcome in receipt.outcomes() {
+        assert_eq!(
+            outcome.result(),
+            CleanResult::Kept(KeepReason::Recent),
+            "{outcome:?}"
+        );
+    }
+    assert!(
+        receipt
+            .outcomes()
+            .iter()
+            .any(|outcome| outcome.blocked() == Some(inner.as_path())),
+        "{receipt:?}"
+    );
+    let report = run.scan();
+    assert_eq!(offered_paths(&report), Vec::<PathBuf>::new());
+    assert_eq!(report.stats().recent(), 2);
+    for kept in [
+        &file,
+        &inner,
+        &entry,
+        &bin.information("project"),
+        &bin.information("shortcut"),
+    ] {
+        assert!(fs::symlink_metadata(kept).is_ok(), "{kept:?}");
+    }
+}
+
+#[test]
+fn a_link_the_user_excludes_keeps_its_entry_whole() {
+    let fixture = Fixture::new();
+    let bin = Bin::new(&fixture);
+    let file = bin.file("project/file");
+    let link = bin.files("project/link");
+    // Out of the entry: what it points to is excluded as well.
+    symlink(fixture.file("outside", 1, 2 * HOUR), &link).unwrap();
+    bin.went("project", 41 * DAY);
+    let mut run = bin.run();
+    let before = run.scan();
+    assert_eq!(offered_paths(&before), [bin.files("project")]);
+    let exclusions = Exclusions::new([link.clone()]).unwrap();
+    run.options = ScanOptions::new(bin.now, HOUR, exclusions);
+    assert_eq!(offered_paths(&run.scan()), Vec::<PathBuf>::new());
+    let receipt = clean(&run, &before, &ids(&before));
+    let [outcome] = receipt.outcomes() else {
+        panic!("{receipt:?}");
+    };
+    assert_eq!(outcome.result(), CleanResult::Kept(KeepReason::Changed));
+    assert!(file.exists());
+    assert!(fs::symlink_metadata(&link).is_ok());
 }
 
 #[test]

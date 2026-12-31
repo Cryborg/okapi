@@ -14,11 +14,14 @@ use crate::maintenance::MaintenanceFound;
 use crate::preconditions::Stop;
 use crate::walk::{Found, HoldBack};
 
-/// Whether an offered entry is a file or a whole directory.
+/// What an offered entry is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum EntryKind {
     File,
+    /// A whole directory.
     Directory,
+    /// A symbolic link itself, never what it points to: in a trash alone.
+    Link,
 }
 
 /// A walking limit that held entries back below a root.
@@ -345,7 +348,7 @@ pub struct ScanStats {
 }
 
 impl ScanStats {
-    /// Symbolic links, never followed.
+    /// Symbolic links held back; those of a trash go with their entry.
     #[must_use]
     pub const fn links(&self) -> u64 {
         self.links

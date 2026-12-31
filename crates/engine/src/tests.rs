@@ -1670,6 +1670,7 @@ fn a_root_replaced_after_its_check_is_reported() {
         root_owner: None,
         keep_hard_linked: false,
         recent_holds_below: false,
+        takes_links: false,
     };
     // The identity checked before does not match what is opened now.
     let watch = crate::watch::Watch::none();
@@ -3305,6 +3306,7 @@ fn the_policy_holds_back_mount_roots_links_and_recent_files() {
         root_owner: None,
         keep_hard_linked: false,
         recent_holds_below: false,
+        takes_links: false,
     };
     let observed = |kind, identity, last_change, mount_root| Observed {
         kind,
@@ -3374,6 +3376,52 @@ fn the_policy_holds_back_mount_roots_links_and_recent_files() {
 }
 
 #[test]
+fn the_policy_judges_a_link_of_a_trash_as_a_file() {
+    use crate::walk::{HoldBack, Observed, WalkContext};
+    use okapi_platform::EntryType;
+
+    let protected =
+        crate::protection::ProtectedRoots::new(&TemplateVariables::new(), file_identity).unwrap();
+    let misc = no_protected_names();
+    let now = SystemTime::now();
+    let context = WalkContext {
+        cutoff: now,
+        exclusions: &Exclusions::none(),
+        misc: &misc,
+        protected: &protected,
+        roots: &std::collections::BTreeSet::new(),
+        readers: Readers::SYSTEM,
+        limits: Limits::TRASH,
+        remover: None,
+        root_owner: None,
+        keep_hard_linked: false,
+        recent_holds_below: true,
+        takes_links: true,
+    };
+    let judged = |device, last_change, mount_root| {
+        let link = Observed {
+            kind: EntryType::Link,
+            identity: Some(FileIdentity::new(device, 2)),
+            last_change: Some(last_change),
+            mount_root,
+            owner: None,
+            links: Some(1),
+        };
+        context.by_status(&link, 7, None)
+    };
+    let old = now - HOUR;
+    assert!(judged(7, old, Some(false)).is_ok());
+    for (judged, expected) in [
+        (judged(7, now + HOUR, Some(false)), HoldBack::Recent),
+        (judged(7, old, Some(true)), HoldBack::OtherFilesystem),
+        (judged(8, old, Some(false)), HoldBack::OtherFilesystem),
+        (judged(7, old, None), HoldBack::Unreadable),
+    ] {
+        assert_eq!(judged, Err(expected));
+    }
+}
+
+#[test]
 fn the_policy_holds_back_a_file_of_several_names_only_where_they_are_kept() {
     use crate::walk::{HoldBack, Observed, WalkContext};
     use okapi_platform::EntryType;
@@ -3395,6 +3443,7 @@ fn the_policy_holds_back_a_file_of_several_names_only_where_they_are_kept() {
         root_owner: None,
         keep_hard_linked: true,
         recent_holds_below: false,
+        takes_links: false,
     };
     let named = |kind, links| Observed {
         kind,
@@ -3454,6 +3503,7 @@ fn the_policy_holds_back_an_excluded_directory_by_identity() {
         root_owner: None,
         keep_hard_linked: false,
         recent_holds_below: false,
+        takes_links: false,
     };
     // Met at another path (a bind mount shows it elsewhere): the same object.
     let identity = file_identity(&fs::symlink_metadata(&kept).unwrap()).unwrap();
@@ -3495,6 +3545,7 @@ fn the_policy_holds_back_a_variable_directory_and_what_cannot_be_read() {
         root_owner: None,
         keep_hard_linked: false,
         recent_holds_below: false,
+        takes_links: false,
     };
     let identity = file_identity(&fs::symlink_metadata(&home).unwrap()).unwrap();
     let observed = Observed {
@@ -3735,6 +3786,7 @@ fn the_policy_lets_root_enter_only_directories_of_root_or_the_roots_owner() {
         root_owner: Some(TEST_USER),
         keep_hard_linked: false,
         recent_holds_below: false,
+        takes_links: false,
     };
     let entry = |kind, owner| Observed {
         kind,

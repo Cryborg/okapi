@@ -631,6 +631,7 @@ impl Cleaner<'_> {
             // Only a scan offers entry by entry: what a cleaning removes was
             // offered, and is judged whole.
             recent_holds_below: false,
+            takes_links: item.trash,
         }
     }
 
@@ -995,7 +996,8 @@ fn beyond_limit(path: &Path, limit: Limit) -> KeepReason {
     KeepReason::Changed
 }
 
-/// Removes the file `name`, read as `status`; `false` when it was gone.
+/// Removes the file `name`, or the link itself, read as `status`; `false`
+/// when it was gone.
 fn remove_file(
     directory: &Directory,
     name: &OsStr,
@@ -1063,6 +1065,7 @@ const fn entry_type(kind: EntryKind) -> EntryType {
     match kind {
         EntryKind::File => EntryType::File,
         EntryKind::Directory => EntryType::Directory,
+        EntryKind::Link => EntryType::Link,
     }
 }
 

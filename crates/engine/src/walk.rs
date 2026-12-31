@@ -148,6 +148,10 @@ pub(crate) struct WalkContext<'a> {
     /// had elsewhere (a folder the user chose, where nothing is a cache); an
     /// entry of a trash, which goes whole or not at all.
     pub(crate) recent_holds_below: bool,
+    /// A symbolic link goes as a file does, itself and never what it points
+    /// to: below a trash, whose entries are the user's own (a project holds
+    /// some in `node_modules/.bin`). Elsewhere a link is held back.
+    pub(crate) takes_links: bool,
 }
 
 /// Why an entry is held back, which keeps its parent directory open.
@@ -167,7 +171,7 @@ pub(crate) enum HoldBack {
     /// Another scan root, a browser's data, or a variable's directory or one
     /// of its ancestors.
     Reserved,
-    /// A file changed after the cutoff.
+    /// A file, or a link that may go, changed after the cutoff.
     Recent,
     /// Another user's entry in a sticky directory, which the remover may not
     /// remove; or, root removing, a directory that belongs to neither root
@@ -271,9 +275,9 @@ impl WalkContext<'_> {
         own_root: Option<FileIdentity>,
     ) -> Result<Accepted, HoldBack> {
         match observed.kind {
-            EntryType::Link => return Err(HoldBack::Link),
+            EntryType::Link if !self.takes_links => return Err(HoldBack::Link),
             EntryType::Other => return Err(HoldBack::Special),
-            EntryType::File | EntryType::Directory => {}
+            EntryType::File | EntryType::Directory | EntryType::Link => {}
         }
         let (Some(identity), Some(last_change), Some(mount_root)) =
             (observed.identity, observed.last_change, observed.mount_root)
@@ -291,7 +295,7 @@ impl WalkContext<'_> {
         if own_root != Some(identity) && self.roots.contains(&identity) {
             return Err(HoldBack::Reserved);
         }
-        if observed.kind == EntryType::File && last_change > self.cutoff {
+        if observed.kind != EntryType::Directory && last_change > self.cutoff {
             return Err(HoldBack::Recent);
         }
         if observed.kind == EntryType::Directory && self.protected.is_protected_directory(identity)
@@ -430,13 +434,15 @@ struct Walker<'a, 'p, 'w, 'g> {
 /// An entry is offered when it is a regular file last changed at or before the
 /// cutoff (content or inode, see [`Readers::last_change`]), or a directory last
 /// changed at or before the cutoff whose whole contents are offered (it is
-/// then one entry). Anything else is held back and keeps its parent open: a
-/// link, a special file, another device or the root of a mount, a variable's
-/// directory or one of its ancestors, another scan root, an unreadable or
-/// recent entry, an excluded or protected name, a name a running session
-/// relies on, an entry the remover may not remove from a sticky directory, a
-/// directory root may not enter ([`WalkContext::refuses_owner`]), a file with
-/// other names below a root that keeps them, or a limit reached.
+/// then one entry); so is a link itself, judged as a file, where
+/// [`WalkContext::takes_links`]. Anything else is held back and keeps its
+/// parent open: any other link, a special file, another device or the root of
+/// a mount, a variable's directory or one of its ancestors, another scan root,
+/// an unreadable or recent entry, an excluded or protected name, a name a
+/// running session relies on, an entry the remover may not remove from a
+/// sticky directory, a directory root may not enter
+/// ([`WalkContext::refuses_owner`]), a file with other names below a root that
+/// keeps them, or a limit reached.
 ///
 /// No link is followed: every entry is judged by metadata read without
 /// following links, and a directory is listed only if, once opened, it is
@@ -640,7 +646,12 @@ impl Walker<'_, '_, '_, '_> {
                 return self.limit(path, Limit::Entries);
             }
             self.progress.found_bytes = self.progress.found_bytes.saturating_add(metadata.len());
-            return Self::file(path, &metadata, accepted);
+            let kind = if observed.kind == EntryType::Link {
+                EntryKind::Link
+            } else {
+                EntryKind::File
+            };
+            return Self::leaf(path, kind, &metadata, accepted);
         }
         let Some(depth_left) = depth_left.checked_sub(1) else {
             return self.limit(path, Limit::Depth);
@@ -658,12 +669,13 @@ impl Walker<'_, '_, '_, '_> {
         self.visited > self.context.limits.entries
     }
 
-    /// Whether the entry at `path`, a file or a directory, is the root of a
-    /// mount, a bind mount of the same device included: such an entry keeps
-    /// its parent open, as another device does. `None` when it is gone or its
-    /// status cannot be read (traced and counted here). A system that cannot
-    /// tell gives `false`, unlike the cleaning's fail-closed reading: the
-    /// cleaning refuses to run on such a system (`tells_mount_roots`).
+    /// Whether the entry at `path` is the root of a mount, a bind mount of the
+    /// same device included: such an entry keeps its parent open, as another
+    /// device does. The scan takes a link as no mount root, without reading;
+    /// the cleaning reads it for a link too. `None` when the entry is gone or
+    /// its status cannot be read (traced and counted here). A system that
+    /// cannot tell gives `false`, unlike the cleaning's fail-closed reading:
+    /// the cleaning refuses to run on such a system (`tells_mount_roots`).
     fn mount_root(&mut self, path: &Path, metadata: &Metadata) -> Option<bool> {
         if !(metadata.is_file() || metadata.is_dir()) {
             return Some(false);
@@ -701,13 +713,14 @@ impl Walker<'_, '_, '_, '_> {
         Resolved::held_back()
     }
 
-    fn file(path: &Path, metadata: &Metadata, accepted: Accepted) -> Resolved {
+    /// An entry with nothing below it: a file, or a link itself.
+    fn leaf(path: &Path, kind: EntryKind, metadata: &Metadata, accepted: Accepted) -> Resolved {
         Resolved {
             found: vec![Found {
                 path: path.to_path_buf(),
                 size: metadata.len(),
                 last_change: accepted.last_change,
-                kind: EntryKind::File,
+                kind,
                 identity: accepted.identity,
             }],
             complete: true,

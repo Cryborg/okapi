@@ -3,7 +3,7 @@
 // them. It shows, and closes nothing.
 import { ScrollView } from "std-widgets.slint";
 import { Theme, Screen } from "theme.slint";
-import { Card, FocusRing, Icon, LoadingWheel, NameTip, SilentText, SortHeader, Title } from "widgets.slint";
+import { Card, FocusRing, Icon, LastInput, LoadingWheel, NameTip, SilentText, SortHeader, Title } from "widgets.slint";
 import { Words } from "cleaner-model.slint";
 import { Dashboard, ReadingState } from "dashboard-model.slint";
 import { Decimal, Monitor, MonitorRow, MonitorSort } from "monitor-model.slint";
@@ -299,6 +299,9 @@ component Row inherits Rectangle {
     in property <MonitorRow> line;
     in property <int> index;
     in property <bool> focused;
+    // What a screen reader says of it in place of its figures of now; empty
+    // when these are.
+    in property <string> said;
     // Whether its name, cut short, has the focus: said at once, and on
     // each change.
     callback cut-short(bool);
@@ -317,9 +320,10 @@ component Row inherits Rectangle {
 
     background: touch.has-hover ? Theme.surface-hover : line.process ? Theme.surface-2 : transparent;
     accessible-role: list-item;
-    accessible-label: MonitorWords.spoken(line);
+    accessible-label: root.said != "" ? root.said : MonitorWords.spoken(line);
     accessible-item-selectable: true;
     accessible-item-selected: root.focused;
+    accessible-item-index: root.index;
     accessible-expandable: root.foldable;
     accessible-expanded: line.unfolded;
     accessible-action-default => {
@@ -414,6 +418,16 @@ component Row inherits Rectangle {
 component Rows inherits FocusScope {
     accessible-role: list;
     accessible-label: @tr("Applications");
+    accessible-item-count: root.count;
+    accessible-delegate-focus: Monitor.current;
+    property <int> count: Monitor.rows.length;
+    property <bool> keyboard: root.has-focus && LastInput.keyboard;
+    // The keyboard's line as it was at the last key: a screen reader says it
+    // again each time its words change, every two seconds with its figures.
+    property <string> said;
+    changed keyboard => {
+        Monitor.keyboard-moved(self.keyboard);
+    }
     // The line whose name, cut short, has the focus; none (-1).
     property <int> cut: -1;
     // Whether the line the keyboard is on showed whole: sorted elsewhere, the
@@ -436,6 +450,10 @@ component Rows inherits FocusScope {
 
     pure function page() -> int {
         max(1, floor(view.visible-height / Theme.monitor-row-height))
+    }
+
+    function say() {
+        root.said = root.count == 0 ? "" : MonitorWords.spoken(Monitor.rows[Monitor.current]);
     }
 
     function show() {
@@ -465,15 +483,19 @@ component Rows inherits FocusScope {
         if reason != FocusReason.window-activation {
             root.show();
         }
+        root.say();
     }
 
     function move(index: int) {
-        Monitor.current = clamp(index, 0, max(0, Monitor.rows.length - 1));
+        Monitor.current = clamp(index, 0, max(0, root.count - 1));
         root.show();
+        root.say();
     }
 
     key-pressed(event) => {
-        Monitor.touched();
+        Monitor.keyed();
+        // Any key: the line may have changed by a click since the last one.
+        root.say();
         if event.text == Key.DownArrow {
             root.move(Monitor.current + 1);
             return accept;
@@ -495,7 +517,7 @@ component Rows inherits FocusScope {
             return accept;
         }
         if event.text == Key.End {
-            root.move(Monitor.rows.length - 1);
+            root.move(root.count - 1);
             return accept;
         }
         if event.text == Key.RightArrow {
@@ -505,12 +527,14 @@ component Rows inherits FocusScope {
         if event.text == Key.LeftArrow {
             Monitor.fold(Monitor.current);
             root.show();
+            root.say();
             return accept;
         }
         if event.text == Key.Return || event.text == Key.Space {
             if !event.repeat {
                 Monitor.toggle(Monitor.current);
                 root.show();
+                root.say();
             }
             return accept;
         }
@@ -521,6 +545,8 @@ component Rows inherits FocusScope {
     // it shows, wrong as soon as two heights mix. Only the lines in view are
     // drawn, as it does.
     view := ScrollView {
+        // Its lines are read as the list's own: a list between them would keep the focus.
+        accessible-role: none;
         width: 100%;
         height: 100%;
         content-width: self.visible-width;
@@ -543,6 +569,7 @@ component Rows inherits FocusScope {
                 line: row;
                 index: index;
                 focused: root.has-focus && Monitor.current == index;
+                said: self.focused && root.keyboard ? root.said : "";
                 pressed => {
                     root.focus();
                 }

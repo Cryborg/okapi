@@ -5,8 +5,9 @@
 //! list and the applications unfolded.
 //!
 //! The order does not move under the user's hand: for [`HOLD`] after the
-//! pointer moved over the list or a key was pressed, the figures change but
-//! the lines keep their place, one gone leaves its own empty.
+//! pointer moved over the list, and as long as the keyboard is in it, the
+//! figures change but the lines keep their place, one gone leaves its own
+//! empty until a key is pressed.
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
@@ -121,6 +122,9 @@ struct State {
     /// The lines keep their place.
     held: bool,
     hold: slint::Timer,
+    /// The keyboard is in the list: the lines keep their place all along, or
+    /// a screen reader would say its line again each time the sort moves it.
+    keyboard: bool,
 }
 
 /// The monitor bound to its window.
@@ -148,6 +152,7 @@ impl MonitorScreen {
             rows,
             held: false,
             hold: slint::Timer::default(),
+            keyboard: false,
         })));
         monitor.on_sort_by(screen.calling(Self::sort_by));
         monitor.on_toggle(screen.calling(|screen, index| screen.unfold(index, None)));
@@ -155,6 +160,9 @@ impl MonitorScreen {
         monitor.on_fold(screen.calling(|screen, index| screen.unfold(index, Some(false))));
         let touched = screen.calling(|screen, ()| screen.touched());
         monitor.on_touched(move || touched(()));
+        let keyed = screen.calling(|screen, ()| screen.keyed());
+        monitor.on_keyed(move || keyed(()));
+        monitor.on_keyboard_moved(screen.calling(Self::keyboard_moved));
         screen
     }
 
@@ -182,6 +190,7 @@ impl MonitorScreen {
             state.lines.clear();
             state.held = false;
             state.hold.stop();
+            state.keyboard = false;
             show(&state.rows, Vec::new());
             if let Some(window) = state.window.upgrade() {
                 window.global::<ui::Monitor>().set_current(0);
@@ -227,6 +236,23 @@ impl MonitorScreen {
         }
         drop(state);
         self.show_cards();
+    }
+
+    /// The keyboard came into the list, or left it. The lines are held a
+    /// while longer then: sorted at once, they would move under the click
+    /// that took over from the keyboard.
+    fn keyboard_moved(&self, inside: bool) {
+        self.0.borrow_mut().keyboard = inside;
+        self.touched();
+    }
+
+    /// The user pressed a key in the list. The lines of what is gone go
+    /// first: held as long as the keyboard stays, they would pile up, and
+    /// have nothing to say.
+    fn keyed(&self) {
+        self.touched();
+        self.0.borrow_mut().drop_gone();
+        self.show_list();
     }
 
     /// The user moved over the list, or pressed a key in it: the lines keep
@@ -319,6 +345,10 @@ impl MonitorScreen {
         } else {
             ui::ReadingState::Read
         });
+        if state.list_unavailable {
+            // The list went with the keyboard in it, and does not say so.
+            state.keyboard = false;
+        }
         let Some(applications) = &state.applications else {
             return;
         };
@@ -326,7 +356,7 @@ impl MonitorScreen {
             .ok()
             .and_then(|index| state.lines.get(index))
             .cloned();
-        if !state.held {
+        if !state.held && !state.keyboard {
             state.order.clear();
             // Down to one process, it would unfold by itself at its second.
             state.unfolded.retain(|name| foldable(applications, name));
@@ -352,6 +382,33 @@ impl MonitorScreen {
             });
             monitor.set_current(shown(index));
         }
+    }
+}
+
+impl State {
+    /// Takes the lines of the applications and processes gone out of the
+    /// order held. An application left with one process of those held lists
+    /// those it has now, or folds.
+    fn drop_gone(&mut self) {
+        let applications = self.applications.as_deref().unwrap_or_default();
+        self.order.retain_mut(|place| {
+            let found = applications
+                .iter()
+                .find(|application| application.name == place.application);
+            if let Some(application) = found {
+                place.processes.retain(|&pid| {
+                    application
+                        .processes
+                        .iter()
+                        .any(|process| process.pid == pid)
+                });
+                if place.processes.len() == 1 {
+                    place.processes.clear();
+                }
+            }
+            found.is_some()
+        });
+        self.unfolded.retain(|name| foldable(applications, name));
     }
 }
 

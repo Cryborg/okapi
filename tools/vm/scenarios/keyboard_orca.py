@@ -1,11 +1,13 @@
 """Orca says the line the keyboard reaches in the long lists, on a second visit too.
 
 Duplicates, Large files, Downloads, Applications, its leftovers and its old
-versions, Disk history, Disk usage, Activity: enough lines for each list to
-scroll. Down, Up, End, Home, then Space in the first three: after each key,
-Orca's own journal holds the words of the line reached. Each screen is left
-and opened again: its lines come back as new ones, which Orca must not hold
-for dead. The choices of a filter's menu are said too (CLV-010).
+versions, Disk history, Disk usage, Monitor, Activity: enough lines for each
+list to scroll. Down, Up, End, Home, then Space in the first three: after each
+key, Orca's own journal holds the words of the line reached. Each screen is
+left and opened again: its lines come back as new ones, which Orca must not
+hold for dead. The choices of a filter's menu are said too (CLV-010). In the
+monitor, without End, the line of the keyboard keeps its words until a key is
+pressed, and Orca does not say it again by itself (CLV-011).
 """
 
 from __future__ import annotations
@@ -19,10 +21,10 @@ from dataclasses import dataclass
 from okapivm import apps, common
 from okapivm.bench import WAYLAND_DISPLAY, Bench, ScenarioFailure
 from scenarios import _user_files as files
-from scenarios import storage_history
+from scenarios import monitor, storage_history
 
 TAGS = ["keyboard", "orca", "duplicates", "large-files", "downloads", "apps", "leftovers", "old-versions",
-        "storage-history", "disk-usage", "history"]
+        "storage-history", "disk-usage", "monitor", "history"]
 
 ORCA_UNIT = "okapi-vm-orca"
 ORCA_LOG = "/home/tester/orca.log"
@@ -71,6 +73,20 @@ LARGE_FILE = "^long-"
 ACTIVITY = "Activité"
 OPERATIONS = 27
 HOUR_SECONDS = 3600
+BURSTS = "okapi-bursts"
+# Of one process, at work then at rest: its figures change from one reading to the next.
+BURSTS_CODE = """import time
+while True:
+    end = time.monotonic() + 1.3
+    while time.monotonic() < end:
+        pass
+    time.sleep(1)
+"""
+# Among the busiest: the desktop and Orca may come before it.
+BUSIEST = 10
+# Several readings, and well after the lines would be sorted again.
+QUIET_SECONDS = 10
+KEYS_PRESSED = 5
 
 
 class Orca:
@@ -111,12 +127,14 @@ class Orca:
 
 @dataclass(frozen=True)
 class Screen:
-    """A list to walk: how to show it, the first time and once left, and whether its lines are boxes."""
+    """A list to walk: how to show it, the first time and once left, whether its lines are
+    boxes, and whether its end stays the same."""
 
     name: str
     first: Callable[[Bench], None]
     again: Callable[[Bench], None]
     boxes: bool = False
+    steady: bool = True
 
 
 def current(bench: Bench, roles: tuple[str, ...] = LINE_ROLES) -> str | None:
@@ -151,9 +169,10 @@ def move(bench: Bench, orca: Orca, key: str, where: str) -> str:
     return reached
 
 
-def walk(bench: Bench, orca: Orca, where: str, *, boxes: bool) -> None:
+def walk(bench: Bench, orca: Orca, where: str, *, boxes: bool, steady: bool) -> None:
     reach_list(bench, boxes=boxes)
-    for key in ["Down"] * DOWN + ["Up"] * UP + ["End", "Up", "Home", "Down", "Down"]:
+    end = ["End", "Up"] if steady else []
+    for key in ["Down"] * DOWN + ["Up"] * UP + end + ["Home", "Down", "Down"]:
         move(bench, orca, key, where)
     if not boxes:
         return
@@ -161,6 +180,32 @@ def walk(bench: Bench, orca: Orca, where: str, *, boxes: bool) -> None:
     for _ in range(2):
         orca.key("Space")
         orca.wait_said(BOX_CHANGED, f"CLV-010: {where}, Space")
+
+
+def figures_kept_until_a_key(bench: Bench, orca: Orca) -> None:
+    """CLV-011, in the monitor's list."""
+    # Two keys at least, for Orca to be done with what came before.
+    move(bench, orca, "Down", monitor.PAGE)
+    line = move(bench, orca, "Home", monitor.PAGE)
+    for _ in range(BUSIEST):
+        if line.startswith(f"{BURSTS},"):
+            break
+        line = move(bench, orca, "Down", monitor.PAGE)
+    bench.check(line.startswith(f"{BURSTS},"), f"{BURSTS} is among the busiest")
+    orca.forget()
+    time.sleep(QUIET_SECONDS)
+    said = [speech for speech in orca.said() if BURSTS in speech]
+    bench.check(not said and current(bench) == line, f"CLV-011: untouched, the line keeps its words, unsaid ({said})")
+    # Not waited for in Orca's journal: from its version 50, it does not say a name so close to the last.
+    now = line
+    for _ in range(KEYS_PRESSED):
+        # Nothing to unfold: it only takes the figures of now.
+        orca.key("Return")
+        time.sleep(monitor.READING_SECONDS)
+        now = current(bench) or ""
+        if now != line:
+            break
+    bench.check(now != line and now.startswith(f"{BURSTS},"), f"CLV-011: a key takes the figures of now ({now!r})")
 
 
 def filter_menu(bench: Bench, orca: Orca) -> None:
@@ -252,6 +297,11 @@ def open_disk(bench: Bench) -> None:
     bench.ui.wait(pattern=LARGE_FILE, role="list-item")
 
 
+def open_monitor(bench: Bench) -> None:
+    common.open_screen(bench, monitor.PAGE)
+    bench.ui.wait(pattern=rf"^{BURSTS}, ", role="list-item")
+
+
 def open_activity(bench: Bench) -> None:
     common.open_screen(bench, ACTIVITY)
 
@@ -266,20 +316,28 @@ SCREENS = (
     Screen(OLD_VERSIONS, open_old_versions, open_old_versions),
     Screen(storage_history.PAGE, open_history, open_history),
     Screen(storage_history.DISK_USAGE, analyze_disk, open_disk),
+    # Programs that last a moment, the bench's own among them, come and go at its end.
+    Screen(monitor.PAGE, open_monitor, open_monitor, steady=False),
     Screen(ACTIVITY, open_activity, open_activity),
 )
 
 
 def run(bench: Bench) -> None:
     plant(bench)
+    # Named after its link by the kernel.
+    bench.user(f"ln -s /usr/bin/python3 {common.shell_path(f'~/{BURSTS}')}")
+    common.open_in_scope(bench, common.scope_unit(BURSTS), [common.expand_home(bench, f"~/{BURSTS}"), "-c", BURSTS_CODE])
     orca = Orca(bench)
     bench.launch_app()
     for screen in SCREENS:
         screen.first(bench)
-        walk(bench, orca, screen.name, boxes=screen.boxes)
+        walk(bench, orca, screen.name, boxes=screen.boxes, steady=screen.steady)
     for screen in SCREENS:
         screen.again(bench)
-        walk(bench, orca, f"{screen.name}, back", boxes=screen.boxes)
+        walk(bench, orca, f"{screen.name}, back", boxes=screen.boxes, steady=screen.steady)
+    open_monitor(bench)
+    reach_list(bench, boxes=False)
+    figures_kept_until_a_key(bench, orca)
     common.open_screen(bench, files.LARGE_FILES)
     filter_menu(bench, orca)
     bench.screenshot("orca")

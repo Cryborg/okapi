@@ -82,6 +82,10 @@ export global Monitor {
     callback toggle(int);
     callback unfold(int);
     callback fold(int);
-    // The pointer moved over the list, or a key was pressed in it.
+    // The pointer moved over the list.
     callback touched();
+    // A key was pressed in the list.
+    callback keyed();
+    // The keyboard, not the mouse, came into the list, or left it.
+    callback keyboard-moved(inside: bool);
 }

@@ -108,6 +108,14 @@ impl<'f> Bin<'f> {
         path
     }
 
+    /// A file `levels` directories deep, the entry `name` of the trash
+    /// included.
+    pub(super) fn deep_file(&self, name: &str, levels: usize) -> PathBuf {
+        let mut path = PathBuf::from(name);
+        path.extend(std::iter::repeat_n("d", levels - 1));
+        self.file(path.join("file").to_str().unwrap())
+    }
+
     /// The run of the scan and the cleaning, as the owner of the trash.
     pub(super) fn run(&self) -> Run<'_> {
         let mut run = Run::new(self.fixture, vec![RuleEntry::Target(&self.rule)]);
@@ -668,4 +676,163 @@ fn an_entry_restored_before_its_turn_is_left_where_it_went() {
     assert_eq!(results, [CleanResult::Gone; 2]);
     assert!(fixture.path("home/photo.jpg").exists());
     assert!(fixture.path("home/project/inner").exists());
+}
+
+/// Deeper than any other target may be walked.
+const PROJECT_LEVELS: usize = Limits::DEFAULT.depth + 4;
+
+#[test]
+fn an_entry_as_deep_as_a_trash_may_be_walked_goes_whole() {
+    let fixture = Fixture::new();
+    let bin = Bin::new(&fixture);
+    let deepest = Limits::TRASH.depth;
+    for (name, levels) in [
+        ("project", PROJECT_LEVELS),
+        ("deepest", deepest),
+        ("deeper", deepest + 1),
+    ] {
+        bin.deep_file(name, levels);
+        bin.went(name, 41 * DAY);
+    }
+    let run = bin.run();
+    let report = run.scan();
+    assert_eq!(
+        offered(&report),
+        [
+            (bin.files("deepest"), EntryKind::Directory),
+            (bin.files("project"), EntryKind::Directory),
+        ]
+    );
+    assert_eq!(report.stats().trash_kept(), 1);
+    assert!(
+        matches!(
+            report.issues(),
+            [ScanIssue::LimitReached {
+                limit: Limit::Depth,
+                ..
+            }]
+        ),
+        "{:?}",
+        report.issues()
+    );
+    let receipt = clean(&run, &report, &ids(&report));
+    assert!(receipt.is_complete(), "{receipt:?}");
+    for gone in ["deepest", "project"] {
+        assert!(!bin.files(gone).exists(), "{gone}");
+        assert!(!bin.information(gone).exists(), "{gone}");
+    }
+    assert!(bin.files("deeper").exists());
+    assert!(bin.information("deeper").exists());
+}
+
+#[test]
+fn a_recent_file_deep_in_an_entry_keeps_it_whole() {
+    let fixture = Fixture::new();
+    let bin = Bin::new(&fixture);
+    let deep = bin.deep_file("project", PROJECT_LEVELS);
+    let old = bin.file("project/old");
+    bin.went("project", 41 * DAY);
+    let run = bin.run();
+    let before = run.scan();
+    assert_eq!(offered_paths(&before), [bin.files("project")]);
+    File::open(&deep).unwrap().set_modified(bin.now).unwrap();
+    let report = run.scan();
+    assert_eq!(offered_paths(&report), Vec::<PathBuf>::new());
+    // Kept for its age, not for its depth.
+    assert_eq!(report.issues(), []);
+    assert_eq!(report.stats().recent(), 1);
+    assert_eq!(report.stats().trash_kept(), 1);
+    // Written since the scan: the cleaning reads its age again.
+    let receipt = clean(&run, &before, &ids(&before));
+    let [outcome] = receipt.outcomes() else {
+        panic!("{receipt:?}");
+    };
+    assert_eq!(outcome.result(), CleanResult::Kept(KeepReason::Recent));
+    for kept in [&deep, &old, &bin.information("project")] {
+        assert!(kept.exists(), "{kept:?}");
+    }
+}
+
+#[test]
+fn an_entry_beyond_the_budget_keeps_no_other_from_being_offered() {
+    let fixture = Fixture::new();
+    let bin = Bin::new(&fixture);
+    let fill = |name: &str, files: usize| {
+        for file in 0..files {
+            bin.file(&format!("{name}/{file}"));
+        }
+        bin.went(name, 41 * DAY);
+    };
+    let mut run = bin.run();
+    run.limits.trash.entries = 3;
+    // Each within the budget, not both together.
+    fill("full", 2);
+    fill("small", 1);
+    let report = run.scan();
+    assert_eq!(offered_paths(&report).len(), 2);
+    assert_eq!(report.issues(), []);
+    // Two beyond it: one at least is read before another entry.
+    fill("huge", 3);
+    fill("vast", 4);
+    let report = run.scan();
+    assert_eq!(
+        offered_paths(&report),
+        [bin.files("full"), bin.files("small")]
+    );
+    assert_eq!(report.stats().trash_kept(), 2);
+    assert!(
+        matches!(
+            report.issues(),
+            [ScanIssue::LimitReached {
+                limit: Limit::Entries,
+                ..
+            }]
+        ),
+        "{:?}",
+        report.issues()
+    );
+    let receipt = clean(&run, &report, &ids(&report));
+    assert!(receipt.is_complete(), "{receipt:?}");
+    for (name, present) in [
+        ("full", false),
+        ("small", false),
+        ("huge", true),
+        ("vast", true),
+    ] {
+        assert_eq!(bin.files(name).exists(), present, "{name}");
+        assert_eq!(bin.information(name).exists(), present, "{name}");
+    }
+}
+
+#[test]
+fn an_entry_grown_beyond_the_limits_since_the_scan_stays_whole() {
+    let fixture = Fixture::new();
+    let bin = Bin::new(&fixture);
+    bin.deep_file("deepened", Limits::TRASH.depth);
+    bin.file("filled/0");
+    for name in ["deepened", "filled"] {
+        bin.went(name, 41 * DAY);
+    }
+    let mut run = bin.run();
+    // Room for the level more: the depth alone holds `deepened` back.
+    run.limits.trash.entries = 2 * Limits::TRASH.depth;
+    let report = run.scan();
+    assert_eq!(offered_paths(&report).len(), 2, "{:?}", report.issues());
+    bin.deep_file("deepened", Limits::TRASH.depth + 1);
+    for file in 0..=run.limits.trash.entries {
+        bin.file(&format!("filled/{file}"));
+    }
+    let receipt = clean(&run, &report, &ids(&report));
+    for outcome in receipt.outcomes() {
+        assert_eq!(
+            outcome.result(),
+            CleanResult::Kept(KeepReason::Changed),
+            "{outcome:?}"
+        );
+    }
+    for name in ["deepened", "filled"] {
+        assert!(bin.files(name).exists(), "{name}");
+        assert!(bin.information(name).exists(), "{name}");
+    }
+    assert_eq!(receipt.outcomes().len(), 2);
 }

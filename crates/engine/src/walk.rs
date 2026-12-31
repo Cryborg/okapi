@@ -57,13 +57,14 @@ const fn status_owner(status: &EntryStatus) -> u32 {
     status.owner
 }
 
-/// How far a walk may go below one root.
+/// How far a walk may go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Limits {
     /// Directory levels below the root.
     pub(crate) depth: usize,
-    /// Entries below the root. The cleaning spends it on every entry it
-    /// reads; the scan on every entry it reads that its path alone does not
+    /// Entries below the root; for a trash, each entry right below it has
+    /// this budget of its own ([`Walker::trashed`]). The cleaning spends it on
+    /// every entry it reads below the one it removes; the scan on every entry it reads that its path alone does not
     /// hold back, but on another user's only once offered: what another user
     /// leaves and the walk holds back never spends it ([`Walker::entry`]).
     pub(crate) entries: usize,
@@ -74,6 +75,33 @@ impl Limits {
         depth: 8,
         entries: 250_000,
     };
+
+    /// Those of a trash, whose entries are whatever the user made, not caches
+    /// of a known shape: a project's tree goes far deeper. Bounded all the
+    /// same: each level costs stack and a descriptor.
+    pub(crate) const TRASH: Self = Self {
+        depth: 32,
+        ..Self::DEFAULT
+    };
+}
+
+/// The limits of every root, the same for the scan and the cleaning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RootLimits {
+    pub(crate) usual: Limits,
+    pub(crate) trash: Limits,
+}
+
+impl RootLimits {
+    pub(crate) const DEFAULT: Self = Self {
+        usual: Limits::DEFAULT,
+        trash: Limits::TRASH,
+    };
+
+    /// Those of a root, the `files` folder of a trash or not.
+    pub(crate) const fn of(self, trash: bool) -> Limits {
+        if trash { self.trash } else { self.usual }
+    }
 }
 
 /// An entry the walk can offer: settled, and safe to remove as a whole.
@@ -488,7 +516,7 @@ impl Walker<'_, '_, '_, '_> {
         };
         for entry in entries {
             // Cancelled, or nothing more can be offered: nothing more is read.
-            if self.cancelled || self.walk.limits_reached.contains(&Limit::Entries) {
+            if self.cancelled || self.budget_exceeded() {
                 resolved.complete = false;
                 break;
             }
@@ -541,6 +569,9 @@ impl Walker<'_, '_, '_, '_> {
             return Resolved::held_back();
         }
         let resolved = self.entry(path, depth_left, listed);
+        // The next entry has a budget of its own: a huge one never keeps the
+        // others from being offered.
+        self.visited = 0;
         if resolved.complete || self.cancelled {
             return resolved;
         }
@@ -549,8 +580,10 @@ impl Walker<'_, '_, '_, '_> {
         Resolved::held_back()
     }
 
-    fn limit(&mut self, limit: Limit) -> Resolved {
+    fn limit(&mut self, path: &Path, limit: Limit) -> Resolved {
         if !self.walk.limits_reached.contains(&limit) {
+            // The first alone: a deep tree reaches it at thousands of places.
+            tracing::debug!(path = ?path, ?limit, "limit reached");
             self.walk.limits_reached.push(limit);
         }
         Resolved::held_back()
@@ -587,7 +620,7 @@ impl Walker<'_, '_, '_, '_> {
         // offered. It costs a reading, never a place in the report.
         let third_party = !removable || self.context.is_third_party(observed.owner);
         if !third_party && self.spend_budget() {
-            return self.limit(Limit::Entries);
+            return self.limit(path, Limit::Entries);
         }
         let accepted = match self.context.by_status(&observed, self.device, None) {
             Ok(accepted) => accepted,
@@ -604,13 +637,13 @@ impl Walker<'_, '_, '_, '_> {
         // A third party's directory is never entered (`refuses_owner`).
         if !is_directory {
             if third_party && self.spend_budget() {
-                return self.limit(Limit::Entries);
+                return self.limit(path, Limit::Entries);
             }
             self.progress.found_bytes = self.progress.found_bytes.saturating_add(metadata.len());
             return Self::file(path, &metadata, accepted);
         }
         let Some(depth_left) = depth_left.checked_sub(1) else {
-            return self.limit(Limit::Depth);
+            return self.limit(path, Limit::Depth);
         };
         self.directory(path, accepted.last_change, accepted.identity, depth_left)
     }
@@ -618,6 +651,10 @@ impl Walker<'_, '_, '_, '_> {
     /// Spends one entry of the budget; `true` when it was already spent.
     fn spend_budget(&mut self) -> bool {
         self.visited += 1;
+        self.budget_exceeded()
+    }
+
+    const fn budget_exceeded(&self) -> bool {
         self.visited > self.context.limits.entries
     }
 

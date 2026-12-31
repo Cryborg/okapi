@@ -18,7 +18,7 @@ use crate::report::{
 };
 use crate::roots::RuleEntry;
 use crate::scan::scan_entries;
-use crate::walk::{Limits, Readers};
+use crate::walk::{Limits, Readers, RootLimits};
 
 // Cleaning works through directory descriptors, on Linux only.
 #[cfg(target_os = "linux")]
@@ -136,7 +136,7 @@ struct Run<'a> {
     variables: TemplateVariables,
     options: ScanOptions,
     readers: Readers,
-    limits: Limits,
+    limits: RootLimits,
     /// Who will remove what is offered.
     user: Option<u32>,
     /// The personal folders no custom folder may be.
@@ -240,7 +240,7 @@ impl<'a> Run<'a> {
                 mount_root: okapi_platform::mount_root,
                 filesystem: fat_when_named,
             },
-            limits: Limits::DEFAULT,
+            limits: RootLimits::DEFAULT,
             user: Some(TEST_USER),
             personal: crate::custom::PersonalFolders::none(),
             trash: crate::custom::TrashFolder::none(),
@@ -1092,7 +1092,7 @@ fn limits_hold_entries_back_and_are_reported_once() {
     fixture.file("data/a/shallow", 1, 2 * HOUR);
     let rule = target_at(&root);
     let mut run = Run::new(&fixture, vec![RuleEntry::Target(&rule)]);
-    run.limits = Limits {
+    run.limits.usual = Limits {
         depth: 2,
         entries: 1_000,
     };
@@ -1114,7 +1114,7 @@ fn limits_hold_entries_back_and_are_reported_once() {
     let wide_rule = target_at(&wide);
     run.entries = vec![RuleEntry::Target(&wide_rule)];
     // `folder` and two of its files fit; the third does not.
-    run.limits = Limits {
+    run.limits.usual = Limits {
         depth: 8,
         entries: 3,
     };
@@ -1882,7 +1882,7 @@ fn a_nested_root_keeps_its_entries_in_either_order() {
 fn one_entry_is_enough(fixture: &Fixture, rule: &CleanTarget, options: ScanOptions, mine: &Path) {
     let mut run = Run::new(fixture, vec![RuleEntry::Target(rule)]);
     run.options = options;
-    run.limits = Limits {
+    run.limits.usual = Limits {
         depth: 8,
         entries: 1,
     };
@@ -1952,7 +1952,7 @@ fn the_removers_own_entries_spend_the_budget_even_held_back() {
     // The user's, then root's with the links of the root's owner.
     for rule in [target_at(&root), admin_target_at(&root)] {
         let mut run = Run::new(&fixture, vec![RuleEntry::Target(&rule)]);
-        run.limits = Limits {
+        run.limits.usual = Limits {
             depth: 8,
             entries: 1,
         };
@@ -1981,7 +1981,7 @@ fn roots_budget_still_bounds_what_it_offers_of_another_user() {
     mark(&root, STICKY_MARK);
     let rule = admin_target_at(&root);
     let mut run = Run::new(&fixture, vec![RuleEntry::Target(&rule)]);
-    run.limits = Limits {
+    run.limits.usual = Limits {
         depth: 8,
         entries: 1,
     };
@@ -2017,7 +2017,7 @@ fn the_depth_limit_counts_levels_below_the_root() {
     fixture.file("data/a/b/c/too-deep", 1, 2 * HOUR);
     let rule = target_at(&root);
     let mut run = Run::new(&fixture, vec![RuleEntry::Target(&rule)]);
-    run.limits = Limits {
+    run.limits.usual = Limits {
         depth: 2,
         entries: 1_000,
     };
@@ -2711,7 +2711,7 @@ fn each_limit_is_reported_once_per_root() {
     }
     let rule = target_at(&root);
     let mut run = Run::new(&fixture, vec![RuleEntry::Target(&rule)]);
-    run.limits = Limits {
+    run.limits.usual = Limits {
         depth: 2,
         entries: 4,
     };
@@ -2724,7 +2724,7 @@ fn each_limit_is_reported_once_per_root() {
             .count()
     };
     assert_eq!(count(Limit::Entries), 1);
-    run.limits = Limits {
+    run.limits.usual = Limits {
         depth: 2,
         entries: 1_000,
     };
@@ -3190,7 +3190,7 @@ fn a_limit_is_reported_for_each_root_with_its_rules() {
     fixture.file("second/a/b/c/deep", 1, 2 * HOUR);
     let rules = [target_at(&first), target_at(&second)];
     let mut run = Run::new(&fixture, rules.iter().map(RuleEntry::Target).collect());
-    run.limits = Limits {
+    run.limits.usual = Limits {
         depth: 2,
         entries: 1_000,
     };

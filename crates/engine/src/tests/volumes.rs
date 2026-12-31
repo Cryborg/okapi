@@ -271,6 +271,19 @@ fn each_volume_with_something_old_in_its_trash_has_its_line_unchecked() {
 }
 
 #[test]
+fn the_trash_of_a_volume_is_walked_as_deep_as_the_home_folder_s() {
+    let fixture = Fixture::new();
+    let home = Bin::new(&fixture);
+    let own = Bin::at(&fixture, &own_trash(&fixture, DISK));
+    own.deep_file("project", Limits::TRASH.depth);
+    own.went("project", 41 * DAY);
+    let volume = volume(&home, &fixture, DISK);
+    let report = run_of(&home, vec![RuleEntry::VolumeTrash(&volume)]).scan();
+    assert_eq!(offered_paths(&report), [own.files("project")]);
+    assert_eq!(report.issues(), []);
+}
+
+#[test]
 fn the_trash_of_the_home_folder_linked_to_a_volume_s_is_one_line_its_own() {
     let fixture = Fixture::new();
     let own = Bin::at(&fixture, &own_trash(&fixture, DISK));

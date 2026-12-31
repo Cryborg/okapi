@@ -1245,7 +1245,7 @@ fn the_walking_limits_hold_at_cleaning_too() {
     let (_, rule) = file_and_directory(&fixture);
     let mut run = run_later(&fixture, vec![RuleEntry::Target(&rule)]);
     // `data/dir/inner` is the third directory level: within the limit.
-    run.limits = Limits {
+    run.limits.usual = Limits {
         depth: 3,
         entries: 1_000,
     };
@@ -1269,9 +1269,9 @@ fn the_walking_limits_hold_at_cleaning_too() {
 
     fs::remove_dir_all(fixture.path("data/dir/inner/deeper")).unwrap();
     fixture.age(&fixture.path("data/dir/inner"), 2 * HOUR);
-    run.limits = Limits::DEFAULT;
+    run.limits.usual = Limits::DEFAULT;
     let report = run.scan();
-    run.limits = Limits {
+    run.limits.usual = Limits {
         depth: Limits::DEFAULT.depth,
         entries: 2,
     };
@@ -1280,6 +1280,42 @@ fn the_walking_limits_hold_at_cleaning_too() {
         fixture.path("data/dir"),
         CleanResult::Kept(KeepReason::Changed)
     )));
+}
+
+#[test]
+fn what_is_no_trash_keeps_its_own_limits() {
+    let fixture = Fixture::new();
+    let root = fixture.directory("data");
+    let deepest = format!("data/{}", "d/".repeat(Limits::DEFAULT.depth));
+    fixture.file(&format!("{deepest}file"), 1, Duration::ZERO);
+    let rule = target_at(&root);
+    let run = run_later(&fixture, vec![RuleEntry::Target(&rule)]);
+    let report = run.scan();
+    assert_eq!(offered_paths(&report), [fixture.path("data/d")]);
+    // A level more, held back by the cleaning as by the next scan.
+    let deeper = fixture.file(&format!("{deepest}d/file"), 1, Duration::ZERO);
+    let receipt = clean(&run, &report, &ids(&report));
+    assert_eq!(
+        results(&receipt),
+        [(
+            fixture.path("data/d"),
+            CleanResult::Kept(KeepReason::Changed)
+        )]
+    );
+    assert!(deeper.exists());
+    let report = run.scan();
+    assert!(
+        matches!(
+            report.issues(),
+            [ScanIssue::LimitReached {
+                limit: Limit::Depth,
+                ..
+            }]
+        ),
+        "{:?}",
+        report.issues()
+    );
+    assert!(!offered_paths(&report).contains(&fixture.path("data/d")));
 }
 
 #[test]

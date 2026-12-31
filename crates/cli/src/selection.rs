@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use okapi_engine::{Origin, OriginKey, checked_by_default};
+use okapi_engine::{Origin, OriginKey, checked_by_default, unchecked_by_choice};
 
 /// What a run does with a group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -30,10 +30,7 @@ pub fn decide(
     unchecked: &BTreeSet<OriginKey>,
 ) -> Decision {
     if checked_by_default(selected_by_default, needs_admin) {
-        if origins
-            .iter()
-            .any(|origin| unchecked.contains(&origin.key()))
-        {
+        if unchecked_by_choice(origins.iter().map(Origin::key), unchecked) {
             Decision::Unchecked
         } else {
             Decision::Selected

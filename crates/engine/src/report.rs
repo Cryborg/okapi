@@ -220,6 +220,21 @@ pub const fn checked_by_default(selected_by_default: bool, needs_admin: bool) ->
     selected_by_default && !needs_admin
 }
 
+/// Whether the choices the user kept, `unchecked`, uncheck a group of the
+/// rules `keys`: one of its rules among them is enough, a root shared with
+/// a rule unchecked goes with it. A choice kept only ever unchecks
+/// (invariant 5).
+#[must_use]
+pub fn unchecked_by_choice<Key>(
+    keys: impl IntoIterator<Item = Key>,
+    unchecked: &BTreeSet<OriginKey>,
+) -> bool
+where
+    Key: std::borrow::Borrow<OriginKey>,
+{
+    keys.into_iter().any(|key| unchecked.contains(key.borrow()))
+}
+
 /// Why a root that exists was not walked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UnsafeReason {
@@ -1125,6 +1140,16 @@ mod tests {
         assert!(!checked_by_default(false, false), "invariant 5");
         assert!(!checked_by_default(true, true));
         assert!(!checked_by_default(false, true));
+    }
+
+    #[test]
+    fn one_rule_unchecked_unchecks_the_group_it_shares_a_root_with() {
+        let key = |name: &str| vec!["app".to_owned(), name.to_owned()];
+        let unchecked = BTreeSet::from([key("pip")]);
+        assert!(unchecked_by_choice([key("npm"), key("pip")], &unchecked));
+        assert!(!unchecked_by_choice([key("npm")], &unchecked));
+        assert!(!unchecked_by_choice([key("pip")], &BTreeSet::new()));
+        assert!(!unchecked_by_choice(Vec::<OriginKey>::new(), &unchecked));
     }
 
     /// The names scripts and the history read: public, never renamed.

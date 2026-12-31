@@ -641,12 +641,13 @@ impl Results {
     #[must_use]
     pub fn unchecking(mut self, unchecked: &BTreeSet<OriginKey>) -> Self {
         let groups = &self.groups;
-        let mut applied = BTreeSet::new();
-        self.checked.retain(|index| {
-            let matched: Vec<&OriginKey> = groups[*index].keys.intersection(unchecked).collect();
-            applied.extend(matched.iter().map(|key| (*key).clone()));
-            matched.is_empty()
-        });
+        let applied: BTreeSet<&OriginKey> = self
+            .checked
+            .iter()
+            .flat_map(|index| groups[*index].keys.intersection(unchecked))
+            .collect();
+        self.checked
+            .retain(|index| !okapi_engine::unchecked_by_choice(&groups[*index].keys, unchecked));
         let here = unchecked
             .iter()
             .filter(|key| groups.iter().any(|group| group.keys.contains(*key)))

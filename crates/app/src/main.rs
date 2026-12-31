@@ -126,6 +126,7 @@ struct Screens {
     apps: AppsScreen,
     duplicates: DuplicatesScreen,
     large_files: LargeFilesScreen,
+    disk: DiskUsageScreen,
     downloads: DownloadsScreen,
     trash_bin: TrashBinScreen,
     disk_health: DiskHealthScreen,
@@ -247,7 +248,7 @@ fn window(
     trace_sidebar(&window);
     hear_window_events(&window, startup.clone());
     let followers = Followers {
-        disk,
+        disk: disk.clone(),
         duplicates: duplicates.clone(),
         large_files: large_files.clone(),
         downloads: downloads.clone(),
@@ -269,6 +270,7 @@ fn window(
         apps,
         duplicates,
         large_files,
+        disk,
         downloads,
         trash_bin,
         disk_health,
@@ -556,6 +558,7 @@ fn main() -> ExitCode {
         apps,
         duplicates,
         large_files,
+        disk,
         downloads,
         trash_bin,
         disk_health,
@@ -585,6 +588,7 @@ fn main() -> ExitCode {
     screen.shut_down();
     duplicates.shut_down();
     large_files.shut_down();
+    disk.shut_down();
     downloads.shut_down();
     trash_bin.shut_down();
     storage_history.shut_down();

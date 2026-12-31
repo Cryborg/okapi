@@ -862,6 +862,12 @@ impl DiskUsageScreen {
         }
     }
 
+    /// At closing: Okapi may outlive its window (an update awaited), an
+    /// analysis must not.
+    pub fn shut_down(&self) {
+        self.give_up();
+    }
+
     /// Lets the analysis go: it stops, its threads end on their own.
     fn give_up(&self) {
         let mut state = self.0.borrow_mut();

@@ -21,7 +21,7 @@ use crate::report::{
 use crate::roots::{BrowserRule, PlannedKind, PlannedRoot, Planner, Planning, RuleEntry};
 use crate::trash::{FolderRefusal, TrashGate};
 use crate::volumes::{Volume, volumes};
-use crate::walk::{Found, Limits, Readers, RootProblem, ScanProgress, WalkContext, walk};
+use crate::walk::{Found, Readers, RootLimits, RootProblem, ScanProgress, WalkContext, walk};
 use crate::watch::{Progress, Watch};
 
 /// Scans the system targets and the application rules of `rules` for what
@@ -88,7 +88,7 @@ pub fn scan_watched(
             personal: &personal,
             trash: &trash,
         };
-        scan_entries(&entries, &planning, Limits::DEFAULT, watch)
+        scan_entries(&entries, &planning, RootLimits::DEFAULT, watch)
     } else {
         let mut report = ReportBuilder::new();
         for stop in stops {
@@ -199,7 +199,7 @@ fn browser_entries(rules: &RuleSet) -> impl Iterator<Item = RuleEntry<'_>> {
 pub(crate) fn scan_entries(
     entries: &[RuleEntry<'_>],
     planning: &Planning<'_>,
-    limits: Limits,
+    limits: RootLimits,
     watch: &Watch,
 ) -> ScanReport {
     let mut report = ReportBuilder::new();
@@ -261,7 +261,7 @@ pub(crate) fn scan_entries(
                     protected: &planned.protected,
                     roots: &planned.places,
                     readers: planning.readers,
-                    limits,
+                    limits: limits.of(trash),
                     remover,
                     root_owner: None,
                     keep_hard_linked,

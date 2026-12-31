@@ -14,9 +14,11 @@ use okapi_rules::{MiscRules, RuleSet, TemplateVariables};
 use crate::options::ScanOptions;
 use crate::preconditions::{Stop, protection, stops_before_reading};
 use crate::protection::ProtectedRoots;
-use crate::report::{BrowserLock, EntryKind, FoundItem, ItemId, Origin, ScanGroup, ScanReport};
+use crate::report::{
+    BrowserLock, EntryKind, FoundItem, ItemId, Limit, Origin, ScanGroup, ScanReport,
+};
 use crate::trash::{FolderRefusal, TrashGate, TrashRefusal};
-use crate::walk::{HoldBack, Limits, Observed, Readers, WalkContext, by_name};
+use crate::walk::{HoldBack, Observed, Readers, RootLimits, WalkContext, by_name};
 use crate::watch::{Progress, Watch};
 
 /// Why an entry, or what is left of it, was not removed.
@@ -328,7 +330,7 @@ pub fn clean_watched(
             variables,
             options,
             Readers::SYSTEM,
-            Limits::DEFAULT,
+            RootLimits::DEFAULT,
             okapi_platform::effective_user(),
             watch,
         )
@@ -375,7 +377,7 @@ pub(crate) fn clean_items(
     variables: &TemplateVariables,
     options: &ScanOptions,
     readers: Readers,
-    limits: Limits,
+    limits: RootLimits,
     remover: Option<u32>,
     watch: &Watch,
 ) -> CleanReceipt {
@@ -570,7 +572,7 @@ struct Cleaner<'a> {
     protected: &'a ProtectedRoots,
     global_cutoff: SystemTime,
     readers: Readers,
-    limits: Limits,
+    limits: RootLimits,
     remover: Option<u32>,
 }
 
@@ -621,7 +623,7 @@ impl Cleaner<'_> {
             protected: self.protected,
             roots: self.report.roots(),
             readers: self.readers,
-            limits: self.limits,
+            limits: self.limits.of(item.trash),
             remover: self.remover,
             // Read when the root is reached (`judge_entry`).
             root_owner: None,
@@ -950,7 +952,7 @@ fn walk_entry(
 ) -> Result<(), KeepReason> {
     walking.visited += 1;
     if walking.visited > walking.context.limits.entries {
-        return Err(KeepReason::Changed);
+        return Err(beyond_limit(path, Limit::Entries));
     }
     let context = walking.context;
     if let Some(reason) = context.by_path(path) {
@@ -981,9 +983,16 @@ fn walk_entry(
         return Ok(());
     }
     let Some(depth_left) = depth_left.checked_sub(1) else {
-        return Err(KeepReason::Changed);
+        return Err(beyond_limit(path, Limit::Depth));
     };
     walk_directory(directory, name, &status, path, depth_left, walking).map(drop)
+}
+
+/// What a limit reached at `path` means for the entry cleaned: the scan
+/// offered it within the same limits, it grew since.
+fn beyond_limit(path: &Path, limit: Limit) -> KeepReason {
+    tracing::info!(path = ?path, ?limit, "limit reached while cleaning");
+    KeepReason::Changed
 }
 
 /// Removes the file `name`, read as `status`; `false` when it was gone.

@@ -1,11 +1,11 @@
 """Orca says the line the keyboard reaches in the long lists, on a second visit too.
 
-Duplicates, Large files, Downloads, Applications and its leftovers, Disk
-usage, Activity: enough lines for each list to scroll. Down, Up, End, Home,
-then Space where the lines are boxes: after each key, Orca's own journal holds
-the words of the line reached. Each screen is left and opened again: its lines
-come back as new ones, which Orca must not hold for dead. The choices of a
-filter's menu are said too (CLV-010).
+Duplicates, Large files, Downloads, Applications, its leftovers and its old
+versions, Disk history, Disk usage, Activity: enough lines for each list to
+scroll. Down, Up, End, Home, then Space in the first three: after each key,
+Orca's own journal holds the words of the line reached. Each screen is left
+and opened again: its lines come back as new ones, which Orca must not hold
+for dead. The choices of a filter's menu are said too (CLV-010).
 """
 
 from __future__ import annotations
@@ -21,7 +21,8 @@ from okapivm.bench import WAYLAND_DISPLAY, Bench, ScenarioFailure
 from scenarios import _user_files as files
 from scenarios import storage_history
 
-TAGS = ["keyboard", "orca", "duplicates", "large-files", "downloads", "apps", "leftovers", "disk-usage", "history"]
+TAGS = ["keyboard", "orca", "duplicates", "large-files", "downloads", "apps", "leftovers", "old-versions",
+        "storage-history", "disk-usage", "history"]
 
 ORCA_UNIT = "okapi-vm-orca"
 ORCA_LOG = "/home/tester/orca.log"
@@ -52,7 +53,18 @@ DOWNLOADS_AGE_SECONDS = 40 * 24 * 3600
 # Beside the applications of the base image.
 PACKAGES = [common.Package(f"okapi-vm-app-{rank:02}") for rank in range(12)]
 INSTALLED_TAB = "Installées"
+UNNEEDED = [common.Package(f"okapi-vm-unneeded-{rank:02}", application=False) for rank in range(20)]
+OLD_VERSIONS = "Anciennes versions"
+UNNEEDED_ROW = "^okapi-vm-unneeded-"
 LEFTOVER_FOLDERS = [f"~/snap/okapi-vm-gone-{rank:02}" for rank in range(20)]
+# Each lost its own size, so that the order of the list is known; the analysis
+# of the home folder, which finds none of them, leaves their lines.
+SHRUNK_FOLDERS = 20
+WHOLE_DISK_ROW = "^Disque entier, "
+SMALLEST_SHRUNK_MEGABYTES = 500
+SHRUNK_STEP_MEGABYTES = 100
+SHRUNK_TO_MEGABYTES = 200
+MEGABYTE = 1_000_000
 # The folder of the large files: as many lines, each a fair share of it.
 LARGE_FOLDER = "^Vidéos, "
 LARGE_FILE = "^long-"
@@ -179,9 +191,10 @@ def plant(bench: Bench) -> None:
     bench.user(" && ".join(
         f"fallocate -l {(SMALLEST_DOWNLOAD_KIBIBYTES + rank) * 1024} -- "
         f"{common.shell_path(f'{files.HOME}/{DOWNLOADS}/download-{rank:02}.pdf')}" for rank in range(DOWNLOADED)))
-    for package in PACKAGES:
+    for package in (*PACKAGES, *UNNEEDED):
         common.build_deb(bench, package)
-    common.install_deb(bench, *PACKAGES)
+    common.install_deb(bench, *PACKAGES, *UNNEEDED)
+    apps.mark_automatic(bench, *(package.name for package in UNNEEDED))
     common.plant(bench, common.Files(bench.accounts.admin.name, [f"{folder}/data.bin" for folder in LEFTOVER_FOLDERS],
                                      size=1024), age_seconds=DOWNLOADS_AGE_SECONDS)
     now = int(bench.user("date +%s"))
@@ -189,6 +202,16 @@ def plant(bench: Bench) -> None:
         {"version": 1, "kind": apps.UNINSTALL_KIND, "time": now - (OPERATIONS - rank) * HOUR_SECONDS, "source": "deb",
          "name": f"Appli {rank:02}", "packages": [f"appli-{rank:02}"], "freedBytes": 1_000_000, "dataRemoved": False}
         for rank in range(OPERATIONS)])
+    today = now // storage_history.SECONDS_PER_DAY
+    common.write_store(bench, storage_history.FILE, {
+        "version": 1,
+        "readings": [storage_history.reading(today - storage_history.DAYS_BEFORE, 58),
+                     storage_history.reading(today, 50)],
+        "folders": {
+            f"suivi-{rank:02}": [(SMALLEST_SHRUNK_MEGABYTES + rank * SHRUNK_STEP_MEGABYTES) * MEGABYTE,
+                                 SHRUNK_TO_MEGABYTES * MEGABYTE]
+            for rank in range(SHRUNK_FOLDERS)},
+    })
 
 
 def open_downloads(bench: Bench) -> None:
@@ -204,6 +227,17 @@ def open_applications(bench: Bench) -> None:
 
 def open_leftovers(bench: Bench) -> None:
     apps.open_tab(bench, apps.LEFTOVERS_TAB, apps.LEFTOVERS_SHOWN)
+
+
+def open_old_versions(bench: Bench) -> None:
+    apps.open_tab(bench, apps.OLD_VERSIONS_TAB, apps.OLD_VERSIONS_SHOWN)
+    bench.ui.wait(pattern=UNNEEDED_ROW, role="list-item")
+
+
+def open_history(bench: Bench) -> None:
+    common.open_screen(bench, storage_history.PAGE)
+    # Always first: real folders may push the planted ones out of view.
+    bench.ui.wait(pattern=WHOLE_DISK_ROW, role="list-item")
 
 
 def analyze_disk(bench: Bench) -> None:
@@ -229,6 +263,8 @@ SCREENS = (
     Screen(DOWNLOADS, open_downloads, open_downloads, boxes=True),
     Screen(apps.PAGE, apps.open_page, open_applications),
     Screen(apps.LEFTOVERS, open_leftovers, open_leftovers),
+    Screen(OLD_VERSIONS, open_old_versions, open_old_versions),
+    Screen(storage_history.PAGE, open_history, open_history),
     Screen(storage_history.DISK_USAGE, analyze_disk, open_disk),
     Screen(ACTIVITY, open_activity, open_activity),
 )

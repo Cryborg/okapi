@@ -39,10 +39,12 @@ const CHOSEN: &str = "uris";
 /// The longest a call to the bus waits for its reply (not for the answer,
 /// which may wait on the user).
 const CALL_WAIT: Duration = Duration::from_secs(10);
-/// What the portal answers: done, or the user cancelled; anything else it
-/// refused.
+/// What the portal answers: done, the user cancelled, or it ended some other
+/// way; anything but done or cancelled is a refusal, except to the folder
+/// chooser ([`chooser_refusal`]).
 const ANSWER_DONE: u32 = 0;
 const ANSWER_CANCELLED: u32 = 1;
+const ANSWER_ENDED: u32 = 2;
 /// The address of a local file.
 const FILE_SCHEME: &str = "file://";
 /// The host a local file's address may name.
@@ -107,6 +109,21 @@ pub(crate) const fn answered(code: u32) -> Result<(), Refusal> {
         ANSWER_DONE => Ok(()),
         ANSWER_CANCELLED => Err(Refusal::Cancelled),
         other => Err(Refusal::Refused(other)),
+    }
+}
+
+/// Why the folder chooser gave nothing: GNOME 46 says of its window closed
+/// by Escape that it ended some other way, not that the user cancelled.
+fn chooser_refusal(refusal: Refusal) -> Refusal {
+    match refusal {
+        Refusal::Refused(ANSWER_ENDED) => {
+            tracing::info!(
+                code = ANSWER_ENDED,
+                "folder chooser ended: taken for closed by the user"
+            );
+            Refusal::Cancelled
+        }
+        other => other,
     }
 }
 
@@ -256,7 +273,7 @@ pub(crate) async fn choose_folder(title: &str) -> Result<PathBuf, Refusal> {
         .await?
         .call("OpenFile", &("", title, options))
         .await?;
-    let results = request.answer(&made).await?;
+    let results = request.answer(&made).await.map_err(chooser_refusal)?;
     let addresses = results
         .get(CHOSEN)
         .and_then(|value| Vec::<String>::try_from(value.try_clone().ok()?).ok());
@@ -365,5 +382,21 @@ mod tests {
         assert!(answered(0).is_ok());
         assert!(matches!(answered(1), Err(Refusal::Cancelled)));
         assert!(matches!(answered(2), Err(Refusal::Refused(2))));
+    }
+
+    #[test]
+    fn a_folder_chooser_closed_by_escape_is_cancelled() {
+        assert!(matches!(
+            chooser_refusal(Refusal::Refused(2)),
+            Refusal::Cancelled
+        ));
+        assert!(matches!(
+            chooser_refusal(Refusal::Refused(3)),
+            Refusal::Refused(3)
+        ));
+        assert!(matches!(
+            chooser_refusal(Refusal::NoAnswer),
+            Refusal::NoAnswer
+        ));
     }
 }

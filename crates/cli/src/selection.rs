@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use okapi_engine::{Category, Origin, OriginKey, checked_by_default};
+use okapi_engine::{Origin, OriginKey, checked_by_default};
 
 /// What a run does with a group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -10,8 +10,6 @@ use okapi_engine::{Category, Origin, OriginKey, checked_by_default};
 pub enum Decision {
     /// Selected for removal: what `--clean` removes, or would remove.
     Selected,
-    /// Shown, but outside the categories asked for.
-    OutsideCategories,
     /// Never removed unless chosen: a cache reset, a maintenance operation,
     /// a folder the user chose or the trash (invariant 5), or what may not
     /// come back; a run never chooses one.
@@ -23,19 +21,15 @@ pub enum Decision {
     Unchecked,
 }
 
-/// The fate of a group of rules `origins`: a group belongs to the categories
-/// asked for (all when none) if one of its rules does, and is unchecked if
-/// one of its rules is in `unchecked`, which only ever takes a group away.
+/// The fate of a group of rules `origins`: unchecked if one of its rules is
+/// in `unchecked`, which only ever takes a group away.
 pub fn decide(
     origins: &[Origin],
     selected_by_default: bool,
     needs_admin: bool,
-    categories: &BTreeSet<Category>,
     unchecked: &BTreeSet<OriginKey>,
 ) -> Decision {
-    if !Category::is_chosen(&Category::of_group(origins), categories) {
-        Decision::OutsideCategories
-    } else if checked_by_default(selected_by_default, needs_admin) {
+    if checked_by_default(selected_by_default, needs_admin) {
         if origins
             .iter()
             .any(|origin| unchecked.contains(&origin.key()))
@@ -83,64 +77,11 @@ mod tests {
         }
     }
 
-    fn categories(list: &[Category]) -> BTreeSet<Category> {
-        list.iter().copied().collect()
-    }
-
-    #[test]
-    fn a_system_target_is_never_cleaned_by_apps() {
-        let target = Origin::SystemTarget {
-            subcategory: okapi_rules::Label::try_from("Temp".to_owned()).unwrap(),
-            path: okapi_rules::TemplatePath::try_from("/tmp".to_owned()).unwrap(),
-        };
-        assert_eq!(
-            decide(
-                &[target],
-                true,
-                false,
-                &categories(&[Category::Apps]),
-                &BTreeSet::new()
-            ),
-            Decision::OutsideCategories,
-        );
-    }
-
-    #[test]
-    fn a_shared_root_belongs_to_the_categories_of_each_of_its_rules() {
-        let unity = [
-            app(AppFile::Apps, "unity"),
-            app(AppFile::GpuCache, "unity-cache"),
-        ];
-        for asked in [Category::Apps, Category::Gpu] {
-            assert_eq!(
-                decide(&unity, true, false, &categories(&[asked]), &BTreeSet::new()),
-                Decision::Selected,
-                "{asked:?}"
-            );
-        }
-        assert_eq!(
-            decide(
-                &unity,
-                true,
-                false,
-                &categories(&[Category::Gaming]),
-                &BTreeSet::new()
-            ),
-            Decision::OutsideCategories
-        );
-    }
-
     #[test]
     fn only_preselected_groups_that_need_no_administrator_are_cleaned() {
         let pip = [app(AppFile::Apps, "pip")];
         let decided = |selected_by_default, needs_admin| {
-            decide(
-                &pip,
-                selected_by_default,
-                needs_admin,
-                &BTreeSet::new(),
-                &BTreeSet::new(),
-            )
+            decide(&pip, selected_by_default, needs_admin, &BTreeSet::new())
         };
         assert_eq!(decided(true, false), Decision::Selected);
         assert_eq!(decided(false, false), Decision::NotPreselected);
@@ -157,8 +98,7 @@ mod tests {
         let pip = app(AppFile::Apps, "pip");
         let npm = app(AppFile::Apps, "npm");
         let unchecked = BTreeSet::from([pip.key()]);
-        let decided =
-            |origins: &[Origin]| decide(origins, true, false, &BTreeSet::new(), &unchecked);
+        let decided = |origins: &[Origin]| decide(origins, true, false, &unchecked);
         assert_eq!(decided(std::slice::from_ref(&pip)), Decision::Unchecked);
         assert_eq!(
             decided(&[npm.clone(), pip]),
@@ -180,7 +120,6 @@ mod tests {
                         std::slice::from_ref(&pip),
                         selected_by_default,
                         needs_admin,
-                        &BTreeSet::new(),
                         &unchecked
                     ),
                     Decision::Selected,

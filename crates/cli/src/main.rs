@@ -321,6 +321,7 @@ fn prepare(run: &Run, language: Language) -> Result<Prepared, u8> {
         rules,
         options: ScanOptions::new(now, min_age, exclusions)
             .with_custom_folders(custom_folders)
+            .with_categories(run.categories.clone())
             .with_admin(admin_operations),
         deletion_log: settings.deletion_log,
         agreement,
@@ -477,11 +478,7 @@ fn run_scan(run: &Run, language: Language, journal: Option<&Path>, output: &mut 
     };
     let report = scan_watched(&rules, &variables, &options, &watch);
     let unchecked = agreement.as_ref().map(Agreement::unchecked);
-    let groups = summaries(
-        &report,
-        &run.categories,
-        unchecked.unwrap_or(&BTreeSet::new()),
-    );
+    let groups = summaries(&report, unchecked.unwrap_or(&BTreeSet::new()));
     trace_groups(&groups);
     let scan_stops = stops_of(&report);
     let cleans = match may_clean(run, &scan_stops, agreement.as_ref(), language) {

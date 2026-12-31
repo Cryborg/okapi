@@ -5,9 +5,7 @@ use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::path::Path;
 
-use okapi_engine::{
-    Category, CleanReceipt, CleanResult, ItemId, Origin, OriginKey, ScanGroup, ScanReport,
-};
+use okapi_engine::{CleanReceipt, CleanResult, ItemId, Origin, OriginKey, ScanGroup, ScanReport};
 use okapi_rules::{BrowserKind, Language};
 use okapi_store::HistoryOutcome;
 use serde::Serialize;
@@ -52,25 +50,17 @@ pub struct EntrySummary {
     pub last_change: i64,
 }
 
-/// Every group of `report`, with what a run asking for `categories` does
-/// with it, the rules of `unchecked` left alone.
-pub fn summaries(
-    report: &ScanReport,
-    categories: &BTreeSet<Category>,
-    unchecked: &BTreeSet<OriginKey>,
-) -> Vec<GroupSummary> {
+/// Every group of `report`, with what a run does with it, the rules of
+/// `unchecked` left alone.
+pub fn summaries(report: &ScanReport, unchecked: &BTreeSet<OriginKey>) -> Vec<GroupSummary> {
     report
         .groups()
         .iter()
-        .map(|group| summary(group, categories, unchecked))
+        .map(|group| summary(group, unchecked))
         .collect()
 }
 
-fn summary(
-    group: &ScanGroup,
-    categories: &BTreeSet<Category>,
-    unchecked: &BTreeSet<OriginKey>,
-) -> GroupSummary {
+fn summary(group: &ScanGroup, unchecked: &BTreeSet<OriginKey>) -> GroupSummary {
     GroupSummary {
         browser: group.browser(),
         label: group.label().to_string(),
@@ -95,7 +85,6 @@ fn summary(
             group.origins(),
             group.is_selected_by_default(),
             group.needs_admin(),
-            categories,
             unchecked,
         ),
         custom_folder: group.custom_folder().is_some(),
@@ -179,15 +168,9 @@ pub struct Shown<'a> {
 }
 
 impl Shown<'_> {
-    fn shown(&self) -> impl Iterator<Item = &GroupSummary> {
-        self.groups
-            .iter()
-            .filter(|group| group.decision != Decision::OutsideCategories)
-    }
-
     /// Entries and bytes offered in the categories asked for.
     pub fn found(&self) -> (usize, u64) {
-        self.shown().fold((0, 0), |(entries, bytes), group| {
+        self.groups.iter().fold((0, 0), |(entries, bytes), group| {
             (
                 entries + group.entries.len(),
                 bytes.saturating_add(group.bytes),
@@ -204,7 +187,7 @@ impl Shown<'_> {
             output.line(&say(&Message::Journal(journal)));
         }
         if !quiet {
-            for group in self.shown() {
+            for group in self.groups {
                 output.line(&say(&Message::Group {
                     browser: group.browser,
                     label: &group.label,
@@ -280,7 +263,7 @@ impl Shown<'_> {
     pub fn write_json(&self, output: &mut Output) {
         let (entries, bytes) = self.found();
         let document = Document {
-            groups: self.shown().collect(),
+            groups: self.groups.iter().collect(),
             issues: self
                 .report
                 .issues()

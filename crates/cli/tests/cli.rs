@@ -331,6 +331,11 @@ fn a_scan_then_a_cleaning_take_only_the_preselected_groups() {
             .len(),
         2
     );
+    assert_eq!(
+        group(&document, "system:Thumbnail Cache")["decision"],
+        "selected",
+        "only the categories asked for keep it from the cleaning below"
+    );
     assert!(journal_has(&sandbox.journal(), "scan finished"));
 
     let cleaning = sandbox.run(&["--clean", "--apps", "--gpu", "--json", "--min-age", "0"]);

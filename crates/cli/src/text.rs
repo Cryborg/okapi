@@ -204,8 +204,8 @@ pub fn text(language: Language, message: &Message<'_>) -> String {
             "The embedded cleaning rules cannot be read: this is a defect of Okapi.".to_owned(),
         ),
         Message::RunningAsRoot => pick(
-            "Okapi ne se lance pas en root : ce qui exige l'administrateur passera par son outil dédié.".to_owned(),
-            "Okapi does not run as root: what needs the administrator will go through its own helper.".to_owned(),
+            "Okapi ne se lance pas en root : ce qui exige l'administrateur se nettoie depuis l'application.".to_owned(),
+            "Okapi does not run as root: what needs the administrator is cleaned from the application.".to_owned(),
         ),
         Message::Stop(stop) => stop_text(language, stop, false),
         Message::CleaningStopped(stop) => stop_text(language, stop, true),
@@ -1051,8 +1051,6 @@ fn decision_mark(language: Language, decision: Decision, clean: bool) -> String 
         (Decision::NeedsAdmin, false) => "needs the administrator",
         (Decision::Unchecked, true) => "décoché dans le Nettoyeur",
         (Decision::Unchecked, false) => "unchecked in the Cleaner",
-        // Such groups are only in the journal, never shown.
-        (Decision::OutsideCategories, _) => return String::new(),
     };
     format!(" [{mark}]")
 }

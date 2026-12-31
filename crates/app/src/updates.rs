@@ -122,8 +122,6 @@ struct State {
     /// When the lists were downloaded, by apt's stamps or by Okapi itself
     /// (a download of its own that left no stamp is remembered).
     listed_at: Option<Timestamp>,
-    /// A page that says them is shown: the moments are said again as the clock goes.
-    on_page: bool,
     system: Vec<SystemUpdate>,
     /// How the last reading of the system went: read, what an installation
     /// left is known from it.
@@ -168,7 +166,6 @@ impl UpdatesScreen {
             read_at: None,
             next_refresh: None,
             listed_at: None,
-            on_page: false,
             system: Vec::new(),
             system_reading: ui::SourceState::Absent,
             system_all: false,
@@ -238,15 +235,14 @@ impl UpdatesScreen {
     }
 
     /// Follows the page shown: on it, or on the protection's, which shows
-    /// the same state, a search when none was made or the last is old.
+    /// the same state, a search when none was made or the last is old. The
+    /// Home page asks for its widget itself.
     pub fn page_shown(&self, page: ui::Page) {
-        let on_page = matches!(page, ui::Page::Updates | ui::Page::Protection);
-        self.0.borrow_mut().on_page = on_page;
-        if !on_page {
+        if !says_moments(page) {
             self.0.borrow().minutes_timer.stop();
-            return;
+        } else if page != ui::Page::Home {
+            self.read_if_due();
         }
-        self.read_if_due();
     }
 
     /// A search when none was made or the last is old, unless one runs or
@@ -267,10 +263,7 @@ impl UpdatesScreen {
         if due {
             self.search(false);
         } else {
-            // The minutes since are said on its pages alone.
-            if self.0.borrow().on_page {
-                self.watch_minutes();
-            }
+            self.watch_minutes_if_said();
         }
     }
 
@@ -440,9 +433,7 @@ impl UpdatesScreen {
             updates.set_has_read(said);
         });
         self.show_moments();
-        if self.0.borrow().on_page {
-            self.watch_minutes();
-        }
+        self.watch_minutes_if_said();
         self.tell_outcome();
     }
 
@@ -618,7 +609,18 @@ impl UpdatesScreen {
         });
     }
 
-    fn watch_minutes(&self) {
+    /// Has the moments said again while the page shown says them; asked of
+    /// the window, the page shown at launch never being said shown.
+    fn watch_minutes_if_said(&self) {
+        let said = self
+            .0
+            .borrow()
+            .window
+            .upgrade()
+            .is_some_and(|window| says_moments(window.get_page()));
+        if !said {
+            return;
+        }
         let weak = Rc::downgrade(&self.0);
         self.0
             .borrow()
@@ -669,6 +671,14 @@ impl UpdatesScreen {
             }
         });
     }
+}
+
+/// Whether `page` says when the updates were read.
+const fn says_moments(page: ui::Page) -> bool {
+    matches!(
+        page,
+        ui::Page::Home | ui::Page::Updates | ui::Page::Protection
+    )
 }
 
 /// Whether `at` is at least `age` before `now`.

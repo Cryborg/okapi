@@ -330,8 +330,8 @@ fn values<'a>(
 ///
 /// # Errors
 ///
-/// Its metadata absent, unreadable or not UTF-8, or a runtime it names that
-/// cannot be read.
+/// Its metadata absent, unreadable or not UTF-8, an application's that
+/// names no runtime, or a runtime it names that cannot be read.
 fn uses_of(reference: &FlatpakRef, deployment: &Path) -> Result<Uses, String> {
     let path = deployment.join(METADATA);
     let bytes = okapi_platform::read_regular_capped(&path, METADATA_LIMIT)
@@ -346,6 +346,9 @@ fn uses_of(reference: &FlatpakRef, deployment: &Path) -> Result<Uses, String> {
     let mut named: Vec<&str> = Vec::new();
     if reference.kind == RefKind::App {
         named.extend(values(&groups, APPLICATION_GROUP, KEY_RUNTIME));
+        if named.is_empty() {
+            return Err(format!("{} names no runtime", path.display()));
+        }
     }
     named.extend(values(&groups, APPLICATION_GROUP, KEY_SDK));
     named.extend(values(&groups, RUNTIME_GROUP, KEY_SDK));

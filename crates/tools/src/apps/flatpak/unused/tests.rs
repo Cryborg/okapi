@@ -245,7 +245,10 @@ type Spoiling<'a> = (&'a str, &'a dyn Fn(&Installation));
 fn anything_read_in_part_tells_no_runtime_unused() {
     // Catches each reading that would lose a root, so a runtime in use:
     // each case alone, on an installation where one runtime is unused.
-    let cases: [Spoiling<'_>; 12] = [
+    let cases: [Spoiling<'_>; 13] = [
+        ("an application naming no runtime", &|system| {
+            app(system, "org.a.A", "[Application]\nname=org.a.A\n");
+        }),
         ("an application without metadata", &|system| {
             let deployment = deploy(system, "app", "org.a.A", X86, "stable", "");
             std::fs::remove_file(deployment.join(METADATA)).unwrap();
@@ -255,7 +258,11 @@ fn anything_read_in_part_tells_no_runtime_unused() {
             std::fs::remove_file(deployment.join(METADATA)).unwrap();
         }),
         ("an SDK named unreadably", &|system| {
-            app(system, "org.a.A", "[Application]\nsdk=org.gnome.Sdk\n");
+            app(
+                system,
+                "org.a.A",
+                "[Application]\nruntime=org.gnome.Platform/x86_64/45\nsdk=org.gnome.Sdk\n",
+            );
         }),
         ("what extra data extends named unreadably", &|system| {
             runtime(
@@ -335,7 +342,9 @@ fn each_way_a_runtime_is_kept_keeps_it_alone() {
     app(
         &system,
         "org.a.A",
-        &format!("[Application]\nsdk={SDK}/{X86}/45\n\n[Extension org.b.Codecs]\nversion=1\n"),
+        &format!(
+            "[Application]\nruntime={PLATFORM}/{X86}/45\nsdk={SDK}/{X86}/45\n\n[Extension org.b.Codecs]\nversion=1\n"
+        ),
     );
     runtime(&system, SDK, "45", "[Runtime]\n");
     runtime(

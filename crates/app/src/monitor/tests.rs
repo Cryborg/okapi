@@ -6,6 +6,7 @@ use okapi_rules::Language;
 use okapi_tools::monitor::{
     Command, DisksReading, MemoryReading, ProcessesReading, ProcessorReading,
 };
+use slint::Model as _;
 use slint::platform::{Key, WindowEvent};
 
 use super::*;
@@ -153,6 +154,19 @@ fn focus_list(window: &ui::AppWindow) {
     }
 }
 
+/// The list reached, the mouse used since: its lines are held for a while
+/// alone, by the keys pressed too.
+fn focus_list_then_use_the_mouse(window: &ui::AppWindow) {
+    focus_list(window);
+    use_the_mouse(window);
+}
+
+/// What `main` tells of a press of the mouse.
+fn use_the_mouse(window: &ui::AppWindow) {
+    window.global::<ui::LastInput>().set_keyboard(false);
+    slint::platform::update_timers_and_animations();
+}
+
 #[test]
 fn the_cards_say_what_was_read_and_the_first_reading_waits() {
     let (window, sampler) = on_monitor();
@@ -298,7 +312,7 @@ fn an_application_unfolds_on_its_processes_by_the_keyboard() {
         ])
     };
     send(&sampler, [applications(2.0)]);
-    focus_list(&window);
+    focus_list_then_use_the_mouse(&window);
     press(&window, Key::RightArrow);
     let unfolded = [
         "Firefox, processeur 5,0 %, mémoire 950,0 Mo, 3 processus",
@@ -522,7 +536,7 @@ fn the_lines_are_held_by_any_key_and_only_once_there_are_some() {
     send(&sampler, [ordered(2.0, 1.0)]);
     send(&sampler, [ordered(1.0, 2.0)]);
     assert_eq!(names(&window), ["Beta", "Alpha"], "nothing was held");
-    focus_list(&window);
+    focus_list_then_use_the_mouse(&window);
     press(&window, Key::DownArrow);
     send(&sampler, [ordered(2.0, 1.0)]);
     assert_eq!(names(&window), ["Beta", "Alpha"], "held by an arrow");
@@ -547,7 +561,7 @@ fn what_leaves_an_unfolded_application_keeps_its_line_while_held() {
             studio(),
         ])],
     );
-    focus_list(&window);
+    focus_list_then_use_the_mouse(&window);
     press(&window, Key::RightArrow);
     send(
         &sampler,
@@ -670,7 +684,7 @@ fn the_keyboard_s_line_stays_in_view_past_shorter_ones() {
 fn the_list_follows_the_keyboard_s_line_sorted_elsewhere() {
     let (window, sampler) = on_monitor();
     send(&sampler, [many(2.0)]);
-    focus_list(&window);
+    focus_list_then_use_the_mouse(&window);
     wait(HOLD);
     send(&sampler, [many(0.0)]);
     slint::platform::update_timers_and_animations();
@@ -722,7 +736,7 @@ fn first_line(window: &ui::AppWindow) -> (f32, String) {
 fn the_list_stays_where_it_was_scrolled_to() {
     let (window, sampler) = on_monitor();
     send(&sampler, [many(2.0)]);
-    focus_list(&window);
+    focus_list_then_use_the_mouse(&window);
     let (y, _) = first_line(&window);
     let position = slint::LogicalPosition::new(600.0, y + 10.0);
     window
@@ -765,7 +779,7 @@ fn the_list_follows_its_line_on_a_screen_scaled_by_a_fraction() {
         size: slint::LogicalSize::new(1_280.8, 800.8),
     });
     send(&sampler, [many(2.0)]);
-    focus_list(&window);
+    focus_list_then_use_the_mouse(&window);
     // From the thirty-seventh line on, rounding puts its bottom under the list's.
     for place in 35_u8..39 {
         wait(HOLD);
@@ -789,4 +803,159 @@ fn the_list_follows_its_line_on_a_screen_scaled_by_a_fraction() {
         assert_eq!(window.global::<ui::Monitor>().get_current(), 39, "{place}");
         assert!(current_in_view(&window), "{place}");
     }
+}
+
+/// « Alpha », of one process, and « Beta », of two.
+fn two(alpha: f64, beta: f64) -> Sample {
+    list(&[
+        application("Alpha", &[(1, alpha, 100)]),
+        application("Beta", &[(2, beta, 100), (3, 0.0, 100)]),
+    ])
+}
+
+#[test]
+fn the_lines_keep_their_place_as_long_as_the_keyboard_is_in_the_list() {
+    let (window, sampler) = on_monitor();
+    send(&sampler, [two(2.0, 1.0)]);
+    focus_list(&window);
+    wait(HOLD);
+    wait(HOLD);
+    send(&sampler, [two(1.0, 2.0)]);
+    assert_eq!(names(&window), ["Alpha", "Beta"], "long after the last key");
+    use_the_mouse(&window);
+    assert_eq!(names(&window), ["Alpha", "Beta"], "not under the click");
+    wait(HOLD);
+    assert_eq!(names(&window), ["Beta", "Alpha"], "sorted for the mouse");
+
+    window.global::<ui::LastInput>().set_keyboard(true);
+    wait(HOLD);
+    send(&sampler, [two(2.0, 1.0)]);
+    assert_eq!(names(&window), ["Beta", "Alpha"], "the keyboard is back");
+    press(&window, Key::Tab);
+    wait(HOLD);
+    assert_eq!(names(&window), ["Alpha", "Beta"], "sorted once it left");
+}
+
+#[test]
+fn the_list_back_after_a_failure_is_sorted_again() {
+    let (window, sampler) = on_monitor();
+    send(&sampler, [two(2.0, 1.0)]);
+    focus_list(&window);
+    wait(HOLD);
+    send(&sampler, [Sample::Processes(Err(unavailable()))]);
+    assert!(shows(&window, "Applications : indisponible"));
+    send(&sampler, [two(1.0, 2.0)]);
+    assert_eq!(names(&window), ["Beta", "Alpha"]);
+}
+
+#[test]
+fn the_keyboard_s_line_says_its_figures_of_the_last_key() {
+    let (window, sampler) = on_monitor();
+    send(&sampler, [two(2.0, 1.0)]);
+    focus_list(&window);
+    let alpha = |percent| format!("Alpha, processeur {percent} %, mémoire 100,0 Mo");
+    let beta = |percent| format!("Beta, processeur {percent} %, mémoire 200,0 Mo, 2 processus");
+    send(&sampler, [two(3.0, 4.0)]);
+    assert_eq!(
+        lines(&window),
+        [alpha("2,0"), beta("4,0")],
+        "the other line says those of now"
+    );
+    assert_eq!(
+        window
+            .global::<ui::Monitor>()
+            .get_rows()
+            .row_data(0)
+            .unwrap()
+            .processor
+            .whole,
+        3,
+        "shown as they are"
+    );
+    // Nothing to unfold: only said again.
+    press(&window, Key::Return);
+    assert_eq!(lines(&window)[0], alpha("3,0"));
+    press(&window, Key::DownArrow);
+    send(&sampler, [two(5.0, 6.0)]);
+    assert_eq!(lines(&window), [alpha("5,0"), beta("4,0")]);
+    use_the_mouse(&window);
+    assert!(lines(&window).contains(&beta("6,0")));
+    // Clicked, then a key the list has no use for.
+    window.global::<ui::Monitor>().set_current(0);
+    window.global::<ui::LastInput>().set_keyboard(true);
+    press(&window, Key::Insert);
+    assert_eq!(
+        lines(&window),
+        [alpha("5,0"), beta("6,0")],
+        "the line clicked, not the one before"
+    );
+}
+
+#[test]
+fn what_is_gone_leaves_the_list_at_the_next_key() {
+    let (window, sampler) = on_monitor();
+    let studio = || application("Studio", &[(5, 1.0, 100)]);
+    let firefox = |processes: &[(u32, f64, u64)]| application("Firefox", processes);
+    let first = [(41, 3.0, 100), (42, 2.0, 100), (43, 1.0, 100)];
+    send(
+        &sampler,
+        [list(&[
+            application("Brief", &[(1, 9.0, 100)]),
+            firefox(&first),
+            studio(),
+        ])],
+    );
+    focus_list(&window);
+    press(&window, Key::DownArrow);
+    press(&window, Key::RightArrow);
+    wait(HOLD);
+    send(
+        &sampler,
+        [list(&[firefox(&[first[0], first[2]]), studio()])],
+    );
+    assert_eq!(names(&window), ["", "Firefox", "p41", "", "p43", "Studio"]);
+    press(&window, Key::DownArrow);
+    assert_eq!(names(&window), ["Firefox", "p41", "p43", "Studio"]);
+    assert_eq!(
+        window.global::<ui::Monitor>().get_current(),
+        1,
+        "one line below Firefox"
+    );
+}
+
+#[test]
+fn an_application_left_with_one_process_held_lists_those_it_has_now() {
+    let (window, sampler) = on_monitor();
+    let firefox = |processes: &[(u32, f64, u64)]| list(&[application("Firefox", processes)]);
+    let (first, second, third) = ((41, 3.0, 100), (42, 2.0, 100), (43, 1.0, 100));
+    send(&sampler, [firefox(&[first, second])]);
+    focus_list(&window);
+    press(&window, Key::RightArrow);
+    send(&sampler, [firefox(&[first, third])]);
+    press(&window, Key::DownArrow);
+    assert_eq!(names(&window), ["Firefox", "p41", "p43"]);
+    // Down to one, it folds, and stays so at its second.
+    send(&sampler, [firefox(&[first])]);
+    press(&window, Key::Home);
+    send(&sampler, [firefox(&[first, second])]);
+    assert_eq!(names(&window), ["Firefox"]);
+    press(&window, Key::RightArrow);
+    assert_eq!(names(&window), ["Firefox", "p41", "p42"]);
+}
+
+#[test]
+fn a_screen_reader_finds_the_line_of_the_keyboard() {
+    let (window, sampler) = on_monitor();
+    send(&sampler, [many(2.0)]);
+    focus_list(&window);
+    crate::keyboard_list::KeyboardList {
+        window: &window,
+        view: "Rows::view",
+        lines: 41,
+        words: &|line| match line {
+            0 => "Aaa,".to_owned(),
+            line => format!("App {},", 99 + line),
+        },
+    }
+    .says_the_place_of_each_line();
 }

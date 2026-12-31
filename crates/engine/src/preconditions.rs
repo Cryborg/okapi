@@ -37,16 +37,58 @@ pub enum Stop {
 }
 
 impl Stop {
+    const fn kind(&self) -> StopKind {
+        match self {
+            Self::UnsupportedSystem => StopKind::UnsupportedSystem,
+            Self::MissingVariable { .. } => StopKind::MissingVariable,
+            Self::UnreadableVariable { .. } => StopKind::UnreadableVariable,
+            Self::MinAgeBeyondClock => StopKind::MinAgeBeyondClock,
+            Self::Cancelled => StopKind::Cancelled,
+        }
+    }
+
     /// Its stable name, for scripts and the history.
     #[must_use]
     pub const fn key(&self) -> &'static str {
+        self.kind().key()
+    }
+}
+
+/// A [`Stop`] as the history keeps it: by its name alone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StopKind {
+    UnsupportedSystem,
+    MissingVariable,
+    UnreadableVariable,
+    MinAgeBeyondClock,
+    Cancelled,
+}
+
+impl StopKind {
+    pub const ALL: [Self; 5] = [
+        Self::UnsupportedSystem,
+        Self::MissingVariable,
+        Self::UnreadableVariable,
+        Self::MinAgeBeyondClock,
+        Self::Cancelled,
+    ];
+
+    /// Its stable name, for scripts and the history: never renamed.
+    #[must_use]
+    pub const fn key(self) -> &'static str {
         match self {
             Self::UnsupportedSystem => "unsupportedSystem",
-            Self::MissingVariable { .. } => "missingVariable",
-            Self::UnreadableVariable { .. } => "unreadableVariable",
+            Self::MissingVariable => "missingVariable",
+            Self::UnreadableVariable => "unreadableVariable",
             Self::MinAgeBeyondClock => "minAgeBeyondClock",
             Self::Cancelled => "cancelled",
         }
+    }
+
+    /// The stop a line of the history names `key`, if this version knows it.
+    #[must_use]
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.key() == key)
     }
 }
 

@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use okapi_engine::StopKind;
 use okapi_store::{
     Deletions, History, HistoryEntry, HistoryOutcome, HistoryRead, HistoryRecord,
     HistoryUnavailable, PackageSource, StoreError, UninstallEntry, UninstallPart, UpdateEntry,
@@ -568,15 +569,15 @@ fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
 }
 
 /// What stopped a cleaning, by the name its line keeps
-/// (`okapi_engine::Stop::key`); one this version does not know is said so.
+/// ([`StopKind::key`]); one this version does not know is said so.
 fn stop_of_key(key: &str) -> ui::HistoryStop {
-    match key {
-        "unsupportedSystem" => ui::HistoryStop::UnsupportedSystem,
-        "missingVariable" => ui::HistoryStop::MissingVariable,
-        "unreadableVariable" => ui::HistoryStop::UnreadableVariable,
-        "minAgeBeyondClock" => ui::HistoryStop::MinAgeBeyondClock,
-        "cancelled" => ui::HistoryStop::Cancelled,
-        _ => {
+    match StopKind::from_key(key) {
+        Some(StopKind::UnsupportedSystem) => ui::HistoryStop::UnsupportedSystem,
+        Some(StopKind::MissingVariable) => ui::HistoryStop::MissingVariable,
+        Some(StopKind::UnreadableVariable) => ui::HistoryStop::UnreadableVariable,
+        Some(StopKind::MinAgeBeyondClock) => ui::HistoryStop::MinAgeBeyondClock,
+        Some(StopKind::Cancelled) => ui::HistoryStop::Cancelled,
+        None => {
             tracing::warn!(key, "a stop this version does not know");
             ui::HistoryStop::Unknown
         }

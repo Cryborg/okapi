@@ -275,6 +275,8 @@ component PackageLines inherits FocusScope {
     height: min(root.count, Theme.old-packages-shown) * Theme.app-row-height;
     accessible-role: list;
     accessible-label: root.title;
+    accessible-item-count: root.count;
+    accessible-delegate-focus: root.current;
 
     function move(index: int) {
         root.current = clamp(index, 0, max(0, root.count - 1));
@@ -313,8 +315,11 @@ component PackageLines inherits FocusScope {
     }
 
     view := ListView {
+        // Its lines are read as the list's own: a list between them would keep the focus.
+        accessible-role: none;
         for line[index] in OldVersions.packages: OldRow {
             line: line;
+            accessible-item-index: index;
             led: true;
             focused: root.has-focus && root.current == index;
         }

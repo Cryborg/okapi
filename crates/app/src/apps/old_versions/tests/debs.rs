@@ -492,6 +492,13 @@ fn the_keyboard_reaches_the_last_of_hundreds_of_packages() {
         place >= top - 1.0 && place + last.size().height <= end + 1.0,
         "{place} within {top}, {end}"
     );
+    crate::keyboard_list::KeyboardList {
+        window: &window,
+        view: "PackageLines::view",
+        lines: usize::try_from(PACKAGES).unwrap(),
+        words: &|line| format!("package-{line}."),
+    }
+    .says_the_place_of_each_line();
 }
 
 #[test]

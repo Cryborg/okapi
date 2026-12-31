@@ -574,6 +574,7 @@ component StorageRow inherits Rectangle {
     accessible-label: StorageWords.spoken(root.line);
     accessible-item-selectable: true;
     accessible-item-selected: root.chosen;
+    accessible-item-index: root.index;
     accessible-action-default => {
         StorageHistory.choose(root.index);
     }
@@ -661,6 +662,8 @@ component StorageRow inherits Rectangle {
 component StorageLines inherits FocusScope {
     accessible-role: list;
     accessible-label: StorageWords.since();
+    accessible-item-count: StorageHistory.lines.length;
+    accessible-delegate-focus: StorageHistory.current;
     // The line whose name, cut short, has the focus; none (-1).
     property <int> cut: -1;
     property <length> current-top: StorageHistory.current * Theme.storage-row + view.content-y;

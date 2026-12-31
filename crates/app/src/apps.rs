@@ -1490,8 +1490,9 @@ impl AppsScreen {
                         }
                         silent
                     };
-                    self.show_operation();
+                    // A thread that said its end is only gone: nothing new.
                     if silent {
+                        self.show_operation();
                         self.read_again();
                     }
                     return;

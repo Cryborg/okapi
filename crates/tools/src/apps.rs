@@ -398,8 +398,8 @@ fn deb_state(places: &DebPlaces) -> Result<DebState, DebUnread> {
             return Err(DebUnread::Failed(error.to_string()));
         }
     }
-    let status = match std::fs::read_to_string(places.dpkg.join("status")) {
-        Ok(text) => database::parse_status(&text),
+    let status = match database::read_status(&places.dpkg) {
+        Ok(status) => status,
         Err(error) => {
             tracing::warn!(%error, "dpkg status unreadable");
             return Err(DebUnread::Failed(error.to_string()));

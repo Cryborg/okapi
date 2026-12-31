@@ -212,8 +212,8 @@ impl Providers {
         if pending > 0 {
             return Err(Untold::Busy(pending));
         }
-        let status = places.dpkg.join("status");
-        let status = database::parse_status(&fs::read_to_string(&status).map_err(failed(status))?);
+        let status = database::read_status(&places.dpkg)
+            .map_err(failed(places.dpkg.join(database::STATUS_FILE)))?;
         if status.unreadable > 0 {
             return Err(Untold::UnreadableParagraphs(status.unreadable));
         }

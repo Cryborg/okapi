@@ -10,6 +10,8 @@ use std::fs;
 use std::io::{self, BufRead as _, BufReader};
 use std::path::{Path, PathBuf};
 
+/// The file of the dpkg folder that says what is installed.
+pub(crate) const STATUS_FILE: &str = "status";
 /// Where apt says which packages came in as dependencies.
 pub const EXTENDED_STATES: &str = "/var/lib/apt/extended_states";
 /// Where the launchers of the menu are installed.
@@ -124,6 +126,18 @@ fn names(field: Option<&&str>) -> impl Iterator<Item = String> {
         .filter_map(|package| package.trim().split([' ', '(', ':']).next())
         .filter(|name| !name.is_empty())
         .map(str::to_owned)
+}
+
+/// The packages the dpkg folder `dpkg` says are installed, its `status`
+/// read as bytes: a field that is not UTF-8 (a maintainer's name in
+/// Latin-1) costs no package, whose name is ASCII.
+///
+/// # Errors
+///
+/// The system's error reading the file.
+pub fn read_status(dpkg: &Path) -> io::Result<Status> {
+    let bytes = fs::read(dpkg.join(STATUS_FILE))?;
+    Ok(parse_status(&String::from_utf8_lossy(&bytes)))
 }
 
 /// The packages `text` (a dpkg `status` file) says are installed.
@@ -387,6 +401,24 @@ Package: nameless-arch
 Status: install ok installed
 Installed-Size: 1
 ";
+
+    #[test]
+    fn a_field_that_is_not_utf8_costs_no_package() {
+        // Catches the file read as a string: one maintainer's name in
+        // Latin-1 and no package is installed any more.
+        let folder = tempfile::tempdir().unwrap();
+        let mut status = b"Package: old\nStatus: install ok installed\nArchitecture: amd64\nMaintainer: Ren\xe9\n\n".to_vec();
+        status.extend_from_slice(status_text(&["gimp"]).as_bytes());
+        std::fs::write(folder.path().join(STATUS_FILE), status).unwrap();
+        let names: Vec<String> = read_status(folder.path())
+            .unwrap()
+            .installed
+            .into_iter()
+            .map(|package| package.name)
+            .collect();
+        assert_eq!(names, ["old", "gimp"]);
+        assert!(read_status(&folder.path().join("absent")).is_err());
+    }
 
     #[test]
     fn only_what_is_installed_is_read_with_its_size_in_bytes() {

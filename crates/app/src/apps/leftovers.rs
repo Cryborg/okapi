@@ -697,14 +697,10 @@ mod system {
                 return None;
             }
         }
-        std::fs::read_to_string(dpkg.join("status"))
+        okapi_tools::dpkg::database::read_status(dpkg)
             .inspect_err(|error| tracing::warn!(%error, "dpkg's status unreadable"))
             .ok()
-            .map(|text| {
-                okapi_tools::dpkg::database::parse_status(&text)
-                    .residual
-                    .len()
-            })
+            .map(|status| status.residual.len())
     }
 
     pub(crate) fn analyse(exclusions: Result<Vec<PathBuf>, Blocked>) -> Analysis {

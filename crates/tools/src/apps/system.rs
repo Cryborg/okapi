@@ -213,12 +213,10 @@ impl Uninstaller for Services {
                 return Err(Why::Unclear);
             }
         }
-        std::fs::read_to_string(self.dpkg.join("status"))
-            .map(|text| database::parse_status(&text))
-            .map_err(|error| {
-                tracing::warn!(%error, "dpkg's status unreadable");
-                Why::Unclear
-            })
+        database::read_status(&self.dpkg).map_err(|error| {
+            tracing::warn!(%error, "dpkg's status unreadable");
+            Why::Unclear
+        })
     }
 
     fn remove(

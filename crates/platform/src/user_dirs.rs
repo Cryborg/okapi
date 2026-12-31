@@ -17,8 +17,8 @@ const USER_DIRS_LIMIT: usize = 64 * 1024;
 /// What a folder below the home folder is written from.
 const HOME_PREFIX: &[u8] = b"$HOME";
 
-/// A personal folder the screens offer: the others (`TEMPLATES`,
-/// `PUBLICSHARE`) hold nothing the user keeps.
+/// A personal folder the screens offer: the two others the specification
+/// names (`TEMPLATES`, `PUBLICSHARE`) are only guarded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum PersonalKind {
     Documents,
@@ -49,6 +49,29 @@ impl PersonalKind {
             Self::Videos => b"XDG_VIDEOS_DIR",
             Self::Download => b"XDG_DOWNLOAD_DIR",
             Self::Desktop => b"XDG_DESKTOP_DIR",
+        }
+    }
+}
+
+/// A folder the specification names: one the screens offer, or one of the
+/// two that are only guarded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Named {
+    Offered(PersonalKind),
+    Templates,
+    PublicShare,
+}
+
+impl Named {
+    /// The folder the file names `key`, when the specification has it.
+    fn of(key: &[u8]) -> Option<Self> {
+        match key {
+            b"XDG_TEMPLATES_DIR" => Some(Self::Templates),
+            b"XDG_PUBLICSHARE_DIR" => Some(Self::PublicShare),
+            _ => PersonalKind::ALL
+                .into_iter()
+                .find(|kind| kind.key() == key)
+                .map(Self::Offered),
         }
     }
 }
@@ -118,7 +141,7 @@ pub fn guarded_personal_folders(config: &Path, home: &Path) -> io::Result<Vec<Pa
         Err(error) => return Err(error),
     };
     let bytes = read_regular_capped(&real, USER_DIRS_LIMIT)?;
-    let (folders, ignored) = parse_user_dirs(&bytes, home);
+    let (folders, ignored) = named_folders(&bytes, home);
     if ignored > 0 {
         tracing::warn!(file = %real.display(), folders = folders.len(), ignored, "personal folders not all understood: none can be guarded for sure");
         return Err(io::Error::new(
@@ -126,7 +149,7 @@ pub fn guarded_personal_folders(config: &Path, home: &Path) -> io::Result<Vec<Pa
             "lines of the personal folders not understood",
         ));
     }
-    guarded.extend(folders.into_iter().map(|folder| folder.path));
+    guarded.extend(folders.into_iter().map(|(_, path)| path));
     Ok(guarded)
 }
 
@@ -149,13 +172,34 @@ fn read_personal_folders(file: &Path, home: &Path) -> io::Result<Vec<PersonalFol
     Ok(folders)
 }
 
-/// The folders `bytes`, a `user-dirs.dirs`, names below `home`, and how
-/// many lines it holds that are neither blank, a comment, nor a folder:
-/// `XDG_<NAME>_DIR="$HOME/<path>"` or `="/<path>"`, the path escaped as in
-/// a shell's double quotes. A folder that is the home folder itself is
-/// turned off, as the specification says; the last line of a name wins.
+/// The folders the screens offer among those `bytes` names
+/// ([`named_folders`]), in the order of [`PersonalKind::ALL`].
 fn parse_user_dirs(bytes: &[u8], home: &Path) -> (Vec<PersonalFolder>, usize) {
-    let mut found: Vec<(PersonalKind, Option<PathBuf>)> = Vec::new();
+    let (named, ignored) = named_folders(bytes, home);
+    let folders = PersonalKind::ALL
+        .into_iter()
+        .filter_map(|kind| {
+            named
+                .iter()
+                .find(|(other, _)| *other == Named::Offered(kind))
+                .map(|(_, path)| PersonalFolder {
+                    kind,
+                    path: path.clone(),
+                })
+        })
+        .collect();
+    (folders, ignored)
+}
+
+/// The folders `bytes`, a `user-dirs.dirs`, names below `home`, in its
+/// order, and how many lines it holds that are neither blank, a comment,
+/// nor a folder: `XDG_<NAME>_DIR="$HOME/<path>"` or `="/<path>"`, the path
+/// escaped as in a shell's double quotes. A folder that is the home folder
+/// itself is turned off, as the specification says; the last line of a name
+/// wins. A name the specification does not have is no folder to guard: a
+/// setting of the user's, whatever its value.
+fn named_folders(bytes: &[u8], home: &Path) -> (Vec<(Named, PathBuf)>, usize) {
+    let mut found: Vec<(Named, Option<PathBuf>)> = Vec::new();
     let mut ignored = 0;
     for (number, line) in bytes.split(|&byte| byte == b'\n').enumerate() {
         let line = line.trim_ascii();
@@ -171,36 +215,26 @@ fn parse_user_dirs(bytes: &[u8], home: &Path) -> (Vec<PersonalFolder>, usize) {
             ignored += 1;
             continue;
         };
-        let Some(kind) = PersonalKind::ALL
-            .into_iter()
-            .find(|kind| kind.key() == key.trim_ascii())
-        else {
-            // Another folder (`TEMPLATES`...), or none at all.
+        let Some(named) = Named::of(key.trim_ascii()) else {
             continue;
         };
         let Some(path) = folder_of(value.trim_ascii(), home) else {
-            // A folder offered no more: said, its path not (the user's).
+            // Said, its path not (the user's).
             tracing::warn!(
                 line = number + 1,
-                ?kind,
+                ?named,
                 "personal folders: a path not understood"
             );
             ignored += 1;
             continue;
         };
         let path = (path != home).then_some(path);
-        found.retain(|(other, _)| *other != kind);
-        found.push((kind, path));
+        found.retain(|(other, _)| *other != named);
+        found.push((named, path));
     }
-    let folders = PersonalKind::ALL
+    let folders = found
         .into_iter()
-        .filter_map(|kind| {
-            found
-                .iter()
-                .find(|(other, _)| *other == kind)
-                .and_then(|(_, path)| path.clone())
-                .map(|path| PersonalFolder { kind, path })
-        })
+        .filter_map(|(named, path)| Some((named, path?)))
         .collect();
     (folders, ignored)
 }
@@ -212,7 +246,12 @@ fn folder_of(value: &[u8], home: &Path) -> Option<PathBuf> {
     if let Some(rest) = text.strip_prefix(HOME_PREFIX) {
         return match rest {
             [] => Some(home.to_path_buf()),
-            [b'/', below @ ..] => Some(home.join(OsStr::from_bytes(below))),
+            // More slashes are the same folder to a shell: joined as they
+            // are, they would name one at the root.
+            [b'/', below @ ..] => {
+                let slashes = below.iter().take_while(|&&byte| byte == b'/').count();
+                Some(home.join(OsStr::from_bytes(&below[slashes..])))
+            }
             _ => None,
         };
     }
@@ -294,11 +333,17 @@ mod tests {
              XDG_DESKTOP_DIR=\"$HOME\"\n\
              XDG_MUSIC_DIR=\"$HOME/\"\n\
              XDG_PICTURES_DIR=\"$HOME\"\n\
-             XDG_PICTURES_DIR=\"$HOME/Photos\"\n",
+             XDG_PICTURES_DIR=\"$HOME/Photos\"\n\
+             XDG_VIDEOS_DIR=\"$HOME//\"\n\
+             XDG_DOWNLOAD_DIR=\"$HOME//Reçus\"\n",
         );
         assert_eq!(
             folders,
-            [(PersonalKind::Pictures, "/home/ana/Photos".to_owned())]
+            [
+                (PersonalKind::Pictures, "/home/ana/Photos".to_owned()),
+                (PersonalKind::Download, "/home/ana/Reçus".to_owned()),
+            ],
+            "slashes repeated after the home name no folder at the root"
         );
     }
 
@@ -397,25 +442,40 @@ mod tests {
         std::fs::create_dir(home.join("dotfiles")).unwrap();
         std::fs::write(
             home.join("dotfiles/user-dirs.dirs"),
-            "XDG_MUSIC_DIR=\"$HOME/Musique\"\nXDG_DOCUMENTS_DIR=\"/data/Docs\"\n",
+            "XDG_MUSIC_DIR=\"$HOME/Musique\"\n\
+             XDG_PUBLICSHARE_DIR=\"$HOME/Partage\"\n\
+             XDG_DOCUMENTS_DIR=\"/data/Docs\"\n\
+             XDG_TEMPLATES_DIR=\"$HOME/Modèles\"\n\
+             XDG_PUBLICSHARE_DIR=\"$HOME/Public\"\n\
+             XDG_DESKTOP_DIR=\"$HOME\"\n\
+             XDG_PROJECTS_DIR=\"$XDG_DOCUMENTS_DIR/Projets\"\n\
+             XDG_SCREENSHOTS_DIR=\"$HOME/Captures\"\n",
         )
         .unwrap();
         let mut named = defaults.to_vec();
-        named.extend([PathBuf::from("/data/Docs"), home.join("Musique")]);
+        named.extend([
+            home.join("Musique"),
+            PathBuf::from("/data/Docs"),
+            home.join("Modèles"),
+            home.join("Public"),
+        ]);
         assert_eq!(
             guarded_personal_folders(&config, home).unwrap(),
             named,
-            "through the link, the default names besides"
+            "through the link, the default names besides: the folders of the specification, \
+             those the screens never offer too, the last line of each"
         );
         // A line not understood may name one: none is guarded for sure.
-        std::fs::write(
-            home.join("dotfiles/user-dirs.dirs"),
+        for line in [
             "XDG_DOCUMENTS_DIR=$HOME/Docs\n",
-        )
-        .unwrap();
-        assert_eq!(
-            guarded_personal_folders(&config, home).map_err(|error| error.kind()),
-            Err(io::ErrorKind::InvalidData)
-        );
+            "XDG_TEMPLATES_DIR=Modèles\n",
+        ] {
+            std::fs::write(home.join("dotfiles/user-dirs.dirs"), line).unwrap();
+            assert_eq!(
+                guarded_personal_folders(&config, home).map_err(|error| error.kind()),
+                Err(io::ErrorKind::InvalidData),
+                "{line}"
+            );
+        }
     }
 }

@@ -668,6 +668,22 @@ fn the_check_judges_a_folder_against_the_variables_and_the_personal_folders() {
         folder(&fixture.path("guest")).check(&rules, &variables),
         Err(CustomFolderRefusal::Protected(Variable::Home))
     );
+    // One the screens never offer, under the name the desktop gave it.
+    fixture.directory("guest/Modèles/tmp");
+    std::fs::write(
+        fixture.path("guest/.config/user-dirs.dirs"),
+        "XDG_TEMPLATES_DIR=\"$HOME/Modèles\"\n",
+    )
+    .unwrap();
+    assert_eq!(
+        folder(&fixture.path("guest/Modèles")).check(&rules, &variables),
+        Err(CustomFolderRefusal::Personal)
+    );
+    assert_eq!(
+        folder(&fixture.path("guest/Modèles/tmp")).check(&rules, &variables),
+        Ok(()),
+        "a folder below a personal one stays the user's to choose"
+    );
     // The trash of its data folder, at the adding as at each scan.
     fixture.directory("guest/.local/share/Trash/files");
     let variables = fixture.variables(&[
@@ -826,6 +842,7 @@ fn a_real_scan_plans_the_folders_only_when_chosen_against_the_personal_ones() {
         "guest/.local/share",
         "tmp",
         "guest/Projets/Docs",
+        "guest/Modèles",
         "guest/.local/share/Trash/files/old",
     ] {
         fixture.directory(directory);
@@ -833,7 +850,7 @@ fn a_real_scan_plans_the_folders_only_when_chosen_against_the_personal_ones() {
     std::fs::create_dir_all(fixture.path("guest/.config")).unwrap();
     std::fs::write(
         fixture.path("guest/.config/user-dirs.dirs"),
-        "XDG_DOCUMENTS_DIR=\"$HOME/Projets/Docs\"\n",
+        "XDG_DOCUMENTS_DIR=\"$HOME/Projets/Docs\"\nXDG_TEMPLATES_DIR=\"$HOME/Modèles\"\n",
     )
     .unwrap();
     let variables = fixture.variables(&[
@@ -845,12 +862,13 @@ fn a_real_scan_plans_the_folders_only_when_chosen_against_the_personal_ones() {
     ]);
     let rules = okapi_rules::RuleSet::embedded(okapi_rules::Os::Linux).unwrap();
     let docs = folder(&fixture.path("guest/Projets/Docs"));
+    let templates = folder(&fixture.path("guest/Modèles"));
     let trashed = folder(&fixture.path("guest/.local/share/Trash/files/old"));
     let options = |chosen: Category| {
         fixture
             .options(Exclusions::none())
             .with_categories(BTreeSet::from([chosen]))
-            .with_custom_folders(vec![docs.clone(), trashed.clone()])
+            .with_custom_folders(vec![docs.clone(), templates.clone(), trashed.clone()])
     };
     let unchosen = crate::scan(&rules, &variables, &options(Category::Gaming));
     assert_eq!(refusals(&unchosen), [], "never planned unchosen");
@@ -859,6 +877,10 @@ fn a_real_scan_plans_the_folders_only_when_chosen_against_the_personal_ones() {
         refusals(&chosen),
         [
             (docs.path().to_path_buf(), CustomFolderRefusal::Personal),
+            (
+                templates.path().to_path_buf(),
+                CustomFolderRefusal::Personal
+            ),
             (trashed.path().to_path_buf(), CustomFolderRefusal::Trash),
         ],
         "the personal folders and the trash read where the variables say"

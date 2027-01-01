@@ -232,7 +232,7 @@ impl Sources for SystemSources {
     }
 
     fn lists_downloaded_at(&self) -> io::Result<Option<SystemTime>> {
-        apt::lists_downloaded_at(Path::new(apt::PERIODIC))
+        apt::lists_downloaded_at(Path::new(apt::PERIODIC), Path::new(apt_lists::LISTS))
     }
 
     fn security_fixes(&self, names: &[&str]) -> io::Result<Vec<SecurityFix>> {
@@ -299,14 +299,16 @@ pub fn read_system(sources: &dyn Sources, refresh: bool, waiting: &dyn Fn(bool))
         .inspect_err(|error| tracing::warn!(%error, "when apt's lists were downloaded is unknown"))
         .inspect(|at| {
             if at.is_none() {
-                tracing::info!("apt left no stamp of its last download: the lists' age is unknown");
+                tracing::info!("apt left no stamp nor list: the lists' age is unknown");
             }
         })
         .ok()
         .flatten()
         .and_then(|at| {
             Timestamp::try_from(at)
-                .inspect_err(|error| tracing::warn!(%error, "apt's stamp out of range"))
+                .inspect_err(
+                    |error| tracing::warn!(%error, "the date of apt's lists is out of range"),
+                )
                 .ok()
         });
     let download_size = match &updates {

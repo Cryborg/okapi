@@ -78,9 +78,11 @@ export global Theme {
     out property <int> weight-medium: 500;
     out property <int> weight-semibold: 600;
 
-    // The size the mockup draws every screen at.
+    // The size the window opens at, lower than the mockup's 800 px: KWin does
+    // not shrink a window too tall for the screen, and a title bar (28 px) and
+    // a panel (48 px) leave 692 px of a screen of 1366×768.
     out property <length> window-width: 1280px;
-    out property <length> window-height: 800px;
+    out property <length> window-height: 680px;
 
     out property <length> sidebar-width: 248px;
     // Folded, the sidebar shows its icons only.

@@ -16,13 +16,12 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{
-    Active, EXTENSION_OF_GROUP, Extension, FlatpakRef, Installation, KEY_REF, KeyGroup, METADATA,
-    METADATA_LIMIT, REPOSITORY, RefKind, active, extension_points, key_file_groups, kind_ids,
-    presence, says_true, subfolders,
+    APPLICATION_GROUP, Active, EXTENSION_OF_GROUP, Extension, FlatpakRef, Installation, KEY_REF,
+    KeyGroup, METADATA, METADATA_LIMIT, REPOSITORY, RefKind, active, extension_points,
+    key_file_groups, kind_ids, presence, says_true, subfolders,
 };
 
 /// The groups of a metadata that name what a reference uses.
-const APPLICATION_GROUP: &str = "Application";
 const RUNTIME_GROUP: &str = "Runtime";
 const EXTRA_DATA_GROUP: &str = "Extra Data";
 const KEY_RUNTIME: &str = "runtime";

@@ -11,7 +11,9 @@ use std::path::{Path, PathBuf};
 
 use okapi_rules::Language;
 
-use crate::apps::flatpak::{Installation, app_ids, deployments, key_file_groups};
+use crate::apps::flatpak::{
+    APPLICATION_GROUP, Installation, app_ids, deployments, key_file_groups,
+};
 use crate::apps::names_a_folder;
 
 /// Where snapd keeps the files of the snaps installed.
@@ -21,7 +23,6 @@ const SNAP_FILE_SUFFIX: &str = ".snap";
 const RUNNING: &str = ".flatpak";
 const INSTANCE_INFO: &str = "info";
 const INFO_LIMIT: usize = 64 * 1024;
-const APPLICATION_GROUP: &str = "Application";
 const KEY_NAME: &str = "name";
 /// Where a deployment exports its launchers.
 const EXPORTED_LAUNCHERS: &str = "export/share/applications";

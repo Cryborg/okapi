@@ -26,7 +26,7 @@ pub(crate) struct Revision {
     pub(crate) kind: String,
     /// `active` for the one in use; `installed` for every other.
     #[serde(default)]
-    pub(crate) status: String,
+    status: String,
     /// Absent when snapd does not say it.
     #[serde(rename = "installed-size", default)]
     pub(crate) installed_size: Option<u64>,
@@ -41,6 +41,13 @@ pub(crate) struct Revision {
     publisher: Option<Publisher>,
     #[serde(default)]
     apps: Vec<SnapApp>,
+}
+
+impl Revision {
+    /// Whether it is the one in use.
+    pub(crate) fn is_active(&self) -> bool {
+        self.status == "active"
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -121,9 +128,8 @@ pub fn read_snaps(
     let mut rest = Rest::default();
     let mut without_size = 0_usize;
     for (name, revisions) in by_name {
-        let (active, old): (Vec<Revision>, Vec<Revision>) = revisions
-            .into_iter()
-            .partition(|revision| revision.status == "active");
+        let (active, old): (Vec<Revision>, Vec<Revision>) =
+            revisions.into_iter().partition(Revision::is_active);
         // A revision of no size said counts nothing, and is told.
         without_size += old
             .iter()

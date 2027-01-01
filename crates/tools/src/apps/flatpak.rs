@@ -43,6 +43,9 @@ pub const FLATPAK_DATA: &str = ".var/app";
 const REPOSITORY: &str = "repo";
 /// What describes a deployment: its runtime, its extensions...
 const METADATA: &str = "metadata";
+/// The group of a metadata, and of a running instance's `.flatpak-info`,
+/// that describes an application.
+pub(crate) const APPLICATION_GROUP: &str = "Application";
 /// The most of a deployment's metadata read: such files are small, the cap
 /// bounds a hostile one.
 pub(crate) const METADATA_LIMIT: usize = 64 * 1024;

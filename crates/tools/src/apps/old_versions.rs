@@ -47,8 +47,6 @@ use crate::packages::snapd::{Snapd, SnapdError, is_revision};
 /// How long snapd's removal of a revision is followed once the rights are
 /// given: unmounting it and erasing its data, minutes at worst.
 pub const REVISION_WAIT: Duration = Duration::from_mins(10);
-/// What snapd says of the revision in use.
-const STATUS_ACTIVE: &str = "active";
 /// The types of snap whose old revisions may go: never a kernel's nor a
 /// gadget's, which a boot falls back on.
 const TYPES_OFFERED: [&str; 4] = ["app", "base", "snapd", "os"];
@@ -213,9 +211,8 @@ fn old_revisions(listed: &Value, snap_files: &Path) -> Result<Vec<SnapRevision>,
 /// when there is exactly one in use, of a type whose old revisions may go,
 /// and not broken (each passed over traced).
 fn offered(snap: &str, revisions: Vec<Revision>, snap_files: &Path) -> Vec<SnapRevision> {
-    let (active, old): (Vec<Revision>, Vec<Revision>) = revisions
-        .into_iter()
-        .partition(|revision| revision.status == STATUS_ACTIVE);
+    let (active, old): (Vec<Revision>, Vec<Revision>) =
+        revisions.into_iter().partition(Revision::is_active);
     let [active] = active.as_slice() else {
         if !old.is_empty() {
             tracing::info!(

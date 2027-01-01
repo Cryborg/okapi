@@ -240,12 +240,6 @@ impl DuplicateReport {
         &self.groups
     }
 
-    /// The rank of the group of the copy `id`, if it is of this report.
-    pub(crate) fn group_of(&self, id: CopyId) -> Option<usize> {
-        self.find(id)?;
-        self.locations.get(id.index).map(|&(group, _)| group)
-    }
-
     pub(crate) fn root(&self, index: usize) -> Option<&Root> {
         self.roots.get(index)
     }

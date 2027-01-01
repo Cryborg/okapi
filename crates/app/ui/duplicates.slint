@@ -60,9 +60,10 @@ global DuplicateWords {
         return row.checked ? @tr("Vers la corbeille") : kept(row);
     }
 
-    // "3 copies de 4,2 Mo": a group has two copies at least.
+    // "3 copies de 4,2 Mo": a group has two copies at least. No one size
+    // holds for copies that differ on disk (sparse, compressed).
     pure public function copies(row: DuplicateRow) -> string {
-        return @tr("{} copies de {}", row.copies, Words.size(row.size));
+        return row.differs ? @tr("{} copies", row.copies) : @tr("{} copies de {}", row.copies, Words.size(row.size));
     }
 
     // What a line is, as a screen reader says it.

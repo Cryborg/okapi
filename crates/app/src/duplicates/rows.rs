@@ -8,7 +8,7 @@ use std::time::SystemTime;
 
 use okapi_tools::duplicates::choice::{self, Chosen, Facts, Quick, Reason, Totals};
 use okapi_tools::duplicates::{
-    CopyId, DuplicateReport, Group, KeepReason, TrashReceipt, TrashResult,
+    DuplicateReport, FileCopy, Group, KeepReason, TrashReceipt, TrashResult,
 };
 use slint::SharedString;
 
@@ -67,6 +67,7 @@ impl GroupChoice {
             .map(|(copy, place)| Facts {
                 path: copy.path(),
                 modified: copy.modified(),
+                on_disk: copy.on_disk(),
                 frees: copy.frees(),
                 trashable: place.trashable,
                 folder: place.folder,
@@ -124,17 +125,17 @@ impl GroupChoice {
 
     /// What it frees at most, as the screen can.
     pub(crate) fn gain(&self, group: &Group) -> u64 {
-        choice::gain(&self.facts(group), group.size())
+        choice::gain(&self.facts(group))
     }
 
-    /// The identifiers of its copies checked.
-    pub(crate) fn checked<'a>(&'a self, group: &'a Group) -> impl Iterator<Item = CopyId> + 'a {
+    /// Its copies checked.
+    pub(crate) fn checked<'a>(&'a self, group: &'a Group) -> impl Iterator<Item = &'a FileCopy> {
         group
             .copies()
             .iter()
             .zip(&self.chosen)
             .filter(|(_, chosen)| chosen.is_checked())
-            .map(|(copy, _)| copy.id())
+            .map(|(copy, _)| copy)
     }
 }
 
@@ -196,7 +197,8 @@ pub(crate) fn lines(
                 folder: folder_shown(copy.path(), view.home).into(),
                 path: truncated(&full, view.room).into(),
                 full_path: full.into(),
-                size: size(group.size()),
+                size: size(copy.on_disk()),
+                differs: false,
                 copies: 0,
                 gain: size(0),
                 open: false,
@@ -219,7 +221,7 @@ pub(crate) fn lines(
             .groups()
             .iter()
             .zip(groups)
-            .map(|(group, held)| (group.size(), held.chosen.as_slice())),
+            .map(|(group, held)| held.checked(group).map(FileCopy::on_disk)),
     );
     (rows, lines, totals)
 }
@@ -239,6 +241,8 @@ fn head_row(group: &Group, held: &GroupChoice, gain: u64) -> ui::DuplicateRow {
         .first()
         .map(|copy| name_of(copy.path()))
         .unwrap_or_default();
+    let mut sizes = group.copies().iter().map(|copy| size(copy.on_disk()));
+    let first = sizes.next().unwrap_or_default();
     ui::DuplicateRow {
         is_head: true,
         head: 0,
@@ -246,7 +250,8 @@ fn head_row(group: &Group, held: &GroupChoice, gain: u64) -> ui::DuplicateRow {
         folder: SharedString::new(),
         path: SharedString::new(),
         full_path: SharedString::new(),
-        size: size(group.size()),
+        differs: sizes.any(|other| other != first),
+        size: first,
         copies: shown(group.copies().len()),
         gain: size(gain),
         open: held.open,
@@ -350,7 +355,9 @@ pub(crate) fn receipt(
             }
             TrashResult::Unchecked => {
                 said.unchecked += 1;
-                let bytes = report.find(outcome.id).map_or(0, |(_, copy)| copy.size());
+                let bytes = report
+                    .find(outcome.id)
+                    .map_or(0, |(_, copy)| copy.on_disk());
                 said.moved_bytes = said.moved_bytes.saturating_add(bytes);
                 *reasons.entry("unchecked").or_default() += 1;
                 ui::ReceiptWhy::Unchecked
@@ -375,7 +382,7 @@ pub(crate) fn receipt(
             |(_, copy)| ui::KeptShown {
                 name: name_of(copy.path()).into(),
                 folder: folder_shown(copy.path(), home).into(),
-                size: size(copy.size()),
+                size: size(copy.on_disk()),
                 why,
             },
         );

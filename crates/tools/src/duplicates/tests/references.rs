@@ -428,6 +428,20 @@ fn an_excluded_reference_is_not_read_and_nothing_of_it_is_offered() {
 }
 
 #[test]
+fn a_sparse_copy_of_a_reference_s_file_frees_nothing_and_is_not_listed() {
+    let temporary = tempfile::tempdir().unwrap();
+    let base = base(&temporary);
+    let length = 16 * BLOCK as u64;
+    zero_ended(&base.join("archive/a"), 76, 1, length, false);
+    zero_ended(&base.join("home/a"), 76, 1, length, true);
+    let search = searched_with(
+        &[base.join("home")],
+        with(vec![reference(&base.join("archive"))]),
+    );
+    assert_eq!(search.report().unwrap().groups(), []);
+}
+
+#[test]
 fn the_gain_counts_every_copy_that_may_go() {
     let temporary = tempfile::tempdir().unwrap();
     let base = base(&temporary);

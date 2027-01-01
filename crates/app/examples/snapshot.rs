@@ -3195,13 +3195,11 @@ fn duplicates(window: &ui::AppWindow, scene: DuplicateScene, language: Language)
         duplicate_head("vacances-2025.mp4", 2, size(2, 4, Gigabyte), true, 1),
         first,
         kept,
-        duplicate_head(
-            "ubuntu-24.04.2-desktop-amd64.iso",
-            3,
-            size(4, 8, Gigabyte),
-            false,
-            2,
-        ),
+        // A sparse disk image: its copies take different sizes on disk.
+        ui::DuplicateRow {
+            differs: true,
+            ..duplicate_head("debian-13.qcow2", 3, size(4, 8, Gigabyte), false, 2)
+        },
     ];
     duplicates.set_rows(ModelRc::new(VecModel::from(rows)));
     duplicates.set_groups(2);

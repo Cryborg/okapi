@@ -40,9 +40,11 @@ impl FileCopy {
         &self.path
     }
 
+    /// What its blocks take on disk, less than its length when it is sparse
+    /// or compressed: two copies may differ.
     #[must_use]
-    pub const fn size(&self) -> u64 {
-        self.status.size
+    pub const fn on_disk(&self) -> u64 {
+        self.status.on_disk
     }
 
     /// When its content last changed.
@@ -63,7 +65,7 @@ impl FileCopy {
         self.status.links
     }
 
-    /// Whether moving it away frees its size: it has no other name.
+    /// Whether moving it away frees what it takes on disk: it has no other name.
     #[must_use]
     pub const fn frees(&self) -> bool {
         self.status.links == 1
@@ -100,7 +102,8 @@ pub struct Group {
 }
 
 impl Group {
-    /// The size of each copy.
+    /// The length of each copy, which tells contents apart; what each takes
+    /// on disk is its own ([`FileCopy::on_disk`]).
     #[must_use]
     pub const fn size(&self) -> u64 {
         self.size
@@ -116,18 +119,33 @@ impl Group {
     /// kept, those of reference are, a copy of several names frees nothing.
     #[must_use]
     pub fn gain(&self) -> u64 {
-        let freeing = self
-            .copies
-            .iter()
-            .filter(|copy| copy.frees() && copy.reference.is_none())
-            .count();
-        let removable = if freeing == self.copies.len() {
-            freeing - 1
-        } else {
-            freeing
-        };
-        self.size
-            .saturating_mul(u64::try_from(removable).unwrap_or(u64::MAX))
+        most_freed(
+            self.copies.iter().map(|copy| {
+                (copy.frees() && copy.reference.is_none()).then_some(copy.status.on_disk)
+            }),
+        )
+    }
+}
+
+/// What the copies of a group free at most, each what it takes on disk if it
+/// may go: one always stays, the smallest when all may go.
+pub(super) fn most_freed(copies: impl IntoIterator<Item = Option<u64>>) -> u64 {
+    let mut freed: u64 = 0;
+    let mut smallest = None;
+    let mut one_stays = false;
+    for copy in copies {
+        match copy {
+            Some(on_disk) => {
+                freed = freed.saturating_add(on_disk);
+                smallest = Some(smallest.map_or(on_disk, |least: u64| least.min(on_disk)));
+            }
+            None => one_stays = true,
+        }
+    }
+    if one_stays {
+        freed
+    } else {
+        freed.saturating_sub(smallest.unwrap_or(0))
     }
 }
 

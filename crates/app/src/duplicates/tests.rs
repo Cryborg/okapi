@@ -424,6 +424,77 @@ fn confirmed_copies_go_to_the_trash_but_one_changed_since() {
 }
 
 #[test]
+fn sparse_copies_count_what_they_take_on_disk_all_over_the_screen() {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let sandbox = Sandbox::new();
+    // The content `seed`, then zeros: `written` times `LARGE` bytes of the
+    // file take room, out of `length` times.
+    let image = |path: &str, seed, days, written: usize, length: usize| {
+        let path = sandbox.write(path, seed, days);
+        let mut content = content(seed);
+        content.resize(written * LARGE, 0);
+        fs::write(&path, content).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(u64::try_from(length * LARGE).unwrap())
+            .unwrap();
+        fs::metadata(&path).unwrap().blocks() * 512
+    };
+    // The longest frees less than the other group.
+    let full = image("Documents/disk.img", 9, 5, 4, 16);
+    let holed = image("Téléchargements/disk.img", 9, 1, 1, 16);
+    let alike = image("Documents/alike.img", 10, 5, 6, 12);
+    assert_eq!(
+        image("Téléchargements/alike.img", 10, 1, 6, 12),
+        alike,
+        "the same room"
+    );
+    assert!(holed < full && full < alike, "{holed} {full} {alike}");
+    let window = on_duplicates(seams(&sandbox, &Rc::default(), &no_exclusion(), None));
+    searched(&window);
+    let heads: Vec<ui::DuplicateRow> = rows(&window)
+        .into_iter()
+        .filter(|row| row.is_head)
+        .collect();
+    assert_eq!(heads[0].name, "alike.img", "by what they free on disk");
+    assert!(!heads[0].differs && heads[1].differs);
+    assert_eq!(heads[0].size, size(alike));
+    assert_eq!(heads[1].gain, size(full), "the most it may free");
+    assert_eq!(duplicates(&window).get_duplicated(), size(alike + full));
+    let read = labels_read(&window);
+    for start in ["alike.img, 2 copies de ", "disk.img, 2 copies, "] {
+        assert!(
+            read.iter().any(|label| label.starts_with(start)),
+            "{start}: {read:?}"
+        );
+    }
+    let copy_size = |end| copy_row(&window, end).1.size;
+    assert_eq!(copy_size("Documents/disk.img"), size(full));
+    assert_eq!(copy_size("Téléchargements/disk.img"), size(holed));
+    // Downloads' copies are checked by the rule.
+    assert_eq!(duplicates(&window).get_chosen_size(), size(alike + holed));
+    // Changed since the search: it stays, the other goes.
+    fs::File::options()
+        .write(true)
+        .open(sandbox.root().join("Téléchargements/alike.img"))
+        .unwrap()
+        .set_modified(SystemTime::UNIX_EPOCH)
+        .unwrap();
+    duplicates(&window).invoke_trash();
+    duplicates(&window).invoke_confirm();
+    read_until(&window, |window| {
+        duplicates(window).get_step() == ui::ToolStep::Receipt
+    });
+    assert_eq!(duplicates(&window).get_moved(), size(holed));
+    let kept: Vec<ui::KeptShown> = duplicates(&window).get_kept().iter().collect();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].size, size(alike));
+}
+
+#[test]
 fn while_copies_move_nothing_else_can_be_done() {
     let sandbox = Sandbox::new();
     sandbox.write("Téléchargements/a.iso", 8, 1);

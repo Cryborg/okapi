@@ -12,12 +12,16 @@ use std::time::SystemTime;
 
 use okapi_platform::PersonalKind;
 
+use super::report::most_freed;
+
 /// What the rules read of a copy.
 #[derive(Debug, Clone, Copy)]
 pub struct Facts<'a> {
     pub path: &'a Path,
     pub modified: SystemTime,
-    /// Moving it frees its size: it has no other name.
+    /// What it takes on disk.
+    pub on_disk: u64,
+    /// Moving it frees what it takes on disk: it has no other name.
     pub frees: bool,
     /// It lies on the filesystem of the trash: a move never copies.
     pub trashable: bool,
@@ -31,7 +35,7 @@ pub struct Facts<'a> {
 
 impl Facts<'_> {
     /// Whether it may go to the trash: no folder always kept holds it, it
-    /// frees its size, and the trash takes it.
+    /// has no other name, and the trash takes it.
     const fn may_go(&self) -> bool {
         self.reference.is_none() && self.frees && self.trashable
     }
@@ -337,18 +341,16 @@ pub fn said_reason(copy: &Facts<'_>, chosen: &Chosen) -> Option<Reason> {
     }
 }
 
-/// What moving all copies but one of a group of `size` bytes away frees at
-/// most, as the screen can: a copy always kept, of other names, or on
-/// another disk than the trash, never goes.
+/// What moving all copies but one of a group away frees at most, as the
+/// screen can: a copy always kept, of other names, or on another disk than
+/// the trash, never goes.
 #[must_use]
-pub fn gain(copies: &[Facts<'_>], size: u64) -> u64 {
-    let going = copies.iter().filter(|copy| copy.may_go()).count();
-    let going = if going == copies.len() {
-        going.saturating_sub(1)
-    } else {
-        going
-    };
-    size.saturating_mul(u64::try_from(going).unwrap_or(u64::MAX))
+pub fn gain(copies: &[Facts<'_>]) -> u64 {
+    most_freed(
+        copies
+            .iter()
+            .map(|copy| copy.may_go().then_some(copy.on_disk)),
+    )
 }
 
 /// Whether the copy `index` is the last one of its group left unchecked.
@@ -361,8 +363,8 @@ pub fn is_last(chosen: &[Chosen], index: usize) -> bool {
             .any(|(other, choice)| other != index && !choice.is_checked())
 }
 
-/// Whether the copy `index` of a group may be checked: it frees its size,
-/// the trash takes it, and another copy of its group stays unchecked.
+/// Whether the copy `index` of a group may be checked: it has no other
+/// name, the trash takes it, and another copy of its group stays unchecked.
 #[must_use]
 pub fn checkable(copies: &[Facts<'_>], chosen: &[Chosen], index: usize) -> bool {
     let Some(copy) = copies.get(index) else {
@@ -388,22 +390,22 @@ pub fn toggle(copies: &[Facts<'_>], chosen: &mut [Chosen], index: usize) -> bool
     true
 }
 
-/// What the copies checked come to, each group's copies of `size` bytes.
+/// What the copies checked come to: `groups` gives, for each group, what
+/// each of its copies checked takes on disk.
 #[must_use]
-pub fn totals<'a>(groups: impl IntoIterator<Item = (u64, &'a [Chosen])>) -> Totals {
-    groups
-        .into_iter()
-        .fold(Totals::default(), |mut totals, (size, chosen)| {
-            let checked = chosen.iter().filter(|choice| choice.is_checked()).count();
-            if checked > 0 {
-                totals.groups += 1;
-                totals.files += checked;
-                totals.bytes = totals.bytes.saturating_add(
-                    size.saturating_mul(u64::try_from(checked).unwrap_or(u64::MAX)),
-                );
-            }
-            totals
-        })
+pub fn totals(groups: impl IntoIterator<Item = impl IntoIterator<Item = u64>>) -> Totals {
+    let mut totals = Totals::default();
+    for checked in groups {
+        let files_before = totals.files;
+        for on_disk in checked {
+            totals.files += 1;
+            totals.bytes = totals.bytes.saturating_add(on_disk);
+        }
+        if totals.files > files_before {
+            totals.groups += 1;
+        }
+    }
+    totals
 }
 
 #[cfg(test)]
@@ -430,11 +432,12 @@ mod tests {
         FOLDERS.map(|(kind, _)| kind)
     }
 
-    /// A copy at `path`, modified `days` after the origin, freeing its size
-    /// or not.
+    /// A copy at `path`, modified `days` after the origin, freeing what it
+    /// takes on disk or not.
     struct Copy {
         path: PathBuf,
         days: u64,
+        on_disk: u64,
         frees: bool,
         trashable: bool,
         reference: Option<usize>,
@@ -444,6 +447,7 @@ mod tests {
         Copy {
             path: PathBuf::from(path),
             days,
+            on_disk: 10,
             frees: true,
             trashable: true,
             reference: None,
@@ -458,7 +462,7 @@ mod tests {
         }
     }
 
-    /// Whether a copy frees its size and may go, its personal folder, its
+    /// Whether a copy has no other name and may go, its personal folder, its
     /// days, the folder always kept it lies in.
     type Kind<'a> = (bool, bool, Option<&'a str>, u64, Option<usize>);
 
@@ -467,6 +471,10 @@ mod tests {
             trashable: false,
             ..copy(path, days)
         }
+    }
+
+    fn taking(on_disk: u64, copy: Copy) -> Copy {
+        Copy { on_disk, ..copy }
     }
 
     fn linked(path: &str, days: u64) -> Copy {
@@ -482,6 +490,7 @@ mod tests {
             .map(|copy| Facts {
                 path: &copy.path,
                 modified: SystemTime::UNIX_EPOCH + Duration::from_secs(copy.days * 86_400),
+                on_disk: copy.on_disk,
                 frees: copy.frees,
                 trashable: copy.trashable,
                 folder: FOLDERS
@@ -737,7 +746,7 @@ mod tests {
             "before its other names"
         );
         assert!(toggle(&facts, &mut chosen, 1), "it keeps the other");
-        assert_eq!(gain(&facts, 4), 4);
+        assert_eq!(gain(&facts), 10);
     }
 
     #[test]
@@ -806,13 +815,8 @@ mod tests {
 
     #[test]
     fn the_totals_count_what_is_checked() {
-        let on = Chosen::Checked;
-        let off = Chosen::default();
-        let first = [on.clone(), on.clone(), off.clone()];
-        let second = [off.clone(), off.clone()];
-        let third = [on, off];
         assert_eq!(
-            totals([(10, &first[..]), (1000, &second[..]), (3, &third[..])]),
+            totals([vec![13, 7], Vec::new(), vec![3]]),
             Totals {
                 bytes: 23,
                 files: 3,
@@ -852,19 +856,25 @@ mod tests {
         assert_eq!(said_reason(&three[0], &oldest[0]), Some(Reason::Oldest));
         assert_eq!(said_reason(&three[2], &oldest[2]), None);
         // Only Documents' and Downloads' copies can go, and one stays.
-        assert_eq!(gain(&three, 10), 20);
-        assert_eq!(gain(&three[1..2], 10), 0);
+        assert_eq!(gain(&three), 20);
+        assert_eq!(gain(&three[1..2]), 0);
+    }
+
+    #[test]
+    fn the_gain_is_the_most_the_copies_that_may_go_free_on_disk() {
+        let folders = folders();
         let all_go = [
-            copy("/home/ana/Documents/b", 1),
-            copy("/home/ana/Images/b", 2),
-            copy("/home/ana/Bureau/b", 3),
+            taking(5, copy("/home/ana/Documents/b", 1)),
+            taking(1, copy("/home/ana/Images/b", 2)),
+            taking(7, copy("/home/ana/Bureau/b", 3)),
         ];
-        assert_eq!(gain(&facts(&all_go, &folders), 10), 20);
-        let linked_one = [
-            copy("/home/ana/Documents/b", 1),
-            linked("/home/ana/Images/b", 2),
+        assert_eq!(gain(&facts(&all_go, &folders)), 12, "the smallest stays");
+        let one_stays = [
+            taking(5, copy("/home/ana/Documents/b", 1)),
+            taking(100, linked("/home/ana/Images/b", 2)),
+            taking(1, copy("/home/ana/Bureau/b", 3)),
         ];
-        assert_eq!(gain(&facts(&linked_one, &folders), 10), 10);
+        assert_eq!(gain(&facts(&one_stays, &folders)), 6);
     }
 
     #[test]
@@ -927,6 +937,7 @@ mod tests {
                             place.unwrap_or("Android")
                         )),
                         days,
+                        on_disk: 10,
                         frees,
                         trashable,
                         reference,

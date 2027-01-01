@@ -59,9 +59,13 @@ fn main() {
         report.stats()
     );
     for group in report.groups().iter().take(SHOWN) {
-        println!("{:>14} × {}", group.size(), group.copies().len());
+        println!("{:>14} long × {}", group.size(), group.copies().len());
         for copy in group.copies() {
-            println!("    {}", copy.path().display());
+            println!(
+                "    {:>14} on disk {}",
+                copy.on_disk(),
+                copy.path().display()
+            );
         }
     }
     let status = std::fs::read_to_string("/proc/self/status").unwrap();

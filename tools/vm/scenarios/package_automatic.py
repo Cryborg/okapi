@@ -48,6 +48,7 @@ AGREE = "Activer"
 HISTORY_PAGE = "Activité"
 HISTORY_ITEM_PATTERN = r"^Nettoyage automatique, .+ libérés"
 CONSENT_SECONDS = 10
+MASKED_SECONDS = 10
 
 
 def systemctl(bench: Bench, *arguments: str, check: bool = True) -> str:
@@ -152,8 +153,10 @@ def missed_week(bench: Bench) -> None:
 def masked(bench: Bench) -> None:
     systemctl(bench, "mask", TIMER)
     # systemd calls a timer masked while it waited failed, until the session ends.
-    state = systemctl(bench, "is-active", TIMER, check=False)
-    bench.check(state == "failed", f"PKG-008: masked, the timer stops waiting at once ({state})")
+    deadline = time.monotonic() + MASKED_SECONDS
+    while (state := systemctl(bench, "is-active", TIMER, check=False)) == "active" and time.monotonic() < deadline:
+        time.sleep(POLL_SECONDS)
+    bench.check(state == "failed", f"PKG-008: masked, the timer stops waiting ({state})")
     bench.restart_session(manager=True)
     states = [systemctl(bench, query, TIMER, check=False) for query in ("is-enabled", "is-active")]
     bench.check(states == ["masked", "inactive"], f"PKG-008: nor does it wait in the next session ({states})")

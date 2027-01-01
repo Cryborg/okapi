@@ -35,7 +35,7 @@ ATTACKED = {
 CONTROL = "control.iso"
 RACE = "race.iso"
 # Enough copies for their move to outlast the clicks that ask for the large file's.
-MANY_COPIES = 6000
+MANY_COPIES = 20_000
 REFUSED_CLICK_TIMEOUT_SECONDS = 5
 NOT_ANOTHER_USERS = "file of another user not kept"
 CONFIRMED = "move to the trash confirmed"

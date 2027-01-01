@@ -90,7 +90,11 @@ impl<T: Send + 'static, O: Copy + PartialEq + std::fmt::Debug + Send + 'static> 
                 Err(TryRecvError::Empty) => return last,
                 // What was said before it went comes first.
                 Err(TryRecvError::Disconnected) if last != LastWrite::Nothing => return last,
-                Err(TryRecvError::Disconnected) => return LastWrite::Gone,
+                Err(TryRecvError::Disconnected) => {
+                    // Nothing more will be said: no one waits for it.
+                    self.unsaid.set(0);
+                    return LastWrite::Gone;
+                }
             }
         }
     }
@@ -351,6 +355,7 @@ mod tests {
         assert!(died);
         assert_eq!(saver.last_write(), LastWrite::Said(false));
         assert_eq!(saver.last_write(), LastWrite::Gone);
+        assert!(!saver.writing(), "nothing more to wait for");
     }
 
     #[test]

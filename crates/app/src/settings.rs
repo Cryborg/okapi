@@ -563,8 +563,7 @@ impl SettingsScreen {
                     return;
                 };
                 screen.automatic_said(last);
-                // A dead writer was just dropped: nothing left to wait for.
-                if writing && !matches!(last, LastWrite::Gone) {
+                if writing {
                     screen.check_automatic();
                 }
             },
@@ -590,8 +589,7 @@ impl SettingsScreen {
                 );
                 self.0.borrow_mut().automatic_refused = true;
                 self.set_save_refused(ui::SaveRefusal::Failed);
-                // A dead writer would be "writing" for good: without it the
-                // switch is locked off.
+                // Without its writer, the switch is locked off.
                 if matches!(last, LastWrite::Gone)
                     && let Some(automatic) = &mut self.0.borrow_mut().automatic
                 {

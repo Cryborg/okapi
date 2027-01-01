@@ -4,10 +4,8 @@
 //! or the service a socket found there starts. Each call waits [`bus::CALL_WAIT`] at most.
 
 use super::bus;
+use super::systemd::{DESTINATION, INTERFACE, ListedUnit, OBJECT};
 
-const DESTINATION: &str = "org.freedesktop.systemd1";
-const OBJECT: &str = "/org/freedesktop/systemd1";
-const INTERFACE: &str = "org.freedesktop.systemd1.Manager";
 const LIST_UNITS: &str = "ListUnitsByNames";
 const SYSTEM_SLICE: &str = "/system.slice/";
 const SLICE: &str = ".slice";
@@ -18,21 +16,6 @@ const SUFFIXES: [&str; 3] = [SERVICE, SOCKET, okapi_platform::SCOPE_SUFFIX];
 const LONGEST_NAME: usize = 255;
 /// The most units asked about at once: a request stays bounded.
 pub const MOST_UNITS: usize = 256;
-
-/// A unit as `ListUnitsByNames` lists it: name, description, load state,
-/// active state, sub state, following, object, job id, job type, job object.
-type Listed = (
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    zbus::zvariant::OwnedObjectPath,
-    u32,
-    String,
-    zbus::zvariant::OwnedObjectPath,
-);
 
 /// The name of a unit that may be asked about.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -163,7 +146,7 @@ impl System {
             LIST_UNITS,
             &(asked),
         ))?;
-        let listed: Vec<Listed> = reply.body().deserialize()?;
+        let listed: Vec<ListedUnit> = reply.body().deserialize()?;
         if listed.len() != names.len() {
             return Err(SystemError::Mismatched {
                 asked: names.len(),
@@ -186,7 +169,7 @@ mod tests {
     use super::*;
     use crate::packages::fake_bus;
 
-    fn listed(name: &str, active: &str) -> Listed {
+    fn listed(name: &str, active: &str) -> ListedUnit {
         let path = zbus::zvariant::OwnedObjectPath::try_from("/").unwrap();
         (
             name.to_owned(),

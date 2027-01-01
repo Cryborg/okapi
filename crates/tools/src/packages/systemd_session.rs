@@ -6,10 +6,8 @@
 use std::time::Instant;
 
 use super::bus;
+use super::systemd::{DESTINATION, INTERFACE, ListedUnit, OBJECT};
 
-const DESTINATION: &str = "org.freedesktop.systemd1";
-const OBJECT: &str = "/org/freedesktop/systemd1";
-const INTERFACE: &str = "org.freedesktop.systemd1.Manager";
 const LIST_UNITS: &str = "ListUnitsByPatterns";
 const KILL_UNIT: &str = "KillUnit";
 /// The states of a unit whose processes may still run.
@@ -23,22 +21,6 @@ const GONE: [&str; 2] = [
     "org.freedesktop.systemd1.NoSuchUnit",
     "org.freedesktop.systemd1.NoSuchProcess",
 ];
-
-/// A unit as `ListUnitsByPatterns` lists it: name, description, load
-/// state, active state, sub state, following, object, job id, job type,
-/// job object.
-type Unit = (
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    zbus::zvariant::OwnedObjectPath,
-    u32,
-    String,
-    zbus::zvariant::OwnedObjectPath,
-);
 
 /// The signal a scope's processes get.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,7 +90,7 @@ impl Session {
             LIST_UNITS,
             &(ALIVE.as_slice(), [SCOPES].as_slice()),
         ))?;
-        let units: Vec<Unit> = reply.body().deserialize()?;
+        let units: Vec<ListedUnit> = reply.body().deserialize()?;
         Ok(units.into_iter().map(|unit| unit.0).collect())
     }
 
@@ -153,7 +135,7 @@ mod tests {
     use super::*;
     use crate::packages::fake_bus;
 
-    fn unit(name: &str) -> Unit {
+    fn unit(name: &str) -> ListedUnit {
         let path = zbus::zvariant::OwnedObjectPath::try_from("/").unwrap();
         (
             name.to_owned(),

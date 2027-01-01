@@ -31,6 +31,8 @@ pub mod reboot;
 #[cfg(target_os = "linux")]
 pub mod snapd;
 #[cfg(target_os = "linux")]
+mod systemd;
+#[cfg(target_os = "linux")]
 pub mod systemd_session;
 #[cfg(all(target_os = "linux", feature = "protection"))]
 pub mod systemd_system;

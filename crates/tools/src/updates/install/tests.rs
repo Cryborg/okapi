@@ -873,21 +873,6 @@ fn dpkg_is_known_started_by_its_status_or_by_cancelling_let_go() {
 }
 
 #[test]
-fn an_update_given_up_while_polkit_asked_is_the_rights_not_given() {
-    let fake = Fake {
-        said: vec![Updating::Status(status::WAITING_FOR_AUTH)],
-        updated: || {
-            Err(PackageKitError::TimedOut {
-                waited: Duration::from_secs(1),
-                waiting: false,
-            })
-        },
-        ..Fake::simulating(vec![vec![package(info::UPDATING, "bash")]])
-    };
-    assert_eq!(ended(install(&fake, &[])).end, End::Failed(Why::Refused));
-}
-
-#[test]
 fn removals_unchecked_reach_the_end() {
     let fake = Fake {
         said: vec![Updating::Unreadable],

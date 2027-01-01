@@ -222,6 +222,30 @@ fn a_silent_transaction_times_out_saying_whether_it_still_waits() {
     assert!(matches!(ended, Err(PackageKitError::Vanished)));
 }
 
+#[test]
+fn the_time_the_user_takes_to_give_the_rights_is_not_counted() {
+    // Catches a transaction given up, so cancelled, while polkit asks, or
+    // right after the password was typed.
+    const WAIT: Duration = Duration::from_millis(50);
+    const TYPING: Duration = Duration::from_millis(150);
+    let started = Instant::now();
+    let signals = futures_lite::stream::iter([status(status::WAITING_FOR_AUTH)])
+        .chain(futures_lite::stream::once_future(async {
+            async_io::Timer::after(TYPING).await;
+            status(status::RUNNING)
+        }))
+        .chain(futures_lite::stream::pending());
+    let ended = block_on(follow(
+        signals,
+        WAIT,
+        Collector::default(),
+        &|_| {},
+        &|_| {},
+    ));
+    assert!(matches!(ended, Err(PackageKitError::TimedOut { .. })));
+    assert!(started.elapsed() >= TYPING + WAIT);
+}
+
 /// PackageKit's own name on the bus: a proxy hears no signal of another.
 const OWNER: &str = ":1.7";
 
@@ -529,6 +553,8 @@ struct Scene {
     changed_after: usize,
     user_cancels: bool,
     cancel_refused: bool,
+    /// How it exits once cancelled, whatever error comes with it.
+    exit_cancelled: u32,
     /// The signals it ends with, before `Finished`, once it is cancelled or
     /// its looks are over.
     ending: &'static [Ending],
@@ -552,17 +578,29 @@ impl Scene {
             changed_after,
             user_cancels: false,
             cancel_refused: false,
+            exit_cancelled: EXIT_CANCELLED,
             ending: &[],
         }
     }
 
-    /// The signals of its end: a failure once `ending` says an error.
-    fn ended(self) -> Vec<zbus::Message> {
+    /// How it exits when nothing cancels it: a failure once `ending` says an
+    /// error.
+    fn exit(self) -> u32 {
         let failed = self
             .ending
             .iter()
             .any(|ending| matches!(ending, Ending::Error(_)));
-        let exit = if failed { EXIT_FAILED } else { EXIT_SUCCESS };
+        if failed { EXIT_FAILED } else { EXIT_SUCCESS }
+    }
+
+    /// Whether polkit asks at its look `look`.
+    fn asks_for_rights(self, look: usize) -> bool {
+        let (_, status) = self.looks[look.min(self.looks.len() - 1)];
+        status == status::WAITING_FOR_AUTH
+    }
+
+    /// The signals of its end.
+    fn ended(self, exit: u32) -> Vec<zbus::Message> {
         self.ending
             .iter()
             .map(|ending| match ending {
@@ -596,13 +634,26 @@ impl Scene {
                     let over = look >= self.looks.len();
                     (
                         fake_bus::reply(call, &looked(may_cancel, status)),
-                        if over { self.ended() } else { Vec::new() },
+                        if over {
+                            self.ended(self.exit())
+                        } else {
+                            Vec::new()
+                        },
                     )
                 }
                 Some("Cancel") if self.cancel_refused => {
                     (fake_bus::error(call, "org.example.Refused"), Vec::new())
                 }
-                Some("Cancel") => (fake_bus::reply(call, &()), self.ended()),
+                // PackageKit does not survive it.
+                Some("Cancel")
+                    if self.asks_for_rights(looked_at.load(Ordering::SeqCst).saturating_sub(1)) =>
+                {
+                    (
+                        fake_bus::error(call, super::bus::UNKNOWN_SERVICE[0]),
+                        Vec::new(),
+                    )
+                }
+                Some("Cancel") => (fake_bus::reply(call, &()), self.ended(self.exit_cancelled)),
                 _ => (fake_bus::reply(call, &()), Vec::new()),
             }
         });
@@ -654,7 +705,11 @@ fn packages_changed_once_the_rights_are_given_cancel_the_removal() {
         );
         assert_eq!((cancels, removed.taken.len()), (1, 0));
     }
-    let (removed, cancels) = Scene::of(LOCKED_OUT, 0).watched();
+    let (removed, cancels) = Scene {
+        exit_cancelled: EXIT_SUCCESS,
+        ..Scene::of(LOCKED_OUT, 0)
+    }
+    .watched();
     assert!(removed.ended.is_ok(), "cancelled too late: it was done");
     assert_eq!(cancels, 1);
 }
@@ -744,15 +799,117 @@ fn a_cancel_refused_leaves_the_removal_its_own_error() {
 }
 
 #[test]
-fn a_removal_the_user_cancels_is_not_said_changed() {
-    let (removed, cancels) = Scene {
-        user_cancels: true,
-        ending: &[Ending::Error(error_code::TRANSACTION_CANCELLED)],
-        ..Scene::of(&[(true, status::RUNNING)], 0)
+fn a_removal_the_user_cancels_is_said_cancelled_whatever_error_ends_it() {
+    // Catches one said changed, and one cancelled while it waits for the
+    // lock, which apt's backend ends saying it found no package.
+    for (looks, ending) in [
+        (
+            &[(true, status::RUNNING)],
+            &[Ending::Error(error_code::TRANSACTION_CANCELLED)],
+        ),
+        (
+            &[(true, status::WAITING_FOR_LOCK)],
+            &[Ending::Error(error_code::PACKAGE_NOT_FOUND)],
+        ),
+    ] {
+        let (removed, cancels) = Scene {
+            user_cancels: true,
+            ending,
+            ..Scene::of(looks, 0)
+        }
+        .watched();
+        assert!(
+            matches!(&removed.ended, Err(error) if error.cancelled()),
+            "{:?}",
+            removed.ended
+        );
+        assert_eq!(cancels, 1);
+    }
+}
+
+#[test]
+fn a_cancel_asked_while_polkit_asks_waits_for_its_answer() {
+    // Catches a cancel sent at once: PackageKit then dies when the window
+    // closes. The rights refused, there is nothing left to cancel.
+    const GIVEN: &[(bool, u32)] = &[
+        (true, status::WAITING_FOR_AUTH),
+        (true, status::WAITING_FOR_AUTH),
+        (true, status::WAIT),
+        (true, status::WAIT),
+    ];
+    const REFUSED: &[(bool, u32)] = &[
+        (true, status::WAITING_FOR_AUTH),
+        (true, status::WAITING_FOR_AUTH),
+        (true, status::FINISHED),
+    ];
+    for (looks, ending, sent) in [
+        (GIVEN, &[][..], 1),
+        (REFUSED, &[Ending::Error(error_code::NOT_AUTHORIZED)], 0),
+    ] {
+        let (removed, cancels) = Scene {
+            user_cancels: true,
+            ending,
+            ..Scene::of(looks, NEVER)
+        }
+        .watched();
+        assert!(
+            matches!(&removed.ended, Err(error) if error.cancelled()),
+            "{:?}",
+            removed.ended
+        );
+        assert_eq!(cancels, sent);
+    }
+    let (removed, _) = Scene {
+        ending: &[Ending::Error(error_code::NOT_AUTHORIZED)],
+        ..Scene::of(REFUSED, NEVER)
     }
     .watched();
-    assert!(removed.ended.is_err_and(|error| error.cancelled()));
-    assert_eq!(cancels, 1);
+    assert!(
+        matches!(&removed.ended, Err(error) if error.rights_refused()),
+        "no cancel asked: the refusal is said"
+    );
+}
+
+#[test]
+fn a_cancel_taken_is_never_said_too_late() {
+    // Catches « too late » shown while the cancel goes: PackageKit takes no
+    // second one, and may wait for the lock a while longer.
+    let looks = AtomicUsize::new(0);
+    let (connection, _heard) = fake_bus::serving(move |call| {
+        if call
+            .header()
+            .member()
+            .is_some_and(|member| member == "Cancel")
+        {
+            return fake_bus::reply(call, &());
+        }
+        match looks.fetch_add(1, Ordering::Relaxed) {
+            0 => fake_bus::reply(call, &looked(true, status::WAITING_FOR_LOCK)),
+            1 => fake_bus::reply(call, &looked(false, status::CANCEL)),
+            _ => fake_bus::error(call, TRANSACTION_GONE[1]),
+        }
+    });
+    let bus = PackageKit {
+        connection,
+        locale: "C".to_owned(),
+    };
+    let path = zbus::zvariant::OwnedObjectPath::try_from(TRANSACTION_PATH).unwrap();
+    let transaction = block_on(bus.proxy(&path, TRANSACTION)).unwrap();
+    let properties = block_on(bus.proxy(&path, PROPERTIES)).unwrap();
+    let told = RefCell::new(Vec::new());
+    let cancelling = Cancelling {
+        asked: &AtomicBool::new(true),
+        changed: None,
+        cancellable: &|can| told.borrow_mut().push(can),
+    };
+    let ended = block_on(watch_cancel(
+        &transaction,
+        &properties,
+        &cancelling,
+        &Cell::new(false),
+    ));
+    assert!(matches!(ended, Err(PackageKitError::Vanished)));
+    assert_eq!(*told.borrow(), [true]);
 }
 
 #[test]

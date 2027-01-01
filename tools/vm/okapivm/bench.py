@@ -22,7 +22,6 @@ DESKTOP_POLL_SECONDS = 2
 APP_READY_TIMEOUT_SECONDS = 60
 DRIVER_MARGIN_SECONDS = 30
 DEFAULT_UI_TIMEOUT_SECONDS = 30.0
-WAYLAND_DISPLAY = "wayland-0"
 GUEST_STAGING = "/tmp/okapi-vm"
 GUEST_PACKAGE = "/var/tmp/okapi-vm.deb"
 ROOT = "root"
@@ -411,7 +410,7 @@ class Bench:
         with `environment` added (`LANG`, `TMPDIR`...); waits for its window unless
         `window` is false. The unit stays once the interface ends, for `app_exit_code`."""
         self.stop_app()
-        variables = {"WAYLAND_DISPLAY": WAYLAND_DISPLAY, **self.okapi_environment(), **(environment or {})}
+        variables = {**self.desktop.display, **self.okapi_environment(), **(environment or {})}
         self.user(shlex.join([
             "systemd-run", "--user", "--quiet", f"--unit={config.APP_UNIT}", "--property=RemainAfterExit=yes",
             *(f"--setenv={name}={value}" for name, value in variables.items()),
@@ -437,6 +436,11 @@ class Bench:
             if time.monotonic() > deadline:
                 raise ScenarioFailure(f"the interface still runs after {timeout:.0f} s")
             time.sleep(APP_POLL_SECONDS)
+
+    def clipboard(self) -> str:
+        """The text in the session's clipboard, empty when there is none."""
+        variables = [f"{name}={value}" for name, value in self.desktop.display.items()]
+        return self.user(shlex.join(["env", *variables, *self.desktop.paste]), check=False)
 
     def stop_app(self) -> None:
         for action in ("stop", "reset-failed"):

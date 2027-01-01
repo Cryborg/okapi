@@ -23,6 +23,10 @@ class Desktop(ABC):
     shell: ClassVar[str]
     # The one that asks polkit's password.
     password_dialog: ClassVar[str]
+    # The variables that lead a program started outside the session to its screen.
+    display: ClassVar[dict[str, str]]
+    # The command that prints the clipboard.
+    paste: ClassVar[tuple[str, ...]]
 
     def opened(self, bench: Bench) -> None:
         """What a session just opened still needs for a scenario to click in it."""
@@ -34,7 +38,12 @@ class Desktop(ABC):
         place Wayland keeps to itself."""
 
 
-class Gnome(Desktop):
+class WaylandDesktop(Desktop):
+    display: ClassVar[dict[str, str]] = {"WAYLAND_DISPLAY": "wayland-0"}
+    paste = ("wl-paste", "--no-newline")
+
+
+class Gnome(WaylandDesktop):
     name = "GNOME"
     display_manager = "gdm"
     shell = "gnome-shell"
@@ -55,7 +64,7 @@ class Gnome(Desktop):
         return screen[0] - width, screen[1] - height
 
 
-class Plasma(Desktop):
+class Plasma(WaylandDesktop):
     name = "Plasma"
     display_manager = "sddm"
     shell = "plasmashell"

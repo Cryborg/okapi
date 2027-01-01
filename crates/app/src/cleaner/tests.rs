@@ -7,7 +7,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use okapi_rules::Variable;
-use slint::Model as _;
 
 use super::*;
 use crate::results::Preselection;
@@ -64,6 +63,26 @@ fn assert_notes(cases: Vec<(GroupFacts, ui::ResultBadge, ui::RowNote)>) {
 /// What a group left to the user says, unlocked ones included: never
 /// preselected (invariant 5); a cache reset or the trash is said at the
 /// confirmation alone.
+#[test]
+fn the_arrows_skip_the_lines_folded_away_or_out_of_reach() {
+    let line = |hidden, enabled| ui::ResultRow {
+        hidden,
+        enabled,
+        ..Default::default()
+    };
+    let rows = VecModel::from(vec![
+        line(false, true),
+        line(true, true),
+        line(false, false),
+        line(false, true),
+    ]);
+
+    assert_eq!(row_beside(&rows, 0, 1), 3);
+    assert_eq!(row_beside(&rows, 3, -1), 0);
+    assert_eq!(row_beside(&rows, 3, 1), NO_ROW);
+    assert_eq!(row_beside(&rows, 0, -1), NO_ROW);
+}
+
 #[test]
 fn a_note_says_why_a_group_is_left_to_the_user() {
     let ordinary = GroupFacts {

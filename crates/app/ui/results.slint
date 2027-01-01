@@ -138,6 +138,11 @@ component Padlock inherits Rectangle {
     }
 }
 
+// The line the arrows ask for, until its box takes the focus.
+global ResultStops {
+    in-out property <int> asked: -1;
+}
+
 // One line of the results: a category or a browser (its fold and its
 // checkbox) or a group (a checkbox), each indented below the one above. A
 // layout of its own height: a hidden line takes no room and no focus.
@@ -254,8 +259,25 @@ component ResultLine inherits VerticalLayout {
                         forward-focus: keys;
 
                         keys := FocusScope {
+                            property <bool> wanted: ResultStops.asked == root.index;
                             focus-on-tab-navigation: root.usable;
+                            changed wanted => {
+                                if self.wanted {
+                                    self.focus();
+                                    ResultStops.asked = -1;
+                                }
+                            }
+                            // From the box: the arrows, Home and End go from
+                            // one line to the other, as in the other lists.
                             key-pressed(event) => {
+                                if event.text == Key.DownArrow || event.text == Key.Home {
+                                    ResultStops.asked = Cleaner.result-beside(event.text == Key.Home ? -1 : root.index, 1);
+                                    return accept;
+                                }
+                                if event.text == Key.UpArrow || event.text == Key.End {
+                                    ResultStops.asked = Cleaner.result-beside(event.text == Key.End ? Cleaner.results.length : root.index, -1);
+                                    return accept;
+                                }
                                 if root.usable && !event.repeat && event.text == Key.Space {
                                     Cleaner.toggle-result(root.index);
                                     return accept;

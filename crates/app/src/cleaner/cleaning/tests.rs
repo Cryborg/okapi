@@ -975,6 +975,43 @@ fn the_results_answer_the_keyboard() {
 }
 
 #[test]
+fn the_arrows_go_from_one_box_of_the_results_to_the_other() {
+    use slint::platform::Key;
+
+    let sandbox = Sandbox::new();
+    sandbox.file("home/.cache/yarn/old");
+    sandbox.file("home/.cache/pip/old");
+    settle_files();
+    let (window, _screen) = on_results(sandbox.read(&sandbox.root.join("state")));
+    // As above, then the category's checkbox.
+    for _ in 0..SIDEBAR_STOPS + 6 {
+        press(&window, Key::Tab);
+    }
+    let press_and_show = |key| {
+        press(&window, key);
+        slint::platform::update_timers_and_animations();
+    };
+    let checked = || {
+        ["Cache de Yarn", "Cache de pip"]
+            .map(|group| found(&window, group).accessible_checked() == Some(true))
+    };
+    press_and_show(Key::DownArrow);
+    press_and_show(Key::DownArrow);
+    press_and_show(Key::Space);
+    assert_eq!(checked(), [true, false], "down to pip");
+    press_and_show(Key::UpArrow);
+    press_and_show(Key::Space);
+    assert_eq!(checked(), [false, false], "up to Yarn");
+    press_and_show(Key::End);
+    press_and_show(Key::Space);
+    assert_eq!(checked(), [false, true], "to the last");
+    press_and_show(Key::Home);
+    press_and_show(Key::Space);
+    // A category in part checked unchecks whole.
+    assert_eq!(checked(), [false, false], "to the first, the category's");
+}
+
+#[test]
 fn only_the_groups_checked_are_cleaned() {
     let sandbox = Sandbox::new();
     // Yarn, pip, Pipenv: the rules' order; the one in the middle stays.

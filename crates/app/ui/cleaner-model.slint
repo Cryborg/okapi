@@ -314,6 +314,9 @@ export global Cleaner {
     callback cancel-cleaning();
     callback finish();
     callback toggle-result(int);
+    // The line the arrows go to from `from`, by `step` (`from` past an end
+    // for the first or the last); -1 when none takes them.
+    pure callback result-beside(int, int) -> int;
     callback fold(int);
     callback explain(int);
     // A column's header clicked: sorted by it, or the other way.

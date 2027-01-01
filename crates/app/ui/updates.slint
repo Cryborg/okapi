@@ -1,12 +1,11 @@
 // The updates screen (docs/design/mises-a-jour/project/Updates.dc.html,
 // UpdatesSliceB.dc.html): what waits, source by source, and its
 // installation by PackageKit and snapd.
-import { ScrollView } from "std-widgets.slint";
 import { Theme, Screen } from "theme.slint";
 import { Words } from "cleaner-model.slint";
 import { DashboardWords } from "dashboard-widgets.slint";
 import { DayKind, Moment } from "dashboard-model.slint";
-import { ActionButton, Badge, Banner, ButtonKind, Card, Detail, FocusRing, Icon, Line, ModalFrame, ProgressBar, ReadIconNote, SilentDetail, StateIcon, TitleLine } from "widgets.slint";
+import { ActionButton, Badge, Banner, ButtonKind, Card, Detail, FocusRing, Icon, Line, ModalFrame, ProgressBar, ReadIconNote, ScrolledList, SilentDetail, StateIcon, TitleLine } from "widgets.slint";
 import { Updates, UpdatesStep, SourceState, SourceFailure, RebootState, UpdateKind, SystemLine, SnapLine, InstallStep, InstallTarget, InstallPhase, InstallEnd, InstallWhy } from "updates-model.slint";
 
 // What the screen says, the same for the eye and the ear.
@@ -801,9 +800,16 @@ export component UpdatesPage inherits VerticalLayout {
     property <bool> settled: UpdatesWords.settled();
     property <bool> blocks: (root.read || (root.searching && Updates.has-read)) && !root.settled;
 
-    ScrollView {
+    // The whole page scrolls, by the keyboard too.
+    page := ScrolledList {
+        // A page, not a list: its sections are its parts.
+        accessible-role: none;
         vertical-stretch: 1;
-        VerticalLayout {
+        content-height: content.preferred-height;
+        content := VerticalLayout {
+            x: 0;
+            y: 0;
+            width: page.visible-width;
             padding: Screen.page-margin;
             spacing: Theme.spacing-l;
             alignment: start;

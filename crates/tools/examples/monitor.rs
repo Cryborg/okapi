@@ -1,7 +1,7 @@
 //! Prints what the monitor reads of this machine, for the number of readings
-//! given (two by default): `cargo run -p okapi-tools --features monitor
-//! --example monitor`. A development tool: it only reads. Run under `time`,
-//! it tells what the readings cost.
+//! given (two by default): `cargo run -p okapi-tools --example monitor`. A
+//! development tool: it only reads. Run under `time`, it tells what the
+//! readings cost.
 #![expect(
     clippy::print_stdout,
     clippy::unwrap_used,

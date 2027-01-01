@@ -1,6 +1,6 @@
 //! Prints how this machine stands towards the network, as the protection
-//! screen would show it: `cargo run -p okapi-tools --features protection
-//! --example protection`. A development tool: it only reads.
+//! screen would show it: `cargo run -p okapi-tools --example protection`. A
+//! development tool: it only reads.
 #![expect(
     clippy::print_stdout,
     reason = "a development tool prints what it read"

@@ -1,6 +1,6 @@
-//! Asks PackageKit and snapd what waits for an update, and prints it with
-//! how long each took: `cargo run -p okapi-tools --features packages
-//! --example packages`. A development tool: it reads, it installs nothing.
+//! Asks PackageKit and snapd what waits for an update, and prints it with how
+//! long each took: `cargo run -p okapi-tools --example packages`. A
+//! development tool: it reads, it installs nothing.
 #![expect(
     clippy::print_stdout,
     clippy::unwrap_used,

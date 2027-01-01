@@ -5,7 +5,6 @@
 
 use std::io;
 
-#[cfg(any(feature = "duplicates", feature = "large-files", feature = "apps"))]
 pub(crate) use moving::{Moved, deleted_now, moved, one_at_a_time};
 
 /// What the system refused with: the kind of its error, and its own code
@@ -26,7 +25,6 @@ impl From<&io::Error> for Refusal {
 }
 
 /// What moving to the trash needs, beyond a refusal.
-#[cfg(any(feature = "duplicates", feature = "large-files", feature = "apps"))]
 mod moving {
     use std::ffi::OsString;
 

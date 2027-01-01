@@ -43,7 +43,6 @@ pub(crate) fn points_below(root: &Path, list: &MountList) -> (BTreeSet<PathBuf>,
 }
 
 /// [`points_below`], in the table as it is now.
-#[cfg(any(feature = "duplicates", feature = "large-files"))]
 pub(crate) fn mounts_below(root: &Path) -> (BTreeSet<PathBuf>, Option<String>) {
     points_below(root, &table())
 }

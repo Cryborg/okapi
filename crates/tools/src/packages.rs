@@ -14,7 +14,7 @@
 pub mod apt;
 #[cfg(target_os = "linux")]
 pub mod apt_lists;
-#[cfg(all(target_os = "linux", feature = "apps"))]
+#[cfg(target_os = "linux")]
 pub mod apt_patterns;
 #[cfg(target_os = "linux")]
 pub mod bus;
@@ -34,7 +34,7 @@ pub mod snapd;
 mod systemd;
 #[cfg(target_os = "linux")]
 pub mod systemd_session;
-#[cfg(all(target_os = "linux", feature = "protection"))]
+#[cfg(target_os = "linux")]
 pub mod systemd_system;
 
 #[cfg(test)]

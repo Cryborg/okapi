@@ -1,4 +1,5 @@
-//! Operating system abstractions, one trait per domain and one module per OS.
+//! What the operating system provides, one module per domain; what only one
+//! system has is under `cfg(target_os)`.
 
 #[cfg(target_os = "linux")]
 mod automatic;

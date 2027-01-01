@@ -8,26 +8,26 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-blake3 = { workspace = true, optional = true }
-flate2 = { workspace = true, optional = true }
-jiff = { workspace = true, optional = true }
-okapi-engine = { workspace = true, optional = true }
-okapi-platform = { workspace = true, optional = true }
-okapi-rules = { workspace = true, optional = true }
-png = { workspace = true, optional = true }
-resvg = { workspace = true, optional = true }
-serde = { workspace = true, optional = true }
-serde_json = { workspace = true, optional = true }
-thiserror = { workspace = true, optional = true }
-tracing = { workspace = true, optional = true }
+blake3 = { workspace = true }
+flate2 = { workspace = true }
+jiff = { workspace = true }
+okapi-engine = { workspace = true }
+okapi-platform = { workspace = true }
+okapi-rules = { workspace = true }
+png = { workspace = true }
+resvg = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
 
 # Never in `okapi-platform`: the privileged helper depends on it, and its
 # reviewed crates (`okapi-helper` tests) would grow with the bus.
 [target.'cfg(target_os = "linux")'.dependencies]
-async-io = { workspace = true, optional = true }
-futures-lite = { workspace = true, optional = true }
-regex = { workspace = true, optional = true }
-zbus = { workspace = true, optional = true }
+async-io = { workspace = true }
+futures-lite = { workspace = true }
+regex = { workspace = true }
+zbus = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
@@ -39,99 +39,6 @@ tracing-subscriber = { workspace = true }
 zbus = { workspace = true, features = ["p2p"] }
 # A test lowers its own limit of open files.
 rustix = { workspace = true }
-
-[features]
-# What the dashboard reads of the system, and the thread that reads it.
-monitor = ["dep:okapi-platform", "dep:okapi-rules", "dep:tracing"]
-# What takes the space of a folder, read on threads of its own.
-disk-usage = ["dep:okapi-platform", "dep:thiserror", "dep:tracing"]
-# Copies of one content in the user's folders, read on threads of their own.
-duplicates = ["dep:okapi-platform", "dep:okapi-engine", "dep:blake3", "dep:jiff", "dep:thiserror", "dep:tracing"]
-# The largest files in the user's folders, read on a thread of its own.
-large-files = ["dep:okapi-platform", "dep:okapi-engine", "dep:jiff", "dep:thiserror", "dep:tracing"]
-# What lies in the downloads folder, read on a thread of its own: it shares
-# the listing and the kinds of the large files.
-downloads = ["large-files"]
-# What the user's trashes hold, read and put back.
-trash-bin = ["dep:okapi-platform", "dep:okapi-engine", "dep:jiff", "dep:thiserror", "dep:tracing"]
-# The package managers' daemons, asked and never run: PackageKit and
-# flatpak's system helper on the system bus, snapd on its socket; and polkit
-# on the system bus.
-packages = [
-    "dep:okapi-platform",
-    "dep:async-io",
-    "dep:futures-lite",
-    "dep:serde",
-    "dep:serde_json",
-    "dep:thiserror",
-    "dep:tracing",
-    "dep:zbus",
-]
-# Docker's engine, asked on its socket and never run: its build cache
-# pruned.
-docker = ["dep:okapi-platform", "dep:serde", "dep:serde_json", "dep:thiserror", "dep:tracing"]
-# What the disks say of their health, read from udisks2, and the volumes on
-# them.
-disk-health = ["packages", "monitor"]
-# The programs the network reaches, the firewall and the SSH server.
-protection = ["packages", "dep:okapi-rules"]
-# What waits for an update, read from those daemons.
-updates = ["packages", "dep:jiff", "dep:okapi-rules"]
-# The programs started with the session, read from their `autostart` files.
-startup = ["dep:flate2", "dep:okapi-platform", "dep:okapi-rules", "dep:thiserror", "dep:tracing"]
-# The applications installed and their space (deb, snap, flatpak).
-apps = [
-    "disk-usage",
-    "packages",
-    "dep:jiff",
-    "dep:okapi-engine",
-    "dep:okapi-rules",
-    "dep:png",
-    "dep:regex",
-    "dep:resvg",
-    "dep:serde",
-    "dep:serde_json",
-]
-
-[[example]]
-name = "disk_health"
-required-features = ["disk-health"]
-
-[[example]]
-name = "disk_usage"
-required-features = ["disk-usage"]
-
-[[example]]
-name = "duplicates"
-required-features = ["duplicates"]
-
-[[example]]
-name = "large_files"
-required-features = ["large-files"]
-
-[[example]]
-name = "monitor"
-required-features = ["monitor"]
-
-[[example]]
-name = "packages"
-required-features = ["packages"]
-
-[[example]]
-name = "protection"
-required-features = ["protection"]
-
-[[example]]
-name = "startup"
-required-features = ["startup"]
-
-[[example]]
-name = "trash_bin"
-required-features = ["trash-bin"]
-
-[[example]]
-name = "unneeded"
-required-features = ["apps"]
 
 [lints]
 workspace = true

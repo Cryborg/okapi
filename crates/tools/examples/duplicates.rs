@@ -1,8 +1,8 @@
-//! Searches folders for copies and prints the largest groups, how long it
-//! took and the memory the process holds: `cargo run --release -p
-//! okapi-tools --features duplicates --example duplicates -- <folder>...`
-//! (the home folder without one). A development tool: it reads, it never
-//! removes. One thread reads unless `THREADS` says otherwise.
+//! Searches folders for copies and prints the largest groups, how long it took
+//! and the memory the process holds: `cargo run --release -p okapi-tools
+//! --example duplicates -- <folder>...` (the home folder without one). A
+//! development tool: it reads, it never removes. One thread reads unless
+//! `THREADS` says otherwise.
 #![expect(
     clippy::print_stdout,
     clippy::unwrap_used,

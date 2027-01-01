@@ -43,6 +43,8 @@ CLEAN_TIMEOUT_SECONDS = 300
 LIST_TOP_STEPS = 50
 LIST_PAGE_STEPS = 3
 LIST_PAGES = 40
+# At least as many notches as the tallest row has lines to show.
+ROW_STEPS = 4
 LIST_SETTLE_SECONDS = 0.5
 # A page may show no new line (a tall description): only this many in a row end the list.
 LIST_IDLE_PAGES = 3
@@ -157,14 +159,29 @@ def rows(bench: Bench) -> dict[str, dict]:
     raise ScenarioFailure(f"the results never ended after {LIST_PAGES} pages")
 
 
+def index_for(bench: Bench, label: str, group: str) -> int | None:
+    """Which of the buttons `label` on screen is `group`'s, which its description names."""
+    return next((index for index, node in enumerate(bench.ui.find(label, role=BUTTON))
+                 if node.get("description") == group), None)
+
+
 def press_for(bench: Bench, label: str, group: str) -> None:
-    """Clicks the button `label` of `group`, which its description names:
+    """Clicks the button `label` of `group`, the list scrolled until it shows:
     `SAFE` and `WHAT_GOES` (every group has both), `COPY` (a maintenance done by hand)."""
-    for index, node in enumerate(bench.ui.find(label, role=BUTTON)):
-        if node.get("description") == group:
-            bench.ui.click(label, role=BUTTON, index=index)
-            return
-    raise ScenarioFailure(f"no « {label} » for {group}")
+    index = index_for(bench, label, group)
+    if index is None:
+        # The box of a group may show at the list's foot without its buttons, below it.
+        row(bench, group)
+        place = bench.ui.center(bench.ui.node(RESULTS_LIST, role="list-box"))
+        for _ in range(ROW_STEPS):
+            bench.scroll_at(*place, 1)
+            time.sleep(LIST_SETTLE_SECONDS)
+            index = index_for(bench, label, group)
+            if index is not None:
+                break
+    if index is None:
+        raise ScenarioFailure(f"no « {label} » for {group}")
+    bench.ui.click(label, role=BUTTON, index=index)
 
 
 def check_groups(bench: Bench, *groups: str) -> None:

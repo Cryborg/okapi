@@ -19,7 +19,7 @@ PACKAGE = "okapi-slow"
 NEW_VERSION = "2.0"
 SYSTEM_BUTTON = "^Mettre à jour Système"
 CLOSING_HARMLESS = "Fermer Okapi n'arrête pas la mise à jour."
-# Longer than GNOME waits before it says that a window does not answer (5 s).
+# Longer than GNOME and Cinnamon wait before they say that a window does not answer (5 s).
 CONFIGURING_SECONDS = 25
 CLOSED_SECONDS = 8
 INSTALL_TIMEOUT_SECONDS = 120
@@ -50,7 +50,7 @@ def run(bench: Bench) -> None:
     bench.screenshot("fenetre-fermee")
     shell = bench.shell.tree()
     bench.check(bool(said) and okapi_runs(bench) and "répond" not in shell,
-                "MAJ-014: the window is gone, Okapi still runs and GNOME says nothing of it")
+                "MAJ-014: the window is gone, Okapi still runs and the desktop says nothing of it")
     bench.check(common.deb_version(bench, PACKAGE) == NEW_VERSION and not update_lines(bench),
                 "MAJ-014: the window was closed before the end: dpkg at work, no history line yet")
 

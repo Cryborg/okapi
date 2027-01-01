@@ -327,7 +327,7 @@ def run(bench: Bench) -> None:
     plant(bench)
     # Named after its link by the kernel.
     bench.user(f"ln -s /usr/bin/python3 {common.shell_path(f'~/{BURSTS}')}")
-    common.open_in_scope(bench, common.scope_unit(BURSTS), [common.expand_home(bench, f"~/{BURSTS}"), "-c", BURSTS_CODE])
+    common.open_in_scope(bench, bench.desktop.scope_unit(BURSTS), [common.expand_home(bench, f"~/{BURSTS}"), "-c", BURSTS_CODE])
     orca = Orca(bench)
     bench.launch_app()
     for screen in SCREENS:

@@ -1,6 +1,6 @@
 """Applications: a deb's uninstallation cancelled while the password is asked, or while another installation runs.
 
-Fake packages, no network. Cancelled while GNOME's dialog asks for the
+Fake packages, no network. Cancelled while the desktop's dialog asks for the
 password, the removal stops once the dialog is closed, or once the password is
 given; PackageKit, which a cancel sent before polkit's answer kills, still
 runs. Cancelled while it waits for dpkg's lock, it ends as cancelled, never as

@@ -3,7 +3,7 @@
 Old files planted where three groups of the administrator look (crash reports,
 APT's logs, core dumps that only root may read). The banner counts the groups
 that wait for the rights (ADM-002), the core dumps' line among them, never
-checked (ADM-014). With a password asked: the step shown while GNOME's dialog
+checked (ADM-014). With a password asked: the step shown while the desktop's dialog
 is open, the request cancelled in the interface then the dialog closed
 (ADM-003, ADM-006), the dialog closed alone (ADM-004). Polkit refusing once
 the analysis is done (ADM-005), then before it: nothing that needs the rights
@@ -113,7 +113,7 @@ def password_cancelled(bench: Bench) -> None:
     bench.shell.wait(_admin.CANCEL, role="button", timeout=_admin.RIGHTS_TIMEOUT_SECONDS)
     bench.screenshot("mot-de-passe")
     bench.check(bool(bench.ui.find(_admin.CANCEL, role="button")),
-                "ADM-003: while GNOME's dialog asks the password, the banner says so and « Annuler » is offered")
+                "ADM-003: while the desktop's dialog asks the password, the banner says so and « Annuler » is offered")
     bench.ui.click(_admin.CANCEL, role="button")
     said = _admin.wait_banner(bench, re.escape(CANCELLING))
     bench.check(said == CANCELLING, "ADM-006: cancelled in the interface during the dialog, it waits for the dialog")
@@ -129,7 +129,7 @@ def password_cancelled(bench: Bench) -> None:
     said = _admin.wait_banner(bench, _admin.STILL_WAITING)
     bench.screenshot("fenetre-fermee")
     bench.check(said.startswith(DISMISSED) and _admin.waiting(said) > 0,
-                f"ADM-004: GNOME's dialog closed, the authentication is said cancelled, the groups still wait ({said!r})")
+                f"ADM-004: the desktop's dialog closed, the authentication is said cancelled, the groups still wait ({said!r})")
     bench.check(accepted(bench) == before, "ADM-004, ADM-006: no request reached the helper")
 
 

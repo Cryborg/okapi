@@ -13,8 +13,9 @@ from typing import Any
 
 from . import config
 from .bench import ROOT, Bench, Elevation, Outcome, ScenarioFailure
+from .desktop import escaped
 
-__all__ = ["FLATPAK_SCOPE", "GNOME_SCOPE", "OWN_SCOPE", "ROOT", "WAITING_PROGRAM", "BusCall", "Elevation", "Files",
+__all__ = ["FLATPAK_SCOPE", "OWN_SCOPE", "ROOT", "WAITING_PROGRAM", "BusCall", "Elevation", "Files",
            "Outcome", "Package", "Runtime", "Snap", "bind_mount", "build_deb", "build_snap", "bus_calls", "bus_names",
            "check_gone", "check_kept", "cli", "cli_json", "close_fake_browser", "deb_installed", "deb_status", "deb_version",
            "enable_pam_tmpdir", "expand_home", "has_snapd", "helper", "helper_answer", "hide_packagekit", "hold_lock",
@@ -109,7 +110,6 @@ SNAP_BASE = "okapi-vm-base"
 # What snap-confine mounts the host's over, or creates, in an application's base.
 SNAP_BASE_FOLDERS = ("bin", "dev", "etc", "home", "lib", "lib64", "media", "mnt", "opt", "proc", "root", "run",
                      "snap", "srv", "sys", "tmp", "usr", "var")
-GNOME_SCOPE = "gnome-"
 FLATPAK_SCOPE = "flatpak-"
 OWN_SCOPE = ""
 SCOPE_POLLS = 50
@@ -776,18 +776,17 @@ def close_fake_browser(bench: Bench) -> None:
     bench.log("fake browser closed")
 
 
-def scope_unit(launcher_id: str, *, kind: str = GNOME_SCOPE, number: int = 1) -> str:
-    """The name of a scope as an application's launch gives it: `app-gnome-<id>-<n>.scope`
-    by GNOME (`GNOME_SCOPE`), `app-flatpak-<id>-<n>.scope` by flatpak (`FLATPAK_SCOPE`),
-    `app-<id>-<n>.scope` by an application itself (`OWN_SCOPE`, Chromium's second one)."""
-    escaped = launcher_id.replace("-", "\\x2d")
-    return f"app-{kind}{escaped}-{number}.scope"
+def scope_unit(launcher_id: str, *, kind: str, number: int = 1) -> str:
+    """The name of a scope that no desktop makes (theirs: `bench.desktop.scope_unit`):
+    `app-flatpak-<id>-<n>.scope` by flatpak (`FLATPAK_SCOPE`), `app-<id>-<n>.scope`
+    by an application itself (`OWN_SCOPE`, Chromium's second one)."""
+    return f"app-{kind}{escaped(launcher_id)}-{number}.scope"
 
 
 def open_in_scope(bench: Bench, unit: str, command: Sequence[str],
                   environment: dict[str, str] | None = None) -> None:
     """Runs `command` in a scope of the administrator's systemd named `unit`, as
-    GNOME starts an application, left running after this returns."""
+    the desktop starts an application, left running after this returns."""
     line = shlex.join(["systemd-run", "--user", "--scope", "--quiet", f"--unit={unit}",
                        *(f"--setenv={name}={value}" for name, value in (environment or {}).items()), *command])
     bench.user(f"setsid --fork {line} </dev/null >/dev/null 2>&1")

@@ -1,6 +1,6 @@
 """Applications: an open application closed by its scopes before it goes, and only those.
 
-Fake applications run in scopes named as GNOME, flatpak or Chromium name
+Fake applications run in scopes named as the desktop, flatpak or Chromium name
 theirs. Okapi sends SIGTERM to each of the application's own, SIGKILL only
 when asked to force, never to another application's, and never to the scope
 it runs in itself; the session bus shows each call it makes to systemd
@@ -64,7 +64,7 @@ def check_bus(bench: Bench, okapi: set[str], wanted: dict[str, set[str]]) -> Non
 
 
 def closes_on_sigterm(bench: Bench) -> str:
-    scope = common.scope_unit(SIMPLE.name)
+    scope = bench.desktop.scope_unit(SIMPLE.name)
     common.open_in_scope(bench, scope, [SIMPLE.executable])
     apps.ask_uninstall(bench, SIMPLE.name)
     bench.check(f"{SIMPLE.name} est ouverte : Okapi va la fermer. Enregistrez d'abord votre travail." in apps.labels(bench),
@@ -78,7 +78,7 @@ def closes_on_sigterm(bench: Bench) -> str:
 
 
 def forced(bench: Bench) -> str:
-    scope = common.scope_unit(STUBBORN.name)
+    scope = bench.desktop.scope_unit(STUBBORN.name)
     common.open_in_scope(bench, scope, [STUBBORN.executable])
     apps.ask_uninstall(bench, STUBBORN.name)
     apps.confirm(bench, apps.CLOSE_AND_UNINSTALL)
@@ -105,9 +105,9 @@ def forced(bench: Bench) -> str:
 
 
 def every_scope_of_its_own(bench: Bench) -> tuple[str, str]:
-    first = common.scope_unit(BROWSER.name, number=11)
+    first = bench.desktop.scope_unit(BROWSER.name, number=11)
     second = common.scope_unit(BROWSER.hidden_launchers[0], kind=common.OWN_SCOPE, number=12)
-    other = common.scope_unit(BYSTANDER.name, number=13)
+    other = bench.desktop.scope_unit(BYSTANDER.name, number=13)
     for unit, package in ((first, BROWSER), (second, BROWSER), (other, BYSTANDER)):
         common.open_in_scope(bench, unit, [package.executable])
     apps.uninstall(bench, BROWSER.name, button=apps.CLOSE_AND_UNINSTALL)
@@ -118,9 +118,9 @@ def every_scope_of_its_own(bench: Bench) -> tuple[str, str]:
 
 
 def flatpak_scopes(bench: Bench) -> str:
-    """A flatpak runs in `app-flatpak-*`; a GNOME scope of the same id is not it."""
+    """A flatpak runs in `app-flatpak-*`; a desktop's scope of the same id is not it."""
     own = common.scope_unit(FLATPAK_APP, kind=common.FLATPAK_SCOPE, number=21)
-    lookalike = common.scope_unit(FLATPAK_APP, number=22)
+    lookalike = bench.desktop.scope_unit(FLATPAK_APP, number=22)
     for unit in (own, lookalike):
         common.open_in_scope(bench, unit, ["sleep", "infinity"])
     apps.uninstall(bench, FLATPAK_NAME, apps.FLATPAK, query=FLATPAK_APP, button=apps.CLOSE_AND_UNINSTALL)
@@ -134,7 +134,7 @@ def flatpak_scopes(bench: Bench) -> str:
 def okapi_in_its_scope(bench: Bench) -> None:
     """INV-406: Okapi started from the terminal it is asked to uninstall, in its scope."""
     bench.stop_app()
-    scope = common.scope_unit(TERMINAL.name, number=31)
+    scope = bench.desktop.scope_unit(TERMINAL.name, number=31)
     okapi = f"{config.GUEST_BINARIES}/okapi-app"
     command = f"{shlex.quote(TERMINAL.executable)} & exec {shlex.quote(okapi)}"
     environment = {**bench.desktop.display, **bench.okapi_environment()}

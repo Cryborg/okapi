@@ -154,8 +154,9 @@ def by_hand(bench: Bench, shown: dict[str, dict]) -> None:
     fields, copied = {}, {}
     for group in BY_HAND:
         cleaner.row(bench, group)
-        fields |= {node.get("description", ""): node.get("text") for node in bench.ui.find(COMMAND_FIELD)}
+        # Scrolls down to the button, on the field's own line, if the row is cut at the list's foot.
         cleaner.press_for(bench, cleaner.COPY, group)
+        fields |= {node.get("description", ""): node.get("text") for node in bench.ui.find(COMMAND_FIELD)}
         copied[group] = bench.clipboard()
     bench.check(fields == {group: command for group, (command, _, _) in BY_HAND.items()},
                 f"RGL-018: « {COMMAND_FIELD} » holds `uv cache prune` and `pnpm store prune` ({fields})")

@@ -53,7 +53,7 @@ def push_to_swap(bench: Bench) -> None:
     # Named after its link by the kernel.
     bench.user(f"ln -s /usr/bin/python3 {common.shell_path(SWAPPED_PROGRAM)}")
     fill = f"import time; held = b'x' * ({SWAPPED_MEGABYTES} << 20); time.sleep(3600)"
-    common.open_in_scope(bench, common.scope_unit(SWAPPED), [common.expand_home(bench, SWAPPED_PROGRAM), "-c", fill])
+    common.open_in_scope(bench, bench.desktop.scope_unit(SWAPPED), [common.expand_home(bench, SWAPPED_PROGRAM), "-c", fill])
     wait_for_status(bench, "VmRSS", SWAPPED_MEGABYTES * 1024)
     # A limit (`MemoryHigh`) set now would move nothing: the program sleeps, and asks for no more memory.
     group = bench.user(f"sed -n 's/^0:://p' /proc/$(pgrep -x {SWAPPED})/cgroup").strip()
@@ -67,7 +67,7 @@ def run(bench: Bench) -> None:
     # Named after its file: a copy of the shell, looping.
     bench.user(f"cp /bin/dash {common.shell_path(BUSY_PROGRAM)}")
     program = common.expand_home(bench, BUSY_PROGRAM)
-    common.open_in_scope(bench, common.scope_unit(BUSY), [program, "-c", "while :; do :; done"])
+    common.open_in_scope(bench, bench.desktop.scope_unit(BUSY), [program, "-c", "while :; do :; done"])
     processors = int(bench.user("nproc"))
     bench.launch_app()
 

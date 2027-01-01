@@ -20,7 +20,7 @@ from __future__ import annotations
 import shlex
 import time
 
-from okapivm import common
+from okapivm import common, config
 from okapivm.bench import Bench
 from scenarios import _updates as updates
 
@@ -64,10 +64,6 @@ def item(name: str, kind: str) -> str:
 
 def lines(bench: Bench) -> list[str]:
     return [node["name"] for node in bench.ui.find(pattern=f", .*, version {NEW_VERSION}$", role="list-item")]
-
-
-def lists_date(bench: Bench) -> int:
-    return int(bench.root(f"stat --format=%Y {updates.apt_stamp(bench)}"))
 
 
 def open_again(bench: Bench) -> None:
@@ -131,13 +127,13 @@ def widget(bench: Bench) -> None:
 
 def search(bench: Bench) -> None:
     """MAJ-001."""
-    stamp = lists_date(bench)
+    stamp = updates.lists_date(bench)
     bench.advance_clock(60)
     read = updates.search_now(bench, pattern=r"^\d+ mises à jour, dont 1 de sécurité, recherché à l'instant$")
     bench.screenshot("recherche")
-    refreshed = lists_date(bench)
+    refreshed = updates.lists_date(bench)
     bench.check(read.get("refresh") == "Done"
-                and (refreshed > stamp or not bench.machine.home.system.stamps_each_download),
+                and (refreshed > stamp or bench.machine.home.system.apt_stamp == config.DAILY_STAMP),
                 f"MAJ-001: « Rechercher maintenant » downloads the lists again ({read}, stamp {stamp} → {refreshed})")
     bench.check(read.get("updates") == len(given(bench)) and read.get("security") == 1
                 and read.get("blocked") == int(HELD in given(bench)),
@@ -188,7 +184,7 @@ def old_lists(bench: Bench) -> None:
     read = updates.wait_event(bench, mark, updates.SYSTEM_READ)
     badge = bench.ui.wait(pattern="^Liste du ", role="label")
     bench.screenshot("listes-anciennes")
-    age = int(bench.root("date +%s")) - lists_date(bench)
+    age = int(bench.root("date +%s")) - updates.lists_date(bench)
     bench.check(bool(badge) and read.get("refresh") == "NotAsked" and age > OLD_LISTS_AFTER_SECONDS,
                 f"MAJ-003: lists {age // DAY_SECONDS} days old are said of their date "
                 f"({[node['name'] for node in badge]}), not downloaded at opening")

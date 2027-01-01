@@ -18,23 +18,32 @@ SEARCH_TIMEOUT_SECONDS = 120
 POLL_SECONDS = 0.5
 
 
-def apt_stamp(bench: Bench) -> str:
-    """The file whose date is that of APT's lists."""
-    name = "update-success-stamp" if bench.machine.home.system.stamps_each_download else "update-stamp"
-    return f"{APT_STAMPS}/{name}"
+def lists_date(bench: Bench) -> int:
+    """When APT's lists were downloaded: the date of the system's stamp, or
+    without one, when the archive that answered longest ago did."""
+    stamp = bench.machine.home.system.apt_stamp
+    if stamp:
+        return int(bench.root(f"stat --format=%Y {APT_STAMPS}/{stamp}"))
+    return min(map(int, bench.root(f"stat --format=%Z {common.APT_LISTS}/*Release").split()))
 
 
 def prepare(bench: Bench, *installed: common.Package) -> None:
-    """Ubuntu's repositories out of the way, `installed` built and installed,
+    """The distribution's repositories out of the way, `installed` built and installed,
     and the updates asked of PackageKit and snapd granted without a password."""
     common.set_distribution_sources_aside(bench)
+    bench.root("apt-get update")
     # Without a source, `apt-get update` leaves the image's date on the lists:
     # past a week, Okapi no longer says that all is up to date.
-    bench.root(f"apt-get update && touch {apt_stamp(bench)}")
+    stamp = bench.machine.home.system.apt_stamp
+    if stamp:
+        bench.root(f"touch {APT_STAMPS}/{stamp}")
     for package in installed:
         common.build_deb(bench, package)
     if installed:
         common.install_deb(bench, *installed)
+        if not stamp:
+            # Lists that date themselves: those of a suite that offers nothing new.
+            common.publish_apt_repository(bench, *installed)
     bench.set_elevation(common.Elevation.WITHOUT_PASSWORD, config.UPDATE_ACTIONS)
 
 

@@ -23,7 +23,7 @@ ON = "^Pare-feu, bon, ufw actif$"
 
 
 def listen(bench: Bench, address: str, port: int) -> None:
-    unit = common.scope_unit("okapi-vm-server", number=port)
+    unit = bench.desktop.scope_unit("okapi-vm-server", number=port)
     common.open_in_scope(bench, unit, ["python3", "-m", "http.server", "--bind", address, str(port)])
 
 

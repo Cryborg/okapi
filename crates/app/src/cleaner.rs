@@ -100,7 +100,7 @@ pub mod docker;
 mod rights;
 
 pub(crate) use cleaning::line_shown;
-pub(crate) use rights::problem_of_key;
+pub(crate) use rights::problem_shown;
 
 /// One analysis to run.
 #[derive(Debug)]

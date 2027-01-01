@@ -15,7 +15,7 @@ use okapi_engine::{
 use okapi_helper::{Operation, OutcomeAnswer, Reply, ReplyError};
 use okapi_rules::{RuleSet, TemplateVariables};
 use okapi_store::{
-    AdminRecord, History, HistoryEntry, HistoryOutcome, Opened, OperationEnd, seconds,
+    AdminReason, AdminRecord, History, HistoryEntry, HistoryOutcome, Opened, OperationEnd, seconds,
 };
 use slint::ComponentHandle as _;
 
@@ -517,43 +517,43 @@ fn prune_last(
 }
 
 /// What root's part gave the cleaning: what became of each of its entries,
-/// and why it was not done to its end, if it was not (`RightsProblem::None`
-/// when it was). A cancellation leaves entries: never done to its end, what
+/// and why it was not done to its end, if it was not (none when it
+/// was). A cancellation leaves entries: never done to its end, what
 /// it removed before is in its outcomes. A run whose end is unknown may have
 /// removed entries: said so. Root is only asked for groups its scan offered
 /// without a word: one it says something about now (withheld, or walked
 /// only in part) changed since, and was not cleaned whole.
-fn admin_part(admin: &AdminDone) -> (&[OutcomeAnswer], ui::RightsProblem) {
+fn admin_part(admin: &AdminDone) -> (&[OutcomeAnswer], Option<AdminReason>) {
     match admin {
         Ok(Reply::Answer(answer)) => {
             let outcomes = answer.outcomes().unwrap_or_default();
             let stops = answer.stops();
-            let problem = if stops.iter().any(|stop| stop != Stop::Cancelled.key()) {
-                ui::RightsProblem::Stopped
+            let reason = if stops.iter().any(|stop| stop != Stop::Cancelled.key()) {
+                Some(AdminReason::Stopped)
             } else if !stops.is_empty() {
-                ui::RightsProblem::Cancelled
+                Some(AdminReason::Cancelled)
             } else if answer
                 .issues()
                 .iter()
                 .any(|issue| !issue.targets().is_empty())
             {
                 // A stop is an issue of no target, said by the stops.
-                ui::RightsProblem::Changed
+                Some(AdminReason::Changed)
             } else {
-                ui::RightsProblem::None
+                None
             };
-            (outcomes, problem)
+            (outcomes, reason)
         }
-        Ok(Reply::Refused(refusal)) => (&[], rights::refusal_problem(refusal)),
-        Err(failure) if rights::ran_to_an_unknown_end(failure) => (&[], ui::RightsProblem::Unknown),
-        Err(failure) => (&[], rights::problem_of(failure)),
+        Ok(Reply::Refused(refusal)) => (&[], Some(rights::refusal_reason(refusal))),
+        Err(failure) if rights::ran_to_an_unknown_end(failure) => (&[], Some(AdminReason::Unknown)),
+        Err(failure) => (&[], Some(rights::reason_of(failure))),
     }
 }
 
 /// Whether root's part was done to its end: the one rule of the history
 /// line, the steps and the receipt.
 fn admin_done(admin: &AdminDone) -> bool {
-    admin_part(admin).1 == ui::RightsProblem::None
+    admin_part(admin).1.is_none()
 }
 
 /// What a cleaning gave, its line added to `history` first
@@ -592,24 +592,23 @@ fn write_history(
 ) -> HistoryWrite {
     // Said even when no history is kept.
     let admin = admin.map(|admin| {
-        let (outcomes, problem) = admin_part(admin);
-        if problem != ui::RightsProblem::None {
+        let (outcomes, reason) = admin_part(admin);
+        if let Some(reason) = reason {
             tracing::warn!(
-                ?problem,
+                ?reason,
                 outcomes = outcomes.len(),
                 "root's part of the cleaning not done to its end"
             );
         }
-        (outcomes, problem)
+        (outcomes, reason)
     });
     let Some(mut history) = history else {
         return HistoryWrite::Unavailable;
     };
-    let (admin_outcomes, admin_record) = admin.map_or((&[][..], None), |(outcomes, problem)| {
-        let done = problem == ui::RightsProblem::None;
+    let (admin_outcomes, admin_record) = admin.map_or((&[][..], None), |(outcomes, reason)| {
         let record = AdminRecord {
-            done,
-            reason: (!done).then(|| rights::problem_key(problem).to_owned()),
+            done: reason.is_none(),
+            reason,
         };
         (outcomes, Some(record))
     });
@@ -1123,11 +1122,9 @@ impl CleanerScreen {
                     done.receipt.stops().iter().filter_map(stop_shown).collect(),
                 );
                 show_receipt(&shown_to, &state.receipt_model, receipt);
-                shown_to.set_receipt_rights(
-                    done.admin
-                        .as_ref()
-                        .map_or(ui::RightsProblem::None, |admin| admin_part(admin).1),
-                );
+                shown_to.set_receipt_rights(rights::problem_shown(
+                    done.admin.as_ref().and_then(|admin| admin_part(admin).1),
+                ));
                 shown_to.set_history(match done.history {
                     HistoryWrite::Recorded => ui::HistoryState::Recorded,
                     HistoryWrite::Failed => ui::HistoryState::Failed,
@@ -1137,11 +1134,9 @@ impl CleanerScreen {
                 show(&state.receipt_model, Vec::new());
                 show(&state.stop_model, Vec::new());
                 // Its thread died: root's part, if any, may have removed entries.
-                shown_to.set_receipt_rights(if cleaning.had_admin {
-                    ui::RightsProblem::Unknown
-                } else {
-                    ui::RightsProblem::None
-                });
+                shown_to.set_receipt_rights(rights::problem_shown(
+                    cleaning.had_admin.then_some(AdminReason::Unknown),
+                ));
                 shown_to.set_ending(ui::CleanEnding::Interrupted);
                 shown_to.set_history(ui::HistoryState::NotWritten);
             }
@@ -1275,7 +1270,7 @@ fn receipt_of(
     {
         tracing::error!("an identifier of another report reached the cleaning");
     }
-    let (admin_outcomes, problem) = admin.map_or((&[][..], ui::RightsProblem::None), admin_part);
+    let (admin_outcomes, reason) = admin.map_or((&[][..], None), admin_part);
     let facts: Vec<OutcomeFacts> = admin_outcomes
         .iter()
         .map(OutcomeFacts::of_helper)
@@ -1284,14 +1279,14 @@ fn receipt_of(
     // Stopped when nothing could be done: a part stopped or failed, and no
     // part touched anything. Root's part whose end is unknown may have
     // removed entries: never "nothing was touched".
-    let unknown = problem == ui::RightsProblem::Unknown;
+    let unknown = reason == Some(AdminReason::Unknown);
     // What the prune did, as the history line keeps it: one that ended
     // unknown may have removed caches, and leaves what was freed unknown.
     let prune_end = docker.map(|docker| docker.record().end);
     let prune_unknown = prune_end.is_some_and(OperationEnd::leaves_freed_unknown);
     let may_have_pruned = prune_end.is_some_and(OperationEnd::may_have_removed);
     let failed = !receipt.stops().is_empty()
-        || problem != ui::RightsProblem::None
+        || reason.is_some()
         || docker.is_some_and(|docker| !docker.is_done());
     let mut shown = Receipt::new(
         failed && !unknown && !may_have_pruned && facts.is_empty(),
@@ -1310,8 +1305,8 @@ fn receipt_of(
         // history line says, whatever Docker did after.
         shown.ending = Ending::Stopped;
     } else if matches!(
-        problem,
-        ui::RightsProblem::Dismissed | ui::RightsProblem::Cancelled
+        reason,
+        Some(AdminReason::Dismissed | AdminReason::Cancelled)
     ) || matches!(
         docker,
         Some(Pruning::NotAsked | Pruning::Failed(okapi_tools::docker::DockerError::Cancelled))

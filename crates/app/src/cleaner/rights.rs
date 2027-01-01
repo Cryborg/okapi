@@ -19,6 +19,7 @@ use okapi_helper::{
     request_line,
 };
 use okapi_rules::{Language, RuleSet};
+use okapi_store::AdminReason;
 use slint::ComponentHandle as _;
 
 use super::{CANCEL_WAIT, CleanerScreen, Inputs, Problem, Running, Task, WATCH_EVERY};
@@ -326,16 +327,16 @@ const fn cancelling(launched: bool) -> ui::RightsStep {
     }
 }
 
-/// Why the rights, or the administrator's part of a cleaning, gave nothing,
-/// as the window says it.
-pub(super) fn problem_of(failure: &ElevationFailure) -> ui::RightsProblem {
+/// Why the rights, or the administrator's part of a cleaning, gave
+/// nothing.
+pub(super) fn reason_of(failure: &ElevationFailure) -> AdminReason {
     match failure {
-        ElevationFailure::Cancelled => ui::RightsProblem::Cancelled,
-        ElevationFailure::NotInstalled => ui::RightsProblem::NotInstalled,
-        ElevationFailure::Reply(ReplyError::NotAuthorized) => ui::RightsProblem::NotAuthorized,
-        ElevationFailure::Reply(ReplyError::Dismissed) => ui::RightsProblem::Dismissed,
+        ElevationFailure::Cancelled => AdminReason::Cancelled,
+        ElevationFailure::NotInstalled => AdminReason::NotInstalled,
+        ElevationFailure::Reply(ReplyError::NotAuthorized) => AdminReason::NotAuthorized,
+        ElevationFailure::Reply(ReplyError::Dismissed) => AdminReason::Dismissed,
         ElevationFailure::Reply(ReplyError::OtherVersion { version }) => {
-            outdated_problem(OutOfDate::by_protocol(*version))
+            outdated_reason(OutOfDate::by_protocol(*version))
         }
         ElevationFailure::Unlaunchable { .. }
         | ElevationFailure::Unwatched { .. }
@@ -345,7 +346,7 @@ pub(super) fn problem_of(failure: &ElevationFailure) -> ui::RightsProblem {
             | ReplyError::Killed
             | ReplyError::UnexpectedCode { .. }
             | ReplyError::Unreadable { .. },
-        ) => ui::RightsProblem::Failed,
+        ) => AdminReason::Failed,
     }
 }
 
@@ -368,78 +369,34 @@ pub(super) const fn ran_to_an_unknown_end(failure: &ElevationFailure) -> bool {
 
 /// Why a refusal of the helper gave nothing: a helper of another version
 /// does not know the request, or the targets of these rules.
-pub(super) fn refusal_problem(refusal: &RefusalAnswer) -> ui::RightsProblem {
+pub(super) fn refusal_reason(refusal: &RefusalAnswer) -> AdminReason {
     refusal
         .out_of_date()
-        .map_or(ui::RightsProblem::Failed, outdated_problem)
+        .map_or(AdminReason::Failed, outdated_reason)
 }
 
-const fn outdated_problem(out_of_date: OutOfDate) -> ui::RightsProblem {
+const fn outdated_reason(out_of_date: OutOfDate) -> AdminReason {
     match out_of_date {
-        OutOfDate::Helper => ui::RightsProblem::Outdated,
-        OutOfDate::Caller => ui::RightsProblem::AppOutdated,
+        OutOfDate::Helper => AdminReason::Outdated,
+        OutOfDate::Caller => AdminReason::AppOutdated,
     }
 }
 
-/// The stable name of why the administrator's part was not done, for the
-/// history.
-pub(super) const fn problem_key(problem: ui::RightsProblem) -> &'static str {
-    match problem {
-        ui::RightsProblem::None => "none",
-        ui::RightsProblem::Cancelled => "cancelled",
-        ui::RightsProblem::Dismissed => "authDismissed",
-        ui::RightsProblem::NotAuthorized => "notAuthorized",
-        ui::RightsProblem::NotInstalled => "notInstalled",
-        ui::RightsProblem::Outdated => "outdated",
-        ui::RightsProblem::AppOutdated => "appOutdated",
-        ui::RightsProblem::Failed => "failed",
-        ui::RightsProblem::Stopped => "stopped",
-        ui::RightsProblem::Changed => "changed",
-        ui::RightsProblem::Unknown => "unknown",
+/// `reason` as the window says it, none when there is nothing to say.
+pub(crate) const fn problem_shown(reason: Option<AdminReason>) -> ui::RightsProblem {
+    match reason {
+        None => ui::RightsProblem::None,
+        Some(AdminReason::Cancelled) => ui::RightsProblem::Cancelled,
+        Some(AdminReason::Dismissed) => ui::RightsProblem::Dismissed,
+        Some(AdminReason::NotAuthorized) => ui::RightsProblem::NotAuthorized,
+        Some(AdminReason::NotInstalled) => ui::RightsProblem::NotInstalled,
+        Some(AdminReason::Outdated) => ui::RightsProblem::Outdated,
+        Some(AdminReason::AppOutdated) => ui::RightsProblem::AppOutdated,
+        Some(AdminReason::Failed) => ui::RightsProblem::Failed,
+        Some(AdminReason::Stopped) => ui::RightsProblem::Stopped,
+        Some(AdminReason::Changed) => ui::RightsProblem::Changed,
+        Some(AdminReason::Unknown) => ui::RightsProblem::Unknown,
     }
-}
-
-/// Every reason, each at its place in [`PROBLEMS`] (`problem_place` makes
-/// the compiler name a reason left out).
-const PROBLEMS: [ui::RightsProblem; 11] = [
-    ui::RightsProblem::None,
-    ui::RightsProblem::Cancelled,
-    ui::RightsProblem::Dismissed,
-    ui::RightsProblem::NotAuthorized,
-    ui::RightsProblem::NotInstalled,
-    ui::RightsProblem::Outdated,
-    ui::RightsProblem::Failed,
-    ui::RightsProblem::Stopped,
-    ui::RightsProblem::Changed,
-    ui::RightsProblem::Unknown,
-    ui::RightsProblem::AppOutdated,
-];
-
-/// Where `problem` is in [`PROBLEMS`]; a reason added to the enumeration
-/// fails to compile here until it is placed there too.
-#[cfg(test)]
-const fn problem_place(problem: ui::RightsProblem) -> usize {
-    match problem {
-        ui::RightsProblem::None => 0,
-        ui::RightsProblem::Cancelled => 1,
-        ui::RightsProblem::Dismissed => 2,
-        ui::RightsProblem::NotAuthorized => 3,
-        ui::RightsProblem::NotInstalled => 4,
-        ui::RightsProblem::Outdated => 5,
-        ui::RightsProblem::Failed => 6,
-        ui::RightsProblem::Stopped => 7,
-        ui::RightsProblem::Changed => 8,
-        ui::RightsProblem::Unknown => 9,
-        ui::RightsProblem::AppOutdated => 10,
-    }
-}
-
-/// The reason a history names by `key` ([`problem_key`]); `None` for a name
-/// this version does not know.
-pub(crate) fn problem_of_key(key: &str) -> Option<ui::RightsProblem> {
-    PROBLEMS
-        .into_iter()
-        .find(|problem| problem_key(*problem) == key)
 }
 
 impl CleanerScreen {
@@ -496,7 +453,7 @@ impl CleanerScreen {
             Ok(running) => running,
             Err(error) => {
                 tracing::error!(%error, "rights thread not started");
-                self.show_rights(ui::RightsStep::Idle, ui::RightsProblem::Failed);
+                self.show_rights(ui::RightsStep::Idle, Some(AdminReason::Failed));
                 return;
             }
         };
@@ -508,7 +465,7 @@ impl CleanerScreen {
             cancelled_for: None,
         }));
         self.settle();
-        self.show_rights(ui::RightsStep::Preparing, ui::RightsProblem::None);
+        self.show_rights(ui::RightsStep::Preparing, None);
         self.watch_task();
     }
 
@@ -533,7 +490,7 @@ impl CleanerScreen {
             elevating.launched
         };
         tracing::info!(launched, "rights cancelled by the user");
-        self.show_rights(cancelling(launched), ui::RightsProblem::None);
+        self.show_rights(cancelling(launched), None);
     }
 
     /// Takes in where root's scan stands, then looks for its reply.
@@ -568,7 +525,7 @@ impl CleanerScreen {
             None => None,
         };
         if let Some(shown) = shown {
-            self.show_rights(shown, ui::RightsProblem::None);
+            self.show_rights(shown, None);
         }
         match received {
             Ok(scan) => self.end_elevation(scan),
@@ -583,7 +540,7 @@ impl CleanerScreen {
                     "rights cancelled before the helper was launched: given up"
                 );
                 if self.take_elevating().is_some() {
-                    self.close_rights(problem_of(&ElevationFailure::Cancelled));
+                    self.close_rights(Some(reason_of(&ElevationFailure::Cancelled)));
                 }
             }
             Err(TryRecvError::Empty) => {}
@@ -614,7 +571,7 @@ impl CleanerScreen {
             return;
         };
         let cancelled = elevating.running.cancel.is_cancelled();
-        let problem = {
+        let reason = {
             let mut state = self.0.borrow_mut();
             let held = state
                 .held
@@ -623,27 +580,27 @@ impl CleanerScreen {
             match held {
                 None => {
                     tracing::error!("root's scan of a report no longer held: nothing unlocked");
-                    ui::RightsProblem::Failed
+                    Some(AdminReason::Failed)
                 }
                 Some(held) => apply(held, scan, cancelled),
             }
         };
-        self.close_rights(problem);
+        self.close_rights(reason);
     }
 
-    /// Shows the rights over, saying `problem`, and the results as they are.
-    fn close_rights(&self, problem: ui::RightsProblem) {
+    /// Shows the rights over, saying `reason`, and the results as they are.
+    fn close_rights(&self, reason: Option<AdminReason>) {
         self.settle();
-        self.show_rights(ui::RightsStep::Idle, problem);
+        self.show_rights(ui::RightsStep::Idle, reason);
         self.show_results();
     }
 
     /// Shows where the rights stand.
-    fn show_rights(&self, step: ui::RightsStep, problem: ui::RightsProblem) {
+    fn show_rights(&self, step: ui::RightsStep, reason: Option<AdminReason>) {
         self.with_window(|window, _| {
             let cleaner = window.global::<ui::Cleaner>();
             cleaner.set_rights_step(step);
-            cleaner.set_rights_problem(problem);
+            cleaner.set_rights_problem(problem_shown(reason));
         });
     }
 }
@@ -653,22 +610,22 @@ impl CleanerScreen {
 /// age and exclusions it was asked with for root's cleaning; anything else
 /// changes nothing. None: the thread died, or the request was not sent.
 /// Gives what to say.
-fn apply(held: &mut super::Held, scan: Option<RootScan>, cancelled: bool) -> ui::RightsProblem {
+fn apply(held: &mut super::Held, scan: Option<RootScan>, cancelled: bool) -> Option<AdminReason> {
     let Some(RootScan { granted, reply }) = scan else {
-        return ui::RightsProblem::Failed;
+        return Some(AdminReason::Failed);
     };
     match reply {
         Err(failure) => {
             tracing::warn!(?failure, "rights not obtained");
-            problem_of(&failure)
+            Some(reason_of(&failure))
         }
-        Ok(Reply::Refused(refusal)) => refusal_problem(&refusal),
+        Ok(Reply::Refused(refusal)) => Some(refusal_reason(&refusal)),
         Ok(Reply::Answer(answer)) if !answer.stops().is_empty() => {
             tracing::warn!(stops = ?answer.stops(), cancelled, "root's scan stopped: nothing unlocked");
             if cancelled {
-                ui::RightsProblem::None
+                None
             } else {
-                ui::RightsProblem::Stopped
+                Some(AdminReason::Stopped)
             }
         }
         Ok(Reply::Answer(answer)) => {
@@ -697,7 +654,7 @@ fn apply(held: &mut super::Held, scan: Option<RootScan>, cancelled: bool) -> ui:
                 "rights obtained"
             );
             held.granted = Some(granted);
-            ui::RightsProblem::None
+            None
         }
     }
 }
@@ -1023,15 +980,6 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn every_reason_comes_back_from_the_name_the_history_keeps() {
-        for (place, problem) in PROBLEMS.into_iter().enumerate() {
-            assert_eq!(problem_place(problem), place, "{problem:?}");
-            assert_eq!(problem_of_key(problem_key(problem)), Some(problem));
-        }
-        assert_eq!(problem_of_key("odd"), None);
-    }
-
     fn inputs(minutes: Option<u64>, exclusions: &[&str]) -> Inputs {
         Inputs {
             variables: okapi_rules::TemplateVariables::new(),
@@ -1314,10 +1262,18 @@ mod tests {
 
     #[test]
     fn another_version_s_helper_names_the_older_of_the_two() {
-        let refused = |refusal| refusal_problem(&RefusalAnswer::of(&refusal));
-        for (version, problem) in [
-            (PROTOCOL_VERSION - 1, ui::RightsProblem::Outdated),
-            (PROTOCOL_VERSION + 1, ui::RightsProblem::AppOutdated),
+        let refused = |refusal| refusal_reason(&RefusalAnswer::of(&refusal));
+        for (version, reason, shown) in [
+            (
+                PROTOCOL_VERSION - 1,
+                AdminReason::Outdated,
+                ui::RightsProblem::Outdated,
+            ),
+            (
+                PROTOCOL_VERSION + 1,
+                AdminReason::AppOutdated,
+                ui::RightsProblem::AppOutdated,
+            ),
         ] {
             let refusal: RefusalAnswer = serde_json::from_value(serde_json::json!({
                 "version": version,
@@ -1326,25 +1282,26 @@ mod tests {
                 "detail": "why",
             }))
             .unwrap();
-            assert_eq!(refusal_problem(&refusal), problem, "refused by {version}");
+            assert_eq!(refusal_reason(&refusal), reason, "refused by {version}");
             assert_eq!(
-                problem_of(&ElevationFailure::Reply(ReplyError::OtherVersion {
+                reason_of(&ElevationFailure::Reply(ReplyError::OtherVersion {
                     version
                 })),
-                problem,
+                reason,
                 "answered by {version}"
             );
+            assert_eq!(problem_shown(Some(reason)), shown);
         }
         assert_eq!(
             refused(Refusal::UnknownTarget {
                 target: "/var/crash".to_owned()
             }),
-            ui::RightsProblem::Outdated
+            AdminReason::Outdated
         );
-        assert_eq!(refused(Refusal::NoTarget), ui::RightsProblem::Failed);
+        assert_eq!(refused(Refusal::NoTarget), AdminReason::Failed);
         assert_eq!(
-            problem_of(&ElevationFailure::Reply(ReplyError::Dismissed)),
-            ui::RightsProblem::Dismissed
+            reason_of(&ElevationFailure::Reply(ReplyError::Dismissed)),
+            AdminReason::Dismissed
         );
     }
 }

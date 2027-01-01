@@ -158,9 +158,37 @@ pub struct AdminRecord {
     /// when it gave none what it removed may still be unknown (its traces in
     /// the journal say).
     pub done: bool,
-    /// Why it was not done, by a stable name of the caller's.
+    /// Why it was not done.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
+    pub reason: Option<AdminReason>,
+}
+
+/// Why the part of a cleaning that needed the administrator was not done.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AdminReason {
+    /// Okapi's user cancelled it.
+    Cancelled,
+    /// The system's question for the password was closed.
+    #[serde(rename = "authDismissed")]
+    Dismissed,
+    /// The system did not give the rights: refused, or its question failed.
+    NotAuthorized,
+    /// The helper is not installed.
+    NotInstalled,
+    /// The helper installed does not suit Okapi, and is not known to be the
+    /// newer of the two.
+    Outdated,
+    /// Okapi is older than the helper installed.
+    AppOutdated,
+    /// It failed otherwise.
+    Failed,
+    /// Something kept it from touching anything.
+    Stopped,
+    /// Something of what it was asked for changed since its scan.
+    Changed,
+    /// Nothing readable says how it ended: it may have removed entries.
+    Unknown,
 }
 
 /// What became of one entry, in the form scripts and the history read, and
@@ -1595,7 +1623,7 @@ mod tests {
 
         let not_done = AdminRecord {
             done: false,
-            reason: Some("authDismissed".to_owned()),
+            reason: Some(AdminReason::Dismissed),
         };
         let without_root =
             HistoryEntry::of_outcomes(Vec::new(), done.clone(), Some(not_done), now, false);
@@ -1622,6 +1650,24 @@ mod tests {
             (OperationReason::Refused, "refused"),
             (OperationReason::Unanswered, "unanswered"),
             (OperationReason::Unreadable, "unreadable"),
+        ] {
+            assert_eq!(serde_json::to_value(reason).unwrap(), name);
+        }
+    }
+
+    #[test]
+    fn each_reason_of_the_administrators_part_is_kept_by_its_name() {
+        for (reason, name) in [
+            (AdminReason::Cancelled, "cancelled"),
+            (AdminReason::Dismissed, "authDismissed"),
+            (AdminReason::NotAuthorized, "notAuthorized"),
+            (AdminReason::NotInstalled, "notInstalled"),
+            (AdminReason::Outdated, "outdated"),
+            (AdminReason::AppOutdated, "appOutdated"),
+            (AdminReason::Failed, "failed"),
+            (AdminReason::Stopped, "stopped"),
+            (AdminReason::Changed, "changed"),
+            (AdminReason::Unknown, "unknown"),
         ] {
             assert_eq!(serde_json::to_value(reason).unwrap(), name);
         }

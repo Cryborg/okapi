@@ -3,8 +3,8 @@ use std::path::Path;
 use i_slint_backend_testing::{AccessibleRole, ElementHandle, ElementQuery};
 use okapi_rules::Language;
 use okapi_store::{
-    AdminRecord, HistoryEntry, HistoryOutcome, UninstallEntry, UninstallPart, UpdateEntry,
-    UpdatedPackage,
+    AdminReason, AdminRecord, HistoryEntry, HistoryOutcome, UninstallEntry, UninstallPart,
+    UpdateEntry, UpdatedPackage,
 };
 use slint::Model as _;
 
@@ -259,7 +259,7 @@ fn a_cleaning_says_what_stopped_it_and_its_administrator_s_part() {
         &HistoryEntry {
             admin: Some(AdminRecord {
                 done: false,
-                reason: Some("authDismissed".to_owned()),
+                reason: Some(AdminReason::Dismissed),
             }),
             ..cleaning(before(30), 5, None)
         },

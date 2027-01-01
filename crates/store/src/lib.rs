@@ -35,9 +35,10 @@ use thiserror::Error;
 pub use automatic::AutomaticConsent;
 pub use dashboard::{DashboardLayout, DashboardWidget, LoadedLayout, WidgetSize};
 pub use history::{
-    AdminRecord, Deletions, History, HistoryEntry, HistoryOutcome, HistoryRead, HistoryRecord,
-    HistoryUnavailable, LastCleaning, Opened, OperationEnd, OperationReason, OperationRecord,
-    PackageSource, UninstallEntry, UninstallPart, UpdateEntry, UpdatedPackage, seconds,
+    AdminReason, AdminRecord, Deletions, History, HistoryEntry, HistoryOutcome, HistoryRead,
+    HistoryRecord, HistoryUnavailable, LastCleaning, Opened, OperationEnd, OperationReason,
+    OperationRecord, PackageSource, UninstallEntry, UninstallPart, UpdateEntry, UpdatedPackage,
+    seconds,
 };
 pub use interface_state::{HiddenDiskAlert, InterfaceState, SidebarGroup};
 pub use last_analysis::LastAnalysis;

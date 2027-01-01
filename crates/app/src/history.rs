@@ -20,12 +20,12 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use okapi_engine::StopKind;
 use okapi_store::{
-    Deletions, History, HistoryEntry, HistoryOutcome, HistoryRead, HistoryRecord,
+    AdminReason, Deletions, History, HistoryEntry, HistoryOutcome, HistoryRead, HistoryRecord,
     HistoryUnavailable, PackageSource, StoreError, UninstallEntry, UninstallPart, UpdateEntry,
 };
 use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
-use crate::cleaner::{line_shown, problem_of_key};
+use crate::cleaner::{line_shown, problem_shown};
 use crate::receipt::{OutcomeFacts, ReceiptLines};
 use crate::shown::{show, shown, size};
 use crate::ui;
@@ -394,17 +394,13 @@ fn cleaning_row(
             "entries of a deletion log unreadable: counted kept"
         );
     }
-    // A reason this version does not know is said as a failure.
+    // Not done for no reason said: a failure.
     let (admin, admin_problem) = match &line.admin {
         None => (ui::HistoryAdmin::None, ui::RightsProblem::None),
         Some(admin) if admin.done => (ui::HistoryAdmin::Done, ui::RightsProblem::None),
         Some(admin) => (
             ui::HistoryAdmin::NotDone,
-            admin
-                .reason
-                .as_deref()
-                .and_then(problem_of_key)
-                .unwrap_or(ui::RightsProblem::Failed),
+            problem_shown(admin.reason.or(Some(AdminReason::Failed))),
         ),
     };
     let row = ui::HistoryRow {

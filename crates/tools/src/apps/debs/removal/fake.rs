@@ -87,6 +87,8 @@ pub(crate) struct Fake {
     pub(crate) resolved: Mutex<VecDeque<Result<Vec<Package>, PackageKitError>>>,
     pub(crate) simulated: Mutex<VecDeque<Result<Vec<Package>, PackageKitError>>>,
     pub(crate) transaction: Mutex<Option<PackageKitError>>,
+    /// What the transaction says it removed.
+    pub(crate) taken: Mutex<Vec<String>>,
     /// dpkg's state, as last read.
     known: Mutex<Status>,
     pub(crate) names_asked: Mutex<Vec<Vec<String>>>,
@@ -101,6 +103,7 @@ impl Fake {
             resolved: Mutex::default(),
             simulated: Mutex::default(),
             transaction: Mutex::default(),
+            taken: Mutex::default(),
             known: Mutex::default(),
             names_asked: Mutex::default(),
             removed: Mutex::default(),
@@ -120,6 +123,14 @@ impl Fake {
 
     pub(crate) fn fails(self, error: PackageKitError) -> Self {
         *self.transaction.lock().unwrap() = Some(error);
+        self
+    }
+
+    pub(crate) fn takes(self, packages: &[(&str, &str)]) -> Self {
+        *self.taken.lock().unwrap() = packages
+            .iter()
+            .map(|(name, version)| package(info::REMOVING, name, version).id)
+            .collect();
         self
     }
 
@@ -185,10 +196,14 @@ impl DebService for Fake {
             .collect())
     }
 
-    fn remove(&self, ids: &[String], waiting: &dyn Fn(bool)) -> Result<(), PackageKitError> {
+    fn remove(&self, ids: &[String], known: &Status, waiting: &dyn Fn(bool)) -> Removed {
+        assert_eq!(*known, *self.known.lock().unwrap(), "as last checked");
         self.removed.lock().unwrap().push(ids.to_vec());
         waiting(true);
         waiting(false);
-        self.transaction.lock().unwrap().take().map_or(Ok(()), Err)
+        Removed {
+            taken: self.taken.lock().unwrap().clone(),
+            ended: self.transaction.lock().unwrap().take().map_or(Ok(()), Err),
+        }
     }
 }

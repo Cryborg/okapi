@@ -562,7 +562,10 @@ fn an_unread_status_says_nothing_removed() {
 
 #[test]
 fn a_package_taken_unseen_is_told() {
-    let service = Fake::new(&INSTALLED).then(Ok(debs_of(&without(&["old-lib", "app"]))));
+    // PackageKit names it too: told once, with the size dpkg said.
+    let service = Fake::new(&INSTALLED)
+        .then(Ok(debs_of(&without(&["old-lib", "app"]))))
+        .takes(&[("old-lib", "1"), ("app", "1")]);
     let over = over_of(retired(&["old-lib"], &service));
     assert_eq!(ends(&over), [&Retired::Removed]);
     let also: Vec<(&str, Option<u64>)> = over
@@ -571,4 +574,76 @@ fn a_package_taken_unseen_is_told() {
         .map(|package| (&*package.id.name, package.bytes))
         .collect();
     assert_eq!(also, [("app", Some(2 * 1024))]);
+}
+
+#[test]
+fn a_package_come_since_the_check_and_gone_is_told() {
+    // Catches what dpkg's state of before cannot name: only PackageKit does.
+    let service = Fake::new(&INSTALLED)
+        .then(Ok(debs_of(&with(
+            without(&["old-lib"]),
+            &["stayed|Version: 1"],
+        ))))
+        .takes(&[("old-lib", "1"), ("came", "3"), ("stayed", "1")]);
+    let over = over_of(retired(&["old-lib"], &service));
+    assert_eq!(ends(&over), [&Retired::Removed]);
+    let also: Vec<(&str, &str)> = over
+        .also
+        .iter()
+        .map(|package| (&*package.id.name, &*package.id.version))
+        .collect();
+    assert_eq!(
+        also,
+        [("came", "3")],
+        "neither what was shown nor what stays"
+    );
+}
+
+#[test]
+fn a_removal_cancelled_for_a_change_says_what_dpkg_says() {
+    let cancelled = || Fake::new(&INSTALLED).fails(PackageKitError::Changed);
+    let unclear = Retired::Failed(Why::Unclear);
+    let over = over_of(retired(&["old-lib"], &cancelled()));
+    assert_eq!(ends(&over), [&unclear]);
+    assert!(!over.halfway, "nothing went");
+
+    // The installation that changed the packages still runs.
+    let over = over_of(retired(
+        &["old-lib"],
+        &cancelled().then(Err(DebUnread::Busy)),
+    ));
+    assert_eq!(ends(&over), [&unclear]);
+    assert!(!over.halfway, "cancelled before anything went");
+
+    // Another program took one meanwhile: that is the change.
+    let over = over_of(retired(
+        &["old-lib"],
+        &cancelled().then(Ok(debs_of(&without(&["app"])))),
+    ));
+    assert_eq!(over.also, [], "not taken by this removal");
+    assert!(!over.halfway);
+
+    // Too late, dpkg had begun.
+    let begun = cancelled()
+        .then(Err(DebUnread::Busy))
+        .takes(&[("old-lib", "1"), ("came", "3")]);
+    let over = over_of(retired(&["old-lib"], &begun));
+    assert!(over.halfway);
+    let also: Vec<&str> = over.also.iter().map(|package| &*package.id.name).collect();
+    assert_eq!(also, ["came"], "told though dpkg is not read");
+    let done = cancelled().then(Ok(debs_of(&without(&["old-lib"]))));
+    assert_eq!(
+        ends(&over_of(retired(&["old-lib"], &done))),
+        [&Retired::Removed]
+    );
+}
+
+#[test]
+fn a_package_gone_unseen_while_the_one_asked_stays_is_not_nothing_removed() {
+    let service = Fake::new(&INSTALLED)
+        .fails(failed(error_code::CANNOT_GET_LOCK))
+        .then(Ok(debs_of(&without(&["app"]))));
+    let over = over_of(retired(&["old-lib"], &service));
+    assert_eq!(over.also.len(), 1);
+    assert!(over.halfway);
 }

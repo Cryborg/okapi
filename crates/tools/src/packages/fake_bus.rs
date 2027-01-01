@@ -20,6 +20,20 @@ pub(crate) fn serving_within(
     calls_wait: Option<Duration>,
     answer: impl Fn(&zbus::Message) -> Option<zbus::Message> + Send + 'static,
 ) -> (zbus::Connection, mpsc::Receiver<zbus::Message>) {
+    served(calls_wait, move |call| (answer(call), Vec::new()))
+}
+
+/// As [`serving`], each answer followed by the signals given with it.
+pub(crate) fn serving_then(
+    answer: impl Fn(&zbus::Message) -> (Option<zbus::Message>, Vec<zbus::Message>) + Send + 'static,
+) -> (zbus::Connection, mpsc::Receiver<zbus::Message>) {
+    served(None, answer)
+}
+
+fn served(
+    calls_wait: Option<Duration>,
+    answer: impl Fn(&zbus::Message) -> (Option<zbus::Message>, Vec<zbus::Message>) + Send + 'static,
+) -> (zbus::Connection, mpsc::Receiver<zbus::Message>) {
     let (server_end, client_end) = UnixStream::pair().unwrap();
     let client = super::bus::bounded(
         zbus::connection::Builder::async_io_unix_stream(client_end).p2p(),
@@ -43,11 +57,14 @@ pub(crate) fn serving_within(
                 if message.header().message_type() != zbus::message::Type::MethodCall {
                     continue;
                 }
-                let answered = answer(&message);
+                let (answered, signals) = answer(&message);
                 // The test may be done with what was heard.
                 let _ = told.send(message);
-                if let Some(reply) = answered {
-                    server.send(&reply).await.unwrap();
+                for message in answered.iter().chain(&signals) {
+                    // The test may be done with the bus too.
+                    if server.send(message).await.is_err() {
+                        return;
+                    }
                 }
             }
         });

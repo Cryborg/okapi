@@ -144,6 +144,9 @@ def removed(bench: Bench) -> None:
     bench.check(not installed(bench, ORPHAN) and not installed(bench, ABOVE)
                 and installed(bench, LOCKED, BROKEN, *KEPT, ASKER),
                 "OLD-009: both are gone, every other package stays")
+    told = common.traced(bench, "the removal's transaction ended")[-1]["taken"]
+    bench.check(all(f"{package.name};" in told for package in (ORPHAN, ABOVE)),
+                f"OLD-009: PackageKit names what it removes ({told})")
     asked = apps.removals(bench)[before:]
     bench.check(len(asked) == 1 and asked[0].arguments[-2:] == ("false", "false")
                 and {argument.split(";", 1)[0] for argument in asked[0].arguments[1:-2]} == {ORPHAN.name, ABOVE.name},

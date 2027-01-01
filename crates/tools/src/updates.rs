@@ -674,7 +674,8 @@ fn failure_of_packagekit(error: &PackageKitError) -> Failure {
         | PackageKitError::Vanished
         | PackageKitError::Unreadable { .. }
         // A removal's: never one of the updates.
-        | PackageKitError::NotOnlyRemoving { .. } => Failure::Broken,
+        | PackageKitError::NotOnlyRemoving { .. }
+        | PackageKitError::Changed => Failure::Broken,
     }
 }
 

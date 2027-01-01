@@ -232,6 +232,11 @@ impl Uninstaller for Services {
                     Ok(packagekit) => packagekit,
                     Err(why) => return Ended::Failed(why),
                 };
+                let known = match self.status() {
+                    Ok(known) => known,
+                    Err(why) => return Ended::Failed(why),
+                };
+                let changed = || database::changed_since(&self.dpkg, &known);
                 let ids: Vec<String> = going.iter().map(|package| package.id.clone()).collect();
                 let heard = |removing| {
                     // The screen gone, nobody hears: the removal goes on.
@@ -240,7 +245,16 @@ impl Uninstaller for Services {
                         Removing::Cancellable(can) => Step::Cancellable(can),
                     });
                 };
-                match packagekit.remove_packages(&ids, &heard, cancel) {
+                let removed = packagekit.remove_packages(&ids, &changed, &heard, cancel);
+                let unasked: Vec<&String> = removed
+                    .taken
+                    .iter()
+                    .filter(|taken| !ids.contains(taken))
+                    .collect();
+                if !unasked.is_empty() {
+                    tracing::warn!(?unasked, "packages gone without having been shown");
+                }
+                match removed.ended {
                     Ok(()) => Ended::Done(Gone::default()),
                     Err(error) if error.cancelled() => Ended::Cancelled,
                     Err(error) => Ended::Failed(why_packagekit(&error)),
@@ -390,7 +404,7 @@ pub(super) fn why_packagekit(error: &PackageKitError) -> Why {
             ..
         } => Why::NotFound,
         PackageKitError::Failed { details, .. } => Why::Service(details.clone()),
-        PackageKitError::NotOnlyRemoving { .. } => Why::Unclear,
+        PackageKitError::NotOnlyRemoving { .. } | PackageKitError::Changed => Why::Unclear,
         PackageKitError::TimedOut { .. } => Why::TimedOut,
         PackageKitError::Joining(_)
         | PackageKitError::Bus(_)

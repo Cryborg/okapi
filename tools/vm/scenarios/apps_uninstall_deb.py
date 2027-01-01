@@ -2,7 +2,8 @@
 
 Fake packages: an application with a plugin that depends on it, one a
 metapackage holds, one whose removal takes long. The confirmation tells what
-goes; a list changed meanwhile is shown again; polkit's refusal, a package
+goes; a list changed meanwhile is shown again, or while the password is asked
+keeps all; polkit's refusal, a package
 gone already, a lock held by another installation and a missing PackageKit
 each leave the package; closing Okapi while it removes takes two closings
 (APP-007 to 012, NAV-011).
@@ -16,6 +17,7 @@ import time
 
 from okapivm import apps, common, config
 from okapivm.bench import Bench
+from scenarios import _admin
 
 TAGS = ["apps", "packagekit"]
 
@@ -34,6 +36,8 @@ META = common.Package("okapi-vm-desktop", application=False,
 VIEWER = common.Package("okapi-vm-viewer")
 VIEWER_PLUGIN = common.Package("okapi-vm-viewer-plugin", application=False, fields=(("Depends", VIEWER.name),))
 REFUSED = common.Package("okapi-vm-refused")
+NEEDED = common.Package("okapi-vm-needed")
+NEEDING = common.Package("okapi-vm-needing", application=False, fields=(("Depends", NEEDED.name),))
 GONE = common.Package("okapi-vm-gone")
 LOCKED = common.Package("okapi-vm-locked")
 SLOW = common.Package("okapi-vm-slow", scripts=(("prerm", SLOW_PRERM),))
@@ -99,6 +103,21 @@ def refused_by_polkit(bench: Bench) -> None:
     apps.wait_step(bench, REFUSED.name, apps.FAILED)
     bench.check("L'autorisation n'a pas été donnée." in apps.labels(bench) and installed(bench, REFUSED),
                 f"APP-010: polkit refuses, {REFUSED.name} stays")
+    bench.ui.click(apps.CLOSE, role=apps.BUTTON)
+    bench.set_elevation(common.Elevation.WITHOUT_PASSWORD, config.UNINSTALL_ACTIONS)
+
+
+def needed_while_the_password_is_asked(bench: Bench) -> None:
+    bench.set_elevation(common.Elevation.PASSWORD, config.UNINSTALL_ACTIONS)
+    apps.ask_uninstall(bench, NEEDED.name)
+    apps.confirm(bench)
+    bench.shell.wait(role=_admin.PASSWORD_FIELD, timeout=_admin.RIGHTS_TIMEOUT_SECONDS)
+    common.install_deb(bench, NEEDING)
+    _admin.type_password(bench)
+    apps.wait_step(bench, NEEDED.name, apps.FAILED)
+    bench.screenshot("devenue-necessaire")
+    bench.check(installed(bench, NEEDED, NEEDING) == [NEEDED.name, NEEDING.name],
+                f"APP-009: {NEEDING.name} installed while the password is asked: both stay")
     bench.ui.click(apps.CLOSE, role=apps.BUTTON)
     bench.set_elevation(common.Elevation.WITHOUT_PASSWORD, config.UNINSTALL_ACTIONS)
 
@@ -175,10 +194,11 @@ def service_absent(bench: Bench) -> None:
 
 def run(bench: Bench) -> None:
     bench.set_elevation(common.Elevation.WITHOUT_PASSWORD, config.UNINSTALL_ACTIONS)
-    packages = [EDITOR, PLUGIN, CORE, META, VIEWER, VIEWER_PLUGIN, REFUSED, GONE, LOCKED, SLOW, CLOSED, ABSENT]
+    packages = [EDITOR, PLUGIN, CORE, META, VIEWER, VIEWER_PLUGIN, REFUSED, NEEDED, NEEDING, GONE, LOCKED, SLOW, CLOSED,
+                ABSENT]
     for package in packages:
         common.build_deb(bench, package)
-    common.install_deb(bench, *(package for package in packages if package is not VIEWER_PLUGIN))
+    common.install_deb(bench, *(package for package in packages if package not in (VIEWER_PLUGIN, NEEDING)))
 
     bench.launch_app()
     apps.open_page(bench)
@@ -186,6 +206,7 @@ def run(bench: Bench) -> None:
     held_by_metapackage(bench)
     list_changed(bench)
     refused_by_polkit(bench)
+    needed_while_the_password_is_asked(bench)
     gone_meanwhile(bench)
     another_installation(bench)
     too_late(bench)

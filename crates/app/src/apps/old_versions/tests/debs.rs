@@ -202,14 +202,17 @@ impl DebService for Computer {
         Ok(asked.chain(too).collect())
     }
 
-    fn remove(&self, ids: &[String], waiting: &dyn Fn(bool)) -> Result<(), PackageKitError> {
+    fn remove(&self, ids: &[String], _known: &Status, waiting: &dyn Fn(bool)) -> Removed {
         self.removals.fetch_add(1, Ordering::Relaxed);
         waiting(true);
         self.wait_when_held();
         waiting(false);
         let refused = self.removal_fails.lock().unwrap().take();
         if let Some(error) = refused {
-            return Err(error);
+            return Removed {
+                taken: Vec::new(),
+                ended: Err(error),
+            };
         }
         let stays = self.stays.lock().unwrap().clone();
         for name in ids.iter().map(|id| id.split(';').next().unwrap()) {
@@ -221,7 +224,10 @@ impl DebService for Computer {
         for name in &unseen {
             self.gone(name);
         }
-        Ok(())
+        Removed {
+            taken: Vec::new(),
+            ended: Ok(()),
+        }
     }
 }
 

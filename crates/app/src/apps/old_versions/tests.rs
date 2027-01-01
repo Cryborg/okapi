@@ -15,8 +15,8 @@ use okapi_tools::apps::kernels::OldKernel;
 use okapi_tools::apps::leftovers::InstalledPlaces;
 use okapi_tools::apps::old_versions::find;
 use okapi_tools::dpkg::Activity;
-use okapi_tools::dpkg::database::DebId;
-use okapi_tools::packages::packagekit::{Package, PackageKitError};
+use okapi_tools::dpkg::database::{DebId, Status};
+use okapi_tools::packages::packagekit::{Package, PackageKitError, Removed};
 use okapi_tools::packages::snapd::SnapdError;
 use serde_json::Value;
 use slint::Model as _;
@@ -53,8 +53,11 @@ impl DebService for NoDebs {
         Err(PackageKitError::Absent)
     }
 
-    fn remove(&self, _: &[String], _: &dyn Fn(bool)) -> Result<(), PackageKitError> {
-        Err(PackageKitError::Absent)
+    fn remove(&self, _: &[String], _: &Status, _: &dyn Fn(bool)) -> Removed {
+        Removed {
+            taken: Vec::new(),
+            ended: Err(PackageKitError::Absent),
+        }
     }
 }
 

@@ -768,7 +768,8 @@ fn why_of_packagekit(error: &PackageKitError) -> Why {
         | PackageKitError::Unreadable { .. } => Why::Unanswered,
         PackageKitError::Absent
         | PackageKitError::Ended { .. }
-        | PackageKitError::NotOnlyRemoving { .. } => Why::Broken,
+        | PackageKitError::NotOnlyRemoving { .. }
+        | PackageKitError::Changed => Why::Broken,
     }
 }
 

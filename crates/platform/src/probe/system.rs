@@ -178,17 +178,6 @@ fn short_name(name: String) -> String {
     }
 }
 
-/// The identifier of the distribution (`ubuntu`), `None` when it does not
-/// tell one.
-///
-/// # Errors
-///
-/// As [`distribution`].
-#[cfg(target_os = "linux")]
-pub fn distribution_id() -> io::Result<Option<String>> {
-    os_release("ID")
-}
-
 #[cfg(target_os = "linux")]
 fn os_release(key: &str) -> io::Result<Option<String>> {
     let mut last_error = io::Error::from(io::ErrorKind::NotFound);
@@ -218,16 +207,6 @@ pub fn distribution() -> io::Result<Option<String>> {
 /// [`io::ErrorKind::Unsupported`].
 #[cfg(not(target_os = "linux"))]
 pub fn distribution_name() -> io::Result<Option<String>> {
-    super::unsupported()
-}
-
-/// The identifier of the distribution: unknown here.
-///
-/// # Errors
-///
-/// [`io::ErrorKind::Unsupported`].
-#[cfg(not(target_os = "linux"))]
-pub fn distribution_id() -> io::Result<Option<String>> {
     super::unsupported()
 }
 
@@ -406,10 +385,6 @@ mod tests {
             Some("Gentoo")
         );
         assert_eq!(parse_os_release("NAME=Ubuntu\n", "PRETTY_NAME"), None);
-        assert_eq!(
-            parse_os_release("VERSION_ID=\"26.04\"\nID=ubuntu\nID_LIKE=debian\n", "ID").as_deref(),
-            Some("ubuntu")
-        );
         assert_eq!(parse_os_release("PRETTY_NAME=\"\"", "PRETTY_NAME"), None);
     }
 

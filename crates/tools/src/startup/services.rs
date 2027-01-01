@@ -1,14 +1,15 @@
 //! The services started with the computer that were added to the
-//! distribution: read from their files, dpkg's and the kernel's, systemd is
-//! asked nothing. What the distribution came with is never listed, and when
-//! that cannot be told ([`Untold`]), nothing is.
+//! distribution: read from their files, dpkg's, the installer's record and the
+//! kernel's, systemd is asked nothing. What the distribution came with is never
+//! listed, and when that cannot be told ([`Untold`]), nothing is.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
-use std::io;
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use flate2::read::GzDecoder;
 use okapi_platform::read_regular_capped;
 use thiserror::Error;
 
@@ -21,13 +22,25 @@ const SOCKET_SUFFIX: &str = ".socket";
 const LINK_FOLDERS: [&str; 2] = [".wants", ".requires"];
 /// snapd starts and stops its own.
 const SNAP_PREFIX: &str = "snap.";
+/// systemd's own parts, which a distribution may package apart: without
+/// `systemd-resolved`, no name is found on the network.
+const SYSTEMD_PREFIX: &str = "systemd-";
 const CONFIGURED: &str = "/etc/systemd/system";
 const GIVEN: &str = "/usr/lib/systemd/system";
 /// The folders of the services as packages name them, the last one from
 /// before `/lib` led to `/usr/lib`.
 const PACKAGED: [&str; 3] = [CONFIGURED, GIVEN, "/lib/systemd/system"];
-/// The only distribution whose base was tried.
-const UBUNTU: &str = "ubuntu";
+/// dpkg's status as the installer left it: Ubuntu's former installer and
+/// Mint's, then Debian's.
+const INSTALLER_RECORDS: [&str; 2] = [
+    "/var/log/installer/initial-status.gz",
+    "/var/log/installer/status",
+];
+const GZIP_MAGIC: [u8; 2] = [0x1f, 0x8b];
+/// The most read of an installer's record, gzipped then not.
+const RECORD_LIMIT: usize = 64 * 1024 * 1024;
+/// The package every system dpkg installed has.
+const DPKG: &str = "dpkg";
 /// The most read of a service's file, or of one of its memory's.
 const FILE_LIMIT: usize = 1024 * 1024;
 
@@ -41,8 +54,8 @@ pub struct ServicePlaces {
     pub dpkg: PathBuf,
     /// The control group of the system's services.
     pub running: PathBuf,
-    /// `ID` of `os-release`.
-    pub distribution: Option<String>,
+    /// Where an installer may have left dpkg's status.
+    pub installer_records: Vec<PathBuf>,
 }
 
 impl ServicePlaces {
@@ -54,10 +67,7 @@ impl ServicePlaces {
             given: PathBuf::from(GIVEN),
             dpkg: PathBuf::from(dpkg::DPKG_DIRECTORY),
             running: PathBuf::from("/sys/fs/cgroup/system.slice"),
-            distribution: okapi_platform::distribution_id()
-                .inspect_err(|error| tracing::warn!(%error, "distribution unknown"))
-                .ok()
-                .flatten(),
+            installer_records: INSTALLER_RECORDS.map(PathBuf::from).to_vec(),
         }
     }
 }
@@ -74,6 +84,9 @@ impl ServiceName {
         }
         if name.starts_with(SNAP_PREFIX) {
             return Err(Left::Snap);
+        }
+        if name.starts_with(SYSTEMD_PREFIX) {
+            return Err(Left::Systemd);
         }
         let safe = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-');
         if name.starts_with('-') || !name.bytes().all(safe) {
@@ -122,8 +135,8 @@ pub struct Service {
 /// from the others.
 #[derive(Debug, Error)]
 pub enum Untold {
-    #[error("the services of the distribution {0:?} are not known")]
-    OtherDistribution(Option<String>),
+    #[error("dpkg did not install this system")]
+    NotDpkgs,
     #[error("dpkg is writing: {0} updates pending")]
     Busy(usize),
     #[error("{0} paragraphs of dpkg's status are unreadable")]
@@ -153,6 +166,7 @@ impl From<StartupError> for Untold {
 enum Left {
     Template,
     Snap,
+    Systemd,
     UnsafeName,
     Distribution,
     /// A link (an alias, a mask) or a folder.
@@ -179,13 +193,14 @@ pub fn list(places: &ServicePlaces) -> Result<Vec<Service>, Untold> {
             disabled = services.iter().filter(|service| !service.enabled).count(),
             ?left_out,
             base = providers.base_size,
+            recorded = providers.recorded,
             duration_ms = started.elapsed().as_millis(),
             "services started with the computer listed"
         );
         Ok(services)
     });
     match &listed {
-        Err(reason @ Untold::OtherDistribution(_)) => tracing::info!(%reason, "no service listed"),
+        Err(reason @ Untold::NotDpkgs) => tracing::info!(%reason, "no service listed"),
         Err(reason) => tracing::warn!(%reason, "no service listed"),
         Ok(_) => {}
     }
@@ -199,13 +214,12 @@ struct Providers {
     /// The packages of the others, by service.
     added: HashMap<String, String>,
     base_size: usize,
+    /// How many packages the installer's record names.
+    recorded: usize,
 }
 
 impl Providers {
     fn read(places: &ServicePlaces) -> Result<Self, Untold> {
-        if places.distribution.as_deref() != Some(UBUNTU) {
-            return Err(Untold::OtherDistribution(places.distribution.clone()));
-        }
         let failed = |path: PathBuf| move |error| Untold::Unreadable { path, error };
         let pending =
             dpkg::pending_updates(&places.dpkg).map_err(failed(places.dpkg.join("updates")))?;
@@ -226,7 +240,11 @@ impl Providers {
                     .collect(),
             ));
         }
-        let base = base::base(&status.installed).map_err(Untold::WrongBase)?;
+        if !status.installed.iter().any(|package| package.name == DPKG) {
+            return Err(Untold::NotDpkgs);
+        }
+        let recorded = recorded(&places.installer_records);
+        let base = base::base(&status.installed, &recorded).map_err(Untold::WrongBase)?;
         let (files, unreadable) =
             database::installed_files(&places.dpkg, |file| packaged_service(file).is_some())
                 .map_err(failed(places.dpkg.join("info")))?;
@@ -237,6 +255,7 @@ impl Providers {
             base: BTreeSet::new(),
             added: HashMap::new(),
             base_size: base.len(),
+            recorded: recorded.len(),
         };
         for (list, file) in files {
             let Some(service) = file.to_str().and_then(packaged_service) else {
@@ -253,6 +272,39 @@ impl Providers {
         }
         Ok(providers)
     }
+}
+
+/// The names of the packages the installer put, by the `records` it left. A
+/// base that lacks an unread one is left to its witnesses.
+fn recorded(records: &[PathBuf]) -> BTreeSet<String> {
+    let mut packages = BTreeSet::new();
+    for path in records {
+        match read_record(path) {
+            Ok(text) => packages.extend(
+                database::parse_status(&text)
+                    .installed
+                    .into_iter()
+                    .map(|package| package.name),
+            ),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => {
+                tracing::info!(path = %path.display(), %error, code = error.raw_os_error(), "installer's record unreadable");
+            }
+        }
+    }
+    packages
+}
+
+fn read_record(path: &Path) -> io::Result<String> {
+    let mut bytes = read_regular_capped(path, RECORD_LIMIT)?;
+    if bytes.starts_with(&GZIP_MAGIC) {
+        let mut text = Vec::new();
+        GzDecoder::new(bytes.as_slice())
+            .take(RECORD_LIMIT as u64)
+            .read_to_end(&mut text)?;
+        bytes = text;
+    }
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// The service a package's `file` is, if it is one.

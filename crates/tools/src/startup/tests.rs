@@ -38,7 +38,7 @@ impl Session {
                 given: below("usr"),
                 dpkg: below("dpkg"),
                 running: below("cgroup"),
-                distribution: None,
+                installer_records: Vec::new(),
             },
         };
         Self { root, places }

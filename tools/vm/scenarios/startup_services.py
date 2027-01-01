@@ -21,7 +21,8 @@ TAGS = ["startup", "network"]
 DOCKER_TITLE = "Docker Application Container Engine"
 DOCKER_UNITS = ("docker.service", "docker.socket")
 # What the bench's image adds to the system (`guest/provision.sh`), with what it
-# brings, and the SSH server of the cloud image, which no desktop comes with.
+# brings, and the SSH server of the cloud image, which no desktop comes with;
+# what one system alone has more is its `bench_packages`.
 BENCH_PACKAGES = {"auditd", "containerd", "docker.io", "nfs-kernel-server", "openssh-server", "rpcbind"}
 APT = "DEBIAN_FRONTEND=noninteractive apt-get install --yes"
 STATE_SECONDS = 60
@@ -50,8 +51,10 @@ def wait_active(bench: Bench, unit: str, what: str) -> None:
 
 def open_page(bench: Bench) -> None:
     bench.launch_app()
+    # After a restart, Debian's GNOME shows its overview once it answers already.
+    bench.desktop.opened(bench)
     common.open_screen(bench, startup.PAGE)
-    bench.ui.wait(pattern=startup.COMPONENTS)
+    bench.ui.wait(startup.SERVICES, role="list-box")
 
 
 def run_in_terminal(bench: Bench, command: str) -> None:
@@ -79,15 +82,17 @@ def turn(bench: Bench, title: str, units: tuple[str, ...], verb: str, said: str)
 
 def run(bench: Bench) -> None:
     system = bench.machine.home.system
-    package, unit = system.database_package, system.database_unit
+    package, units = system.database_package, system.database_units
+    unit = units[0]
     open_page(bench)
     before = startup.services(bench)
     bench.screenshot("avant")
-    bench.check({package_of(line) for line in before} <= BENCH_PACKAGES,
+    bench.check({package_of(line) for line in before} <= BENCH_PACKAGES | system.bench_packages,
                 f"DEM-010: none of the system's own services is listed ({before})")
     bench.stop_app()
 
     bench.root(f"apt-get update && {APT} {package}")
+    common.provide(bench, "gnome-terminal", "gnome-terminal")
     title = bench.root(shlex.join(["systemctl", "show", "--property=Description", "--value", unit])).strip()
     holder = owner(bench, unit)
     open_page(bench)
@@ -97,7 +102,7 @@ def run(bench: Bench) -> None:
                 and lines[0].endswith("activé"),
                 f"DEM-010: {title} is listed with its package and its memory ({lines})")
 
-    turn(bench, title, (unit,), "disable", "coupé")
+    turn(bench, title, units, "disable", "coupé")
     turn(bench, DOCKER_TITLE, DOCKER_UNITS, "disable", "coupé")
     bench.screenshot("coupe")
     startup.reboot(bench)
@@ -109,7 +114,7 @@ def run(bench: Bench) -> None:
     bench.check(state(bench, "is-enabled", unit) == "disabled", "DEM-011: its package installed again, it stays off")
 
     open_page(bench)
-    turn(bench, title, (unit,), "enable", "activé")
+    turn(bench, title, units, "enable", "activé")
     turn(bench, DOCKER_TITLE, DOCKER_UNITS, "enable", "activé")
     startup.reboot(bench)
     wait_active(bench, unit, "DEM-012: turned back on, it does not run after a restart")

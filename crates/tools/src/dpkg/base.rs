@@ -1,7 +1,8 @@
 //! The packages the distribution came with, told from those added since:
-//! what its own gathering packages, and those every system has, ask for.
+//! what its installer put, its own gathering packages and those every system
+//! has, with what they ask for.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::database::DebPackage;
 
@@ -16,16 +17,21 @@ const KERNEL_IMAGES: &str = "linux-image";
 const WITNESSES: [&str; 3] = ["network-manager", "udisks2", "snapd"];
 
 /// The names of the packages among `installed` that the distribution came
-/// with.
+/// with, those `recorded` by its installer included.
 ///
 /// # Errors
 ///
 /// The name of a package every such system comes with that they leave out:
 /// they are not all told.
-pub fn base(installed: &[DebPackage]) -> Result<HashSet<&str>, &'static str> {
-    let base = reached(installed, is_root, |package| {
-        package.depends.iter().chain(&package.recommends)
-    });
+pub fn base<'a>(
+    installed: &'a [DebPackage],
+    recorded: &BTreeSet<String>,
+) -> Result<HashSet<&'a str>, &'static str> {
+    let base = reached(
+        installed,
+        |package| is_root(package) || recorded.contains(&package.name),
+        |package| package.depends.iter().chain(&package.recommends),
+    );
     let missing = WITNESSES.into_iter().find(|witness| {
         !base.contains(witness) && installed.iter().any(|package| package.name == *witness)
     });
@@ -87,7 +93,7 @@ mod tests {
 
     fn sorted(packages: &[&str]) -> Vec<String> {
         let installed = installed(packages);
-        let mut names: Vec<String> = base(&installed)
+        let mut names: Vec<String> = base(&installed, &BTreeSet::new())
             .unwrap()
             .into_iter()
             .map(str::to_owned)
@@ -154,8 +160,30 @@ mod tests {
             "network-manager",
             "udisks2",
         ]);
-        assert_eq!(base(&whole).map(|base| base.len()), Ok(3), "no snapd: fine");
+        assert_eq!(
+            base(&whole, &BTreeSet::new()).map(|base| base.len()),
+            Ok(3),
+            "no snapd: fine"
+        );
         let orphaned = installed(&["network-manager", "udisks2"]);
-        assert_eq!(base(&orphaned), Err("network-manager"));
+        assert_eq!(base(&orphaned, &BTreeSet::new()), Err("network-manager"));
+    }
+
+    #[test]
+    fn what_the_installer_put_is_the_distribution_s_with_what_it_asks_for_now() {
+        // Linux Mint's gathering packages are in no section of theirs.
+        let installed = installed(&[
+            "mint-meta-cinnamon|Section: admin",
+            "network-manager|Depends: wpasupplicant",
+            "wpasupplicant",
+            "docker.io",
+        ]);
+        let recorded = ["mint-meta-cinnamon", "network-manager", "removed-since"]
+            .map(str::to_owned)
+            .into();
+        assert_eq!(
+            base(&installed, &recorded),
+            Ok(["mint-meta-cinnamon", "network-manager", "wpasupplicant"].into())
+        );
     }
 }

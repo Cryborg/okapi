@@ -78,7 +78,7 @@ impl Session {
                 given: self.path("usr"),
                 dpkg: self.path("dpkg"),
                 running: self.path("cgroup"),
-                distribution: Some("ubuntu".to_owned()),
+                installer_records: Vec::new(),
             },
         }
     }
@@ -100,7 +100,11 @@ impl Session {
         for folder in ["etc", "dpkg/updates", "dpkg/info"] {
             fs::create_dir_all(self.path(folder)).unwrap();
         }
-        fs::write(self.path("dpkg/status"), "").unwrap();
+        fs::write(
+            self.path("dpkg/status"),
+            "Package: dpkg\nStatus: install ok installed\nArchitecture: amd64\n",
+        )
+        .unwrap();
         fs::write(
             self.path(&format!("etc/{name}.service")),
             format!("[Unit]\nDescription={title}\n[Install]\nWantedBy=a.target\n"),

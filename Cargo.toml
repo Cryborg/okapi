@@ -32,6 +32,9 @@ futures-lite = "2.6.1"
 # reactor zbus runs on already.
 async-io = "2.6.0"
 png = "0.18.1"
+# The installer's record of the packages it put, gzipped (the version png
+# brings).
+flate2 = "1.1.11"
 # The patterns of apt's settings, matched on bytes: none of Unicode's tables.
 regex = { version = "1.13.1", default-features = false, features = ["std"] }
 # The key of a file's content, for the duplicates: cryptographic, so no

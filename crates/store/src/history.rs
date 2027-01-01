@@ -570,16 +570,13 @@ struct Line<'a, T> {
 pub struct History {
     file: File,
     path: PathBuf,
-    /// It holds its shared lock: never set aside under it.
-    locked: bool,
 }
 
 impl History {
     /// Opens the history in `directory` (created private if needed), and
     /// holds a shared lock on it for as long as it is open: the history is
     /// never set aside under it ([`Self::open_for_cleaning`]). Where the
-    /// system refuses the lock, it looks before each write that the history
-    /// is still its file, and refuses to write to one set aside.
+    /// system refuses the lock, it is written without.
     ///
     /// # Errors
     ///
@@ -605,9 +602,9 @@ impl History {
         // one set aside, which may be replaced.
         for _ in 0..OPEN_ATTEMPTS {
             let file = okapi_platform::open_journal(&path).map_err(unwritable)?;
-            let locked = lock_shared(&file, &path, &try_lock)?;
+            lock_shared(&file, &path, &try_lock)?;
             if file::still_named(&file, &path).map_err(unwritable)? {
-                return Ok(Self { file, path, locked });
+                return Ok(Self { file, path });
             }
             tracing::info!(path = %path.display(), "history set aside meanwhile: opened again");
         }
@@ -859,23 +856,6 @@ impl History {
             tracing::warn!(path = %self.path.display(), "history ended mid-line, closed with a line break");
             bytes.insert(0, b'\n');
         }
-        // Without its lock, a run that got its own may have set it aside
-        // meanwhile: never written there, which the next setting aside
-        // replaces (a moment between this look and the write remains).
-        if !self.locked
-            && !file::still_named(&self.file, &self.path).map_err(|error| {
-                StoreError::Unwritable {
-                    path: self.path.clone(),
-                    error,
-                }
-            })?
-        {
-            tracing::error!(path = %self.path.display(), "history set aside under a run without its lock: not written");
-            return Err(StoreError::Unwritable {
-                path: self.path.clone(),
-                error: io::ErrorKind::ResourceBusy.into(),
-            });
-        }
         self.file
             .write_all(&bytes)
             .map_err(|error| StoreError::Unwritable {
@@ -981,8 +961,7 @@ enum Searched {
 /// Takes a shared lock on `history` (at `path`), tried for a little while:
 /// only a run setting the history aside holds it whole, for a moment.
 /// Where the system refuses the lock, the history is written without,
-/// traced: whether it holds it. Without it, the file may be set aside by
-/// a run that got the lock, which the writer looks for before it writes.
+/// traced: setting it aside needs the same lock there.
 ///
 /// # Errors
 ///
@@ -991,14 +970,14 @@ fn lock_shared(
     history: &File,
     path: &Path,
     try_lock: &impl Fn(&File) -> io::Result<bool>,
-) -> Result<bool, StoreError> {
+) -> Result<(), StoreError> {
     for _ in 0..LOCK_ATTEMPTS {
         match try_lock(history) {
-            Ok(true) => return Ok(true),
+            Ok(true) => return Ok(()),
             Ok(false) => std::thread::sleep(LOCK_WAIT),
             Err(error) => {
                 tracing::warn!(path = %path.display(), %error, code = error.raw_os_error(), "history lock unavailable: written without");
-                return Ok(false);
+                return Ok(());
             }
         }
     }
@@ -1411,26 +1390,6 @@ mod tests {
                 serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
             assert_eq!(new["removed"], 2, "{locks}");
         }
-    }
-
-    /// Written without its lock (refused by the system), the history set
-    /// aside by a run that got its own: never written to.
-    #[cfg(unix)]
-    #[test]
-    fn a_history_without_its_lock_is_never_written_once_set_aside() {
-        let directory = tempfile::tempdir().unwrap();
-        let path = History::path(directory.path());
-        let rotated = rotation::rotated_path(directory.path());
-        let refused = |_: &File| Err(io::ErrorKind::Unsupported.into());
-        let mut history = History::open_locked(directory.path(), refused).unwrap();
-        history.record(&entry(1, None)).unwrap();
-        std::fs::rename(&path, &rotated).unwrap();
-        assert!(matches!(
-            history.record(&entry(2, None)),
-            Err(StoreError::Unwritable { error, .. }) if error.kind() == io::ErrorKind::ResourceBusy
-        ));
-        let set_aside = std::fs::read_to_string(&rotated).unwrap();
-        assert_eq!(set_aside.lines().count(), 1, "{set_aside}");
     }
 
     #[cfg(unix)]

@@ -19,8 +19,10 @@ use crate::apps::old_versions::{OldKind, OldVersionId, OldVersionReport, Retired
 use crate::apps::system::{installed_once, why_packagekit};
 use crate::apps::uninstall::{Why, same_architecture};
 use crate::dpkg::Activity;
-use crate::dpkg::database::{DebId, DebPackage, Status};
-use crate::packages::packagekit::{Package, PackageId, PackageKit, PackageKitError, Removing};
+use crate::dpkg::database::{DebId, DebPackage, Status, changed_since};
+use crate::packages::packagekit::{
+    Package, PackageId, PackageKit, PackageKitError, Removed, Removing,
+};
 
 /// What dpkg, apt and `PackageKit` say and do: the system's, or a test's.
 /// Never called to remove but by [`retire_debs`], which holds the guards.
@@ -53,13 +55,11 @@ pub trait DebService: Send + Sync {
     /// Why `PackageKit` does not say, or that it would do more than remove.
     fn simulate(&self, ids: &[String]) -> Result<Vec<Package>, PackageKitError>;
 
-    /// Removes the packages `ids`; `waiting` hears when it starts or stops
-    /// waiting for another program.
-    ///
-    /// # Errors
-    ///
-    /// Why the transaction did not end well: packages may have gone.
-    fn remove(&self, ids: &[String], waiting: &dyn Fn(bool)) -> Result<(), PackageKitError>;
+    /// Removes the packages `ids`, cancelled if dpkg's state is no longer
+    /// `known` once the rights are given; `waiting` hears when it starts or
+    /// stops waiting for another program. Packages may have gone even when
+    /// it did not end well.
+    fn remove(&self, ids: &[String], known: &Status, waiting: &dyn Fn(bool)) -> Removed;
 }
 
 /// The system's files, and `PackageKit` joined at each request.
@@ -97,13 +97,22 @@ impl DebService for SystemDebs {
         PackageKit::connect(self.locale)?.simulate_remove(ids)
     }
 
-    fn remove(&self, ids: &[String], waiting: &dyn Fn(bool)) -> Result<(), PackageKitError> {
+    fn remove(&self, ids: &[String], known: &Status, waiting: &dyn Fn(bool)) -> Removed {
         let heard = |removing| {
             if let Removing::Waiting(now) = removing {
                 waiting(now);
             }
         };
-        PackageKit::connect(self.locale)?.remove_packages(ids, &heard, &AtomicBool::new(false))
+        let changed = || changed_since(&self.places.dpkg, known);
+        match PackageKit::connect(self.locale) {
+            Ok(packagekit) => {
+                packagekit.remove_packages(ids, &changed, &heard, &AtomicBool::new(false))
+            }
+            Err(error) => Removed {
+                taken: Vec::new(),
+                ended: Err(error),
+            },
+        }
     }
 }
 
@@ -218,10 +227,10 @@ pub struct DebsOver {
     /// The packages gone, of those shown apart from the kernels.
     pub gone: Vec<GoingPackage>,
     /// Those gone without having been shown, where `PackageKit` takes what
-    /// came to depend on them meanwhile (Ubuntu 24.04); one installed after
-    /// the last check is not known of.
+    /// came to depend on them meanwhile (Ubuntu 24.04, Debian 13).
     pub also: Vec<GoingPackage>,
-    /// Some of what was shown went, or may have, and some did not.
+    /// Something went, shown or not, or may have, and some of what was shown
+    /// did not.
     pub halfway: bool,
 }
 
@@ -333,9 +342,9 @@ pub fn retire_debs(
     };
     tracing::info!(ids = ?looked.check.removal_ids, "the removal asked");
     let started = Instant::now();
-    let transaction = service.remove(&looked.check.removal_ids, waiting);
-    tracing::info!(elapsed = ?started.elapsed(), error = ?transaction.as_ref().err(), "the removal's transaction ended");
-    DebsEnded::Over(over(&looked, &transaction, service))
+    let removed = service.remove(&looked.check.removal_ids, &looked.status, waiting);
+    tracing::info!(elapsed = ?started.elapsed(), taken = ?removed.taken, error = ?removed.ended.as_ref().err(), "the removal's transaction ended");
+    DebsEnded::Over(over(&looked, &removed, service))
 }
 
 /// Every check, in order: the first that fails says why.
@@ -579,15 +588,57 @@ impl Left {
     }
 }
 
-/// The packages gone, by `after`, that the removal of `looked` did not name.
-fn taken_unseen(looked: &Looked, after: &Status) -> Vec<GoingPackage> {
-    let shown = looked.check.going();
-    let taken: Vec<GoingPackage> = looked
-        .status
-        .installed
+/// The packages `taken` names, as `PackageKit` does, that are not among
+/// `known`.
+fn named_beside<'a>(
+    taken: &'a [String],
+    known: &'a [DebId],
+) -> impl Iterator<Item = (DebId, Option<u64>)> + use<'a> {
+    taken
         .iter()
-        .map(|package| (package.id(), package.installed_bytes))
-        .filter(|(id, _)| !shown.contains(id) && Left::of(id, after) == Left::Gone)
+        .filter_map(|id| {
+            let parsed = PackageId::parse(id);
+            if parsed.is_none() {
+                tracing::warn!(id, "a package taken, its identifier unreadable");
+            }
+            parsed
+        })
+        .filter(|id| {
+            !known.iter().any(|known| {
+                known.name == id.name && same_architecture(&known.architecture, id.arch)
+            })
+        })
+        .map(|id| {
+            let id = DebId {
+                name: id.name.to_owned(),
+                architecture: id.arch.to_owned(),
+                version: id.version.to_owned(),
+            };
+            (id, None)
+        })
+}
+
+/// The packages gone that the removal of `looked` did not name: by `after`,
+/// those installed when it was checked, and those come since, which only
+/// `PackageKit` names, among `taken`; without it, those `taken` names.
+fn taken_unseen(looked: &Looked, taken: &[String], after: Option<&Status>) -> Vec<GoingPackage> {
+    let shown = looked.check.going();
+    let installed: Vec<DebId> = looked.status.installed.iter().map(DebPackage::id).collect();
+    let gone: Vec<(DebId, Option<u64>)> = if let Some(after) = after {
+        looked
+            .status
+            .installed
+            .iter()
+            .map(|package| (package.id(), package.installed_bytes))
+            .chain(named_beside(taken, &installed))
+            .filter(|(id, _)| !shown.contains(id) && Left::of(id, after) == Left::Gone)
+            .collect()
+    } else {
+        let shown: Vec<DebId> = shown.into_iter().cloned().collect();
+        named_beside(taken, &shown).collect()
+    };
+    let taken: Vec<GoingPackage> = gone
+        .into_iter()
         .map(|(id, bytes)| GoingPackage {
             id,
             bytes,
@@ -600,12 +651,9 @@ fn taken_unseen(looked: &Looked, after: &Status) -> Vec<GoingPackage> {
     taken
 }
 
-/// What the removal of `looked` came to, its `transaction` ended.
-fn over(
-    looked: &Looked,
-    transaction: &Result<(), PackageKitError>,
-    service: &dyn DebService,
-) -> DebsOver {
+/// What the removal of `looked` came to, once `removed` ended.
+fn over(looked: &Looked, removed: &Removed, service: &dyn DebService) -> DebsOver {
+    let transaction = &removed.ended;
     let asked = looked.check.asked();
     let every = |retired: &Retired, halfway| DebsOver {
         ends: asked
@@ -627,6 +675,7 @@ fn over(
         }
         Err(error) => why_packagekit(error),
     };
+    let cancelled = matches!(transaction, Err(PackageKitError::Changed));
     let after = match service.read() {
         Ok(debs) => debs.status,
         Err(unread) => {
@@ -634,7 +683,13 @@ fn over(
                 ?unread,
                 "the packages not read after the removal: what went is unknown"
             );
-            return every(&Retired::Failed(Why::Unclear), true);
+            return DebsOver {
+                also: taken_unseen(looked, &removed.taken, None),
+                ..every(
+                    &Retired::Failed(Why::Unclear),
+                    !cancelled || !removed.taken.is_empty(),
+                )
+            };
         }
     };
     let left = |id: &DebId| Left::of(id, &after);
@@ -658,7 +713,12 @@ fn over(
         )
         .collect();
     let shown = looked.check.going();
-    let also = taken_unseen(looked, &after);
+    let also = if cancelled && removed.taken.is_empty() {
+        // What is gone, another program took: that is why it was cancelled.
+        Vec::new()
+    } else {
+        taken_unseen(looked, &removed.taken, Some(&after))
+    };
     if !after.unsettled.is_empty() {
         tracing::warn!(unsettled = ?names_of(&after.unsettled), "packages neither installed nor gone after the removal");
     }
@@ -687,8 +747,9 @@ fn over(
             .filter(|package| left(&package.id) == Left::Gone)
             .cloned()
             .collect(),
+        halfway: went.len() < shown.len()
+            && (!also.is_empty() || shown.iter().any(|id| left(id) != Left::Installed)),
         also,
-        halfway: went.len() < shown.len() && shown.iter().any(|id| left(id) != Left::Installed),
     }
 }
 

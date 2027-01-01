@@ -1,7 +1,8 @@
 //! The packages dpkg keeps (`/var/lib/dpkg`), read as files: which are
 //! installed, their size, whether the system needs them, which came as
 //! dependencies, and which install a file. Read only once
-//! [`pending_updates`] says dpkg is not writing (its caller checks).
+//! [`pending_updates`] says dpkg is not writing (its caller checks), but by
+//! [`changed_since`], to which a file half written is a change.
 //!
 //! [`pending_updates`]: super::pending_updates
 
@@ -138,6 +139,33 @@ fn names(field: Option<&&str>) -> impl Iterator<Item = String> {
 pub fn read_status(dpkg: &Path) -> io::Result<Status> {
     let bytes = fs::read(dpkg.join(STATUS_FILE))?;
     Ok(parse_status(&String::from_utf8_lossy(&bytes)))
+}
+
+/// Whether what dpkg says now is no longer `known`, or cannot be read: a
+/// doubt is a change.
+#[must_use]
+pub fn changed_since(dpkg: &Path, known: &Status) -> bool {
+    let now = match read_status(dpkg) {
+        Ok(now) => now,
+        Err(error) => {
+            tracing::warn!(%error, "dpkg's status unreadable: taken as changed");
+            return true;
+        }
+    };
+    if now == *known {
+        return false;
+    }
+    let ids = |status: &Status| -> HashSet<DebId> {
+        status.installed.iter().map(DebPackage::id).collect()
+    };
+    let (before, after) = (ids(known), ids(&now));
+    tracing::warn!(
+        arrived = ?after.difference(&before).collect::<Vec<_>>(),
+        left = ?before.difference(&after).collect::<Vec<_>>(),
+        unsettled = ?now.unsettled.iter().map(|package| &package.name).collect::<Vec<_>>(),
+        "the packages changed since they were read"
+    );
+    true
 }
 
 /// The packages `text` (a dpkg `status` file) says are installed.
@@ -573,5 +601,25 @@ Installed-Size: 1
             ]
         );
         assert_eq!(unreadable, 1);
+    }
+
+    #[test]
+    fn any_change_of_dpkg_s_state_is_seen_and_a_state_unread_is_one() {
+        let dpkg = tempfile::tempdir().unwrap();
+        let write = |packages: &[&str]| {
+            fs::write(dpkg.path().join(STATUS_FILE), status_text(packages)).unwrap();
+        };
+        write(&["lib|Version: 1"]);
+        let known = read_status(dpkg.path()).unwrap();
+        assert!(!changed_since(dpkg.path(), &known));
+        write(&["lib|Version: 1", "came|Version: 1|Depends: lib"]);
+        assert!(changed_since(dpkg.path(), &known), "one arrived");
+        write(&[
+            "lib|Version: 1",
+            "came|Version: 1|Status: install ok half-configured|Depends: lib",
+        ]);
+        assert!(changed_since(dpkg.path(), &known), "one being set up");
+        fs::remove_file(dpkg.path().join(STATUS_FILE)).unwrap();
+        assert!(changed_since(dpkg.path(), &known), "unread");
     }
 }

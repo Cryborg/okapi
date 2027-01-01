@@ -9,6 +9,7 @@
 //! The values of the protocol's enums are those of `pk-enum.h` (1.3.6);
 //! flags and filters are bit fields, `1 << value`.
 
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -58,6 +59,10 @@ const UPDATE_WAIT: Duration = Duration::from_hours(2);
 /// How often a removal or an update is asked whether it may still be
 /// cancelled, and cancelled once asked to and allowed.
 const CANCEL_LOOK_EVERY: Duration = Duration::from_millis(300);
+/// How often a removal that must not outlive a change is looked at until dpkg
+/// runs, while the rights are asked too: once they are given, dpkg may run
+/// in less than [`CANCEL_LOOK_EVERY`].
+const CHANGE_LOOK_EVERY: Duration = Duration::from_millis(50);
 /// What the bus answers for a transaction that is no more: `GDBus`, which
 /// serves PackageKit's objects, says the method unknown.
 const TRANSACTION_GONE: [&str; 2] = [
@@ -86,8 +91,9 @@ const TRANSACTION_SIMULATE: u64 = 1 << 2;
 const TRANSACTION_ONLY_TRUSTED: u64 = 1 << 1;
 /// A simulated removal lists what depends on what it removes (`allow_deps`);
 /// the removal made is given all of them and allows none more: what came to
-/// depend on it since it was shown fails it. Not where apt's backend ignores
-/// it (before PackageKit 1.3.6, unless patched: Ubuntu 24.04): that goes too.
+/// depend on it since it was shown fails it. Apt's backend ignores it before
+/// PackageKit 1.3.6, unless patched (Ubuntu 24.04, Debian 13): there,
+/// [`PackageKit::remove_packages`] cancels when the packages changed.
 /// Never what is no longer needed (`autoremove`).
 const SIMULATION_ALLOWS_DEPENDENTS: bool = true;
 const REMOVAL_ALLOWS_DEPENDENTS: bool = false;
@@ -109,8 +115,10 @@ pub mod status {
     /// to let go of the package manager.
     pub const WAIT: u32 = 1;
     pub const DOWNLOAD: u32 = 8;
+    pub const RUNNING: u32 = 3;
     /// dpkg runs.
     pub const COMMIT: u32 = 16;
+    pub const FINISHED: u32 = 18;
     pub const CANCEL: u32 = 19;
     pub const WAITING_FOR_LOCK: u32 = 30;
     /// Waiting for polkit to give the rights (its window is shown).
@@ -245,6 +253,10 @@ pub enum PackageKitError {
     /// A removal simulated that would also install or change packages.
     #[error("the removal would not only remove: {packages:?}")]
     NotOnlyRemoving { packages: Vec<String> },
+    /// The packages changed since the removal was checked: cancelled before
+    /// dpkg ran, as far as PackageKit said. What went is read, not assumed.
+    #[error("the packages changed since they were checked: removal cancelled")]
+    Changed,
     #[error("no end after {waited:?} (waiting for another program: {waiting})")]
     TimedOut {
         waited: Duration,
@@ -486,6 +498,26 @@ pub enum Removing {
     Cancellable(bool),
 }
 
+/// What a removal came to.
+#[derive(Debug)]
+#[must_use]
+pub struct Removed {
+    /// Every package PackageKit said it was removing, asked or not, as it
+    /// names it: also when the removal did not end well.
+    pub taken: Vec<String>,
+    pub ended: Result<(), PackageKitError>,
+}
+
+/// The packages `signal` says removed.
+fn removed_of(signal: &Signal) -> impl Iterator<Item = &Package> {
+    let packages = match signal {
+        Signal::Package(package) => std::slice::from_ref(package),
+        Signal::Packages(packages) => packages,
+        _ => &[],
+    };
+    packages.iter().filter(|package| removes(package))
+}
+
 /// What the system's update under way says, as PackageKit says it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Updating {
@@ -620,33 +652,51 @@ impl PackageKit {
         only_removing(packages)
     }
 
-    /// Removes the packages `ids`, none other allowed (Ubuntu 24.04 does not
-    /// heed it), polkit asking the user for the rights; `steps` hears whether it waits for another
-    /// program and whether it may still be cancelled; it is cancelled once
-    /// `cancel` is set and it still can be.
-    ///
-    /// # Errors
-    /// Whatever kept PackageKit from answering, or its own error (the user's
-    /// refusal and a cancellation among them).
+    /// Removes the packages `ids`, polkit asking the user for the rights;
+    /// `steps` hears whether it waits for another program and whether it may
+    /// still be cancelled; it is cancelled once `cancel` is set and it still
+    /// can be. None other is allowed, which an older apt backend ignores: it
+    /// is also cancelled ([`PackageKitError::Changed`]) once `changed` says
+    /// the packages are no longer those it was checked on, asked between the
+    /// rights given and dpkg. What came too late for that is in
+    /// [`Removed::taken`].
     pub fn remove_packages(
         &self,
         ids: &[String],
+        changed: &dyn Fn() -> bool,
         steps: &dyn Fn(Removing),
         cancel: &AtomicBool,
-    ) -> Result<(), PackageKitError> {
+    ) -> Removed {
         let cancellable = |can| steps(Removing::Cancellable(can));
-        self.run(
+        let taken = RefCell::new(Vec::new());
+        let removed = |signal: &Signal| {
+            let mut taken = taken.borrow_mut();
+            for package in removed_of(signal) {
+                if !taken.contains(&package.id) {
+                    taken.push(package.id.clone());
+                }
+            }
+        };
+        let ended = self.run(
             "RemovePackages",
             &(TRANSACTION_NONE, ids, REMOVAL_ALLOWS_DEPENDENTS, AUTOREMOVE),
             Asked {
                 wait: REMOVE_WAIT,
                 interactive: true,
-                cancel: Some((cancel, &cancellable)),
-                heard: None,
+                cancel: Some(Cancelling {
+                    asked: cancel,
+                    changed: Some(changed),
+                    cancellable: &cancellable,
+                }),
+                heard: Some(&removed),
+                only_progress: false,
             },
             &|waiting| steps(Removing::Waiting(waiting)),
-        )
-        .map(drop)
+        );
+        Removed {
+            taken: taken.into_inner(),
+            ended: ended.map(drop),
+        }
     }
 
     /// What updating the packages `ids` would do, simulated: nothing
@@ -704,8 +754,13 @@ impl PackageKit {
             Asked {
                 wait: UPDATE_WAIT,
                 interactive: true,
-                cancel: Some((cancel, &cancellable)),
+                cancel: Some(Cancelling {
+                    asked: cancel,
+                    changed: None,
+                    cancellable: &cancellable,
+                }),
                 heard: Some(&progress),
+                only_progress: true,
             },
             &|waiting| heard(Updating::Waiting(waiting)),
         )
@@ -826,7 +881,7 @@ impl PackageKit {
         transaction.call_method(method, body).await?;
         let signals =
             futures_lite::stream::or(said, changed).filter_map(|message| signal_of(&message));
-        let collector = if asked.heard.is_some() {
+        let collector = if asked.only_progress {
             Collector::of_progress()
         } else {
             Collector::default()
@@ -838,10 +893,11 @@ impl PackageKit {
             waiting,
             asked.heard.unwrap_or(&|_| {}),
         );
-        let ended = match asked.cancel {
+        let changed = Cell::new(false);
+        let ended = match &asked.cancel {
             None => followed.await,
-            Some((cancel, cancellable)) => {
-                let watched = watch_cancel(&transaction, &properties, cancel, cancellable);
+            Some(cancelling) => {
+                let watched = watch_cancel(&transaction, &properties, cancelling, &changed);
                 futures_lite::future::or(followed, watched).await
             }
         };
@@ -852,6 +908,14 @@ impl PackageKit {
                     tracing::warn!(%path, %error, "the transaction given up was not cancelled");
                 }
             }
+        }
+        // Cancelled while it waits for the lock, apt's backend ends with an
+        // error of its own, not as cancelled.
+        if changed.get()
+            && let Err(error) = &ended
+        {
+            tracing::debug!(%error, "how the removal cancelled ended");
+            return Err(PackageKitError::Changed);
         }
         ended
     }
@@ -872,15 +936,16 @@ impl PackageKit {
 }
 
 /// How a transaction is asked: how long it may take, whether the user may
-/// be asked for the rights; for one that may be cancelled, the flag that
-/// asks it to and who hears whether it still can be; for one whose packages
-/// tell its progress (never its outcome), who hears each signal.
+/// be asked for the rights; for one that may be cancelled, what cancels it;
+/// who hears each signal, if any does, and whether its packages only tell its
+/// progress, never its outcome.
 #[derive(Clone, Copy)]
 struct Asked<'a> {
     wait: Duration,
     interactive: bool,
-    cancel: Option<(&'a AtomicBool, &'a dyn Fn(bool))>,
+    cancel: Option<Cancelling<'a>>,
     heard: Option<&'a dyn Fn(&Signal)>,
+    only_progress: bool,
 }
 
 impl Asked<'_> {
@@ -891,14 +956,57 @@ impl Asked<'_> {
             interactive: false,
             cancel: None,
             heard: None,
+            only_progress: false,
         }
     }
 }
 
+/// What cancels a transaction.
+#[derive(Clone, Copy)]
+struct Cancelling<'a> {
+    /// The user's wish.
+    asked: &'a AtomicBool,
+    /// Whether what it was checked on changed, for one that must then not go
+    /// on.
+    changed: Option<&'a dyn Fn() -> bool>,
+    /// Who hears whether it still can be.
+    cancellable: &'a dyn Fn(bool),
+}
+
+/// What a look at a transaction under way says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Look {
+    may_cancel: bool,
+    /// `PkStatusEnum`.
+    status: u32,
+}
+
+impl Look {
+    fn of(mut properties: HashMap<String, OwnedValue>) -> Result<Self, String> {
+        let mut read = |name| properties.remove(name).ok_or_else(|| format!("no {name}"));
+        Ok(Self {
+            may_cancel: bool::try_from(read(ALLOW_CANCEL)?).map_err(|error| error.to_string())?,
+            status: u32::try_from(read(STATUS)?).map_err(|error| error.to_string())?,
+        })
+    }
+
+    /// Whether the rights are given and dpkg has not run. Never while polkit
+    /// asks: a transaction cancelled there ends twice once the user closes
+    /// the window, which PackageKit does not survive.
+    const fn before_dpkg(self) -> bool {
+        self.may_cancel
+            && !matches!(
+                self.status,
+                status::WAITING_FOR_AUTH | status::COMMIT | status::CANCEL | status::FINISHED
+            )
+    }
+}
+
 /// Looks at once, then every so often, whether `transaction` may be cancelled
-/// (a small removal may be for less than [`CANCEL_LOOK_EVERY`]), tells
-/// `cancellable` when that changes, and cancels it once `cancel` is set and
-/// it can be. The transaction's end ends it, heard by [`follow`]; it ends
+/// (a small removal may be for less than [`CANCEL_LOOK_EVERY`]), tells who
+/// hears it when that changes, and cancels it once the user asked for it or
+/// what it was checked on changed (`changed` is then set), and it can be.
+/// The transaction's end ends it, heard by [`follow`]; it ends
 /// by itself only when the transaction is gone at two looks in a row, its
 /// end never heard: a PackageKit that died ends no stream of signals (zbus
 /// keeps one open when the name loses its owner), and one look alone may
@@ -906,62 +1014,84 @@ impl Asked<'_> {
 async fn watch_cancel(
     transaction: &zbus::Proxy<'_>,
     properties: &zbus::Proxy<'_>,
-    cancel: &AtomicBool,
-    cancellable: &dyn Fn(bool),
+    cancelling: &Cancelling<'_>,
+    changed: &Cell<bool>,
 ) -> Result<Said, PackageKitError> {
-    let mut allowed = false;
+    let mut last = Look {
+        may_cancel: false,
+        status: 0,
+    };
     let mut asked = false;
+    // PackageKit says again that it may be cancelled once dpkg is done.
+    let mut dpkg_ran = false;
     let mut unreadable_told = false;
     let mut gone = false;
     loop {
+        // Compared before the look: what dpkg writes for this removal comes
+        // after it may no longer be cancelled.
+        let differs = !asked
+            && !dpkg_ran
+            && last.before_dpkg()
+            && cancelling.changed.is_some_and(|changed| changed());
         let read = properties
-            .call::<_, _, OwnedValue>("Get", &(TRANSACTION, ALLOW_CANCEL))
+            .call::<_, _, HashMap<String, OwnedValue>>("GetAll", &(TRANSACTION,))
             .await;
         let was_gone = std::mem::replace(&mut gone, is_gone(&read));
         if gone && was_gone {
             tracing::warn!(error = ?read.as_ref().err(), "the transaction is gone, its end never heard");
             return Err(PackageKitError::Vanished);
         }
-        let read = read
-            .map_err(|error| error.to_string())
-            .and_then(|value| bool::try_from(value).map_err(|error| error.to_string()));
-        let now = match read {
+        let now = match read.map_err(|error| error.to_string()).and_then(Look::of) {
             Ok(now) => now,
             Err(error) => {
                 // Told once, not every look: what it was stays meanwhile.
                 if !unreadable_told {
                     unreadable_told = true;
-                    tracing::warn!(%error, allowed, "whether the transaction may be cancelled unreadable");
+                    tracing::warn!(%error, ?last, "whether the transaction may be cancelled unreadable");
                 }
-                allowed
+                last
             }
         };
-        if now != allowed {
-            allowed = now;
-            cancellable(allowed);
+        if now.may_cancel != last.may_cancel {
+            dpkg_ran |= last.may_cancel;
+            (cancelling.cancellable)(now.may_cancel);
         }
-        if allowed && !asked && cancel.load(Ordering::Relaxed) {
+        last = now;
+        let by_user = last.may_cancel && cancelling.asked.load(Ordering::Relaxed);
+        let by_change = differs && !dpkg_ran && last.before_dpkg();
+        if !asked && (by_user || by_change) {
             asked = true;
+            changed.set(!by_user);
             match transaction.call_method("Cancel", &()).await {
-                Ok(_) => tracing::info!("cancel asked of PackageKit"),
+                Ok(_) => tracing::info!(by_user, "cancel asked of PackageKit"),
                 Err(error) => {
                     // Asked once: the screen, seeing no cancelling, says it
                     // came too late.
                     tracing::warn!(%error, "cancel refused by PackageKit");
-                    cancellable(false);
+                    changed.set(false);
+                    (cancelling.cancellable)(false);
                 }
             }
         }
-        async_io::Timer::after(CANCEL_LOOK_EVERY).await;
+        let may_compare = cancelling.changed.is_some() && !asked && last.may_cancel && !dpkg_ran;
+        async_io::Timer::after(if may_compare {
+            CHANGE_LOOK_EVERY
+        } else {
+            CANCEL_LOOK_EVERY
+        })
+        .await;
     }
+}
+
+/// Whether `package` is said to be taken away.
+const fn removes(package: &Package) -> bool {
+    matches!(package.info, info::REMOVING | info::REMOVE)
 }
 
 /// What a simulated removal takes away, when it does nothing else: a
 /// package it would install or change is never left unseen.
 fn only_removing(packages: Vec<Package>) -> Result<Vec<Package>, PackageKitError> {
-    let (removing, other): (Vec<Package>, Vec<Package>) = packages
-        .into_iter()
-        .partition(|package| matches!(package.info, info::REMOVING | info::REMOVE));
+    let (removing, other): (Vec<Package>, Vec<Package>) = packages.into_iter().partition(removes);
     if other.is_empty() {
         return Ok(removing);
     }

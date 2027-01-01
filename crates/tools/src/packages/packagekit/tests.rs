@@ -1,4 +1,5 @@
-use std::cell::RefCell;
+use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
 
 use futures_lite::future::block_on;
 use zbus::zvariant::Value;
@@ -10,8 +11,8 @@ use crate::packages::fake_bus;
 const EXIT_FAILED: u32 = 2;
 /// `PkInfoEnum::Installing`.
 const INFO_INSTALLING: u32 = 12;
-/// `PkStatusEnum::Running`.
-const STATUS_RUNNING: u32 = 3;
+/// A failure that is no cancellation.
+const REMOVAL_FAILED: u32 = error_code::CANNOT_GET_LOCK;
 const TRANSACTION_PATH: &str = "/org/freedesktop/PackageKit/1_abc";
 /// Ample for a call through a socket pair: reached only when it never comes.
 const HEARD_WITHIN: Duration = Duration::from_secs(5);
@@ -56,7 +57,7 @@ fn packages_one_by_one_or_together_come_out_the_same_in_order() {
     let mixed = folded(vec![
         Signal::Package(package(8, "openssl")),
         Signal::Packages(vec![package(6, "bash"), package(5, "zsh")]),
-        status(STATUS_RUNNING),
+        status(status::RUNNING),
         Signal::Package(package(3, "vim")),
         Signal::Finished { exit: EXIT_SUCCESS },
     ]);
@@ -132,9 +133,9 @@ fn waiting_follows_the_last_status_only() {
     assert!(!collector.waiting());
     for (said, waiting) in [
         (status::WAIT, true),
-        (STATUS_RUNNING, false),
+        (status::RUNNING, false),
         (status::WAITING_FOR_LOCK, true),
-        (STATUS_RUNNING, false),
+        (status::RUNNING, false),
     ] {
         collector.take(status(said));
         assert_eq!(collector.waiting(), waiting, "{said}");
@@ -147,7 +148,7 @@ fn a_transaction_followed_tells_its_waits_and_its_end() {
     let signals = futures_lite::stream::iter(vec![
         status(status::WAITING_FOR_LOCK),
         status(status::WAITING_FOR_LOCK),
-        status(STATUS_RUNNING),
+        status(status::RUNNING),
         Signal::Package(package(8, "openssl")),
         Signal::Finished { exit: EXIT_SUCCESS },
     ]);
@@ -170,7 +171,7 @@ fn a_silent_transaction_times_out_saying_whether_it_still_waits() {
         // Still waiting when the time runs out: its end ends the wait too.
         (vec![status::WAITING_FOR_LOCK], true, vec![true, false]),
         (
-            vec![status::WAITING_FOR_LOCK, STATUS_RUNNING],
+            vec![status::WAITING_FOR_LOCK, status::RUNNING],
             false,
             vec![true, false],
         ),
@@ -221,11 +222,16 @@ fn a_silent_transaction_times_out_saying_whether_it_still_waits() {
     assert!(matches!(ended, Err(PackageKitError::Vanished)));
 }
 
+/// PackageKit's own name on the bus: a proxy hears no signal of another.
+const OWNER: &str = ":1.7";
+
 fn signal<B>(member: &str, interface: &str, body: &B) -> zbus::Message
 where
     B: serde::Serialize + zbus::zvariant::DynamicType,
 {
     zbus::Message::signal(TRANSACTION_PATH, interface, member)
+        .unwrap()
+        .sender(OWNER)
         .unwrap()
         .build(body)
         .unwrap()
@@ -498,11 +504,298 @@ fn only_a_transaction_left_running_is_cancelled() {
     })));
 }
 
+/// The properties of a transaction, as a look reads them.
+fn looked(may_cancel: bool, status: u32) -> HashMap<&'static str, Value<'static>> {
+    HashMap::from([
+        (ALLOW_CANCEL, Value::from(may_cancel)),
+        (STATUS, Value::from(status)),
+    ])
+}
+
+fn by_user_alone(asked: &AtomicBool) -> Cancelling<'_> {
+    Cancelling {
+        asked,
+        changed: None,
+        cancellable: &|_| {},
+    }
+}
+
+/// How PackageKit and the computer behave while a removal is watched.
+#[derive(Clone, Copy)]
+struct Scene {
+    /// What its looks answer in turn, the last again and again.
+    looks: &'static [(bool, u32)],
+    /// After how many looks the packages are no longer those checked.
+    changed_after: usize,
+    user_cancels: bool,
+    cancel_refused: bool,
+    /// The signals it ends with, before `Finished`, once it is cancelled or
+    /// its looks are over.
+    ending: &'static [Ending],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ending {
+    /// A package and what becomes of it, in the signal of one.
+    One(u32, &'static str),
+    /// Packages removed, in the signal of several.
+    Several(&'static [&'static str]),
+    Error(u32),
+}
+
+const NEVER: usize = usize::MAX;
+
+impl Scene {
+    const fn of(looks: &'static [(bool, u32)], changed_after: usize) -> Self {
+        Self {
+            looks,
+            changed_after,
+            user_cancels: false,
+            cancel_refused: false,
+            ending: &[],
+        }
+    }
+
+    /// The signals of its end: a failure once `ending` says an error.
+    fn ended(self) -> Vec<zbus::Message> {
+        let failed = self
+            .ending
+            .iter()
+            .any(|ending| matches!(ending, Ending::Error(_)));
+        let exit = if failed { EXIT_FAILED } else { EXIT_SUCCESS };
+        self.ending
+            .iter()
+            .map(|ending| match ending {
+                Ending::One(info, id) => signal(PACKAGE, TRANSACTION, &(*info, *id, "")),
+                Ending::Several(ids) => {
+                    let packages: Vec<(u32, &str, &str)> =
+                        ids.iter().map(|id| (info::REMOVING, *id, "")).collect();
+                    signal(PACKAGES, TRANSACTION, &(packages,))
+                }
+                Ending::Error(code) => signal(ERROR_CODE, TRANSACTION, &(*code, "why")),
+            })
+            .chain([signal(FINISHED, TRANSACTION, &(exit, 1_u32))])
+            .collect()
+    }
+
+    /// What the removal came to, and how many times it was cancelled.
+    fn watched(self) -> (Removed, usize) {
+        let seen = Arc::new(AtomicUsize::new(0));
+        let looked_at = Arc::clone(&seen);
+        let (connection, heard) = fake_bus::serving_then(move |call| {
+            let member = call.header().member().map(ToString::to_string);
+            match member.as_deref() {
+                Some("CreateTransaction") => {
+                    let path = zbus::zvariant::ObjectPath::try_from(TRANSACTION_PATH).unwrap();
+                    (fake_bus::reply(call, &path), Vec::new())
+                }
+                Some("GetNameOwner") => (fake_bus::reply(call, &OWNER), Vec::new()),
+                Some("GetAll") => {
+                    let look = looked_at.fetch_add(1, Ordering::SeqCst);
+                    let (may_cancel, status) = self.looks[look.min(self.looks.len() - 1)];
+                    let over = look >= self.looks.len();
+                    (
+                        fake_bus::reply(call, &looked(may_cancel, status)),
+                        if over { self.ended() } else { Vec::new() },
+                    )
+                }
+                Some("Cancel") if self.cancel_refused => {
+                    (fake_bus::error(call, "org.example.Refused"), Vec::new())
+                }
+                Some("Cancel") => (fake_bus::reply(call, &()), self.ended()),
+                _ => (fake_bus::reply(call, &()), Vec::new()),
+            }
+        });
+        let packagekit = PackageKit {
+            connection,
+            locale: "C".to_owned(),
+        };
+        let removed = packagekit.remove_packages(
+            &["orphan;1;all;auto:local".to_owned()],
+            &|| seen.load(Ordering::SeqCst) >= self.changed_after,
+            &|_| {},
+            &AtomicBool::new(self.user_cancels),
+        );
+        let cancels = heard
+            .try_iter()
+            .filter(|call| fake_bus::addressed(call)[3] == "Cancel")
+            .count();
+        (removed, cancels)
+    }
+}
+
+#[test]
+fn packages_changed_once_the_rights_are_given_cancel_the_removal() {
+    // Catches a package installed while the password was typed, and taken
+    // with the one it needs. Cancelled while it waits for the lock, apt's
+    // backend ends saying it found no package, never that it was cancelled.
+    const AUTHORIZED: &[(bool, u32)] = &[
+        (true, status::WAITING_FOR_AUTH),
+        (true, status::WAIT),
+        (true, status::WAIT),
+    ];
+    const LOCKED_OUT: &[(bool, u32)] = &[(true, status::WAITING_FOR_LOCK); 2];
+    for (looks, ending) in [
+        (
+            AUTHORIZED,
+            &[Ending::Error(error_code::TRANSACTION_CANCELLED)],
+        ),
+        (LOCKED_OUT, &[Ending::Error(error_code::PACKAGE_NOT_FOUND)]),
+    ] {
+        let (removed, cancels) = Scene {
+            ending,
+            ..Scene::of(looks, 0)
+        }
+        .watched();
+        assert!(
+            matches!(removed.ended, Err(PackageKitError::Changed)),
+            "{:?}",
+            removed.ended
+        );
+        assert_eq!((cancels, removed.taken.len()), (1, 0));
+    }
+    let (removed, cancels) = Scene::of(LOCKED_OUT, 0).watched();
+    assert!(removed.ended.is_ok(), "cancelled too late: it was done");
+    assert_eq!(cancels, 1);
+}
+
+#[test]
+fn a_removal_is_not_cancelled_for_a_change_when_it_must_not_be() {
+    // Catches a cancel while polkit asks (PackageKit then dies), once dpkg
+    // runs (apt is killed), or for what this very removal wrote: PackageKit
+    // says again that it may be cancelled once dpkg is done.
+    for (looks, changed_after) in [
+        (&[(true, status::WAITING_FOR_AUTH); 4][..], 0),
+        (&[(false, status::COMMIT); 3], 0),
+        (&[(false, status::RUNNING); 3], 0),
+        (
+            &[
+                (true, status::COMMIT),
+                (true, status::FINISHED),
+                (true, status::FINISHED),
+                (true, status::FINISHED),
+            ],
+            0,
+        ),
+        (
+            &[
+                (true, status::WAITING_FOR_AUTH),
+                (false, status::RUNNING),
+                (true, status::RUNNING),
+                (true, status::RUNNING),
+                (true, status::RUNNING),
+            ],
+            0,
+        ),
+        // Changed between two looks, dpkg begun by the second.
+        (
+            &[
+                (true, status::RUNNING),
+                (true, status::RUNNING),
+                (false, status::COMMIT),
+                (false, status::COMMIT),
+            ],
+            2,
+        ),
+        (
+            &[
+                (true, status::RUNNING),
+                (true, status::RUNNING),
+                (true, status::COMMIT),
+                (true, status::COMMIT),
+            ],
+            2,
+        ),
+        (&[(true, status::RUNNING); 3], NEVER),
+    ] {
+        let (removed, cancels) = Scene::of(looks, changed_after).watched();
+        assert!(removed.ended.is_ok(), "{looks:?}: {:?}", removed.ended);
+        assert_eq!(cancels, 0, "{looks:?}");
+    }
+}
+
+#[test]
+fn the_rights_given_are_seen_before_dpkg_may_run() {
+    // Catches looks as far apart while the password is typed as they are once
+    // dpkg runs: given just after one, dpkg would run before the next.
+    const LOOKS: usize = 10;
+    let started = Instant::now();
+    let (removed, _) = Scene::of(&[(true, status::WAITING_FOR_AUTH); LOOKS], NEVER).watched();
+    assert!(removed.ended.is_ok());
+    let apart = started.elapsed() / u32::try_from(LOOKS).unwrap();
+    assert!(apart < CANCEL_LOOK_EVERY / 2, "{apart:?}");
+}
+
+#[test]
+fn a_cancel_refused_leaves_the_removal_its_own_error() {
+    // Catches « the packages changed » said of a removal dpkg failed.
+    let (removed, cancels) = Scene {
+        cancel_refused: true,
+        ending: &[Ending::Error(REMOVAL_FAILED)],
+        ..Scene::of(&[(true, status::RUNNING); 2], 0)
+    }
+    .watched();
+    assert!(
+        matches!(removed.ended, Err(PackageKitError::Failed { .. })),
+        "{:?}",
+        removed.ended
+    );
+    assert_eq!(cancels, 1);
+}
+
+#[test]
+fn a_removal_the_user_cancels_is_not_said_changed() {
+    let (removed, cancels) = Scene {
+        user_cancels: true,
+        ending: &[Ending::Error(error_code::TRANSACTION_CANCELLED)],
+        ..Scene::of(&[(true, status::RUNNING)], 0)
+    }
+    .watched();
+    assert!(removed.ended.is_err_and(|error| error.cancelled()));
+    assert_eq!(cancels, 1);
+}
+
+#[test]
+fn what_a_removal_took_is_told_even_when_it_failed() {
+    // Catches a package never asked for and gone, known of PackageKit alone.
+    const LATE: &str = "late;1;all;manual:local";
+    const LATER: &str = "later;1;all;manual:local";
+    for (ending, taken, well) in [
+        (
+            &[
+                Ending::One(info::REMOVING, LATE),
+                Ending::One(info::REMOVING, LATE),
+                Ending::One(info::FINISHED, LATER),
+            ][..],
+            &[LATE][..],
+            true,
+        ),
+        (&[Ending::Several(&[LATE, LATER])], &[LATE, LATER], true),
+        (
+            &[
+                Ending::One(info::REMOVING, LATE),
+                Ending::Error(REMOVAL_FAILED),
+            ],
+            &[LATE],
+            false,
+        ),
+    ] {
+        let (removed, _) = Scene {
+            ending,
+            ..Scene::of(&[(false, status::COMMIT)], NEVER)
+        }
+        .watched();
+        assert_eq!(removed.taken, taken);
+        assert_eq!(removed.ended.is_ok(), well);
+    }
+}
+
 #[test]
 fn whether_it_may_be_cancelled_is_asked_before_any_wait() {
     // Catches a first look that comes after the wait: a small removal may be
     // cancelled for less than that, and the screen never told of it.
-    let (connection, heard) = fake_bus::serving(|call| fake_bus::reply(call, &Value::from(true)));
+    let (connection, heard) =
+        fake_bus::serving(|call| fake_bus::reply(call, &looked(true, status::WAIT)));
     let bus = PackageKit {
         connection,
         locale: "C".to_owned(),
@@ -511,13 +804,12 @@ fn whether_it_may_be_cancelled_is_asked_before_any_wait() {
     let transaction = block_on(bus.proxy(&path, TRANSACTION)).unwrap();
     let properties = block_on(bus.proxy(&path, PROPERTIES)).unwrap();
     let cancel = AtomicBool::new(false);
-    let watched = watch_cancel(&transaction, &properties, &cancel, &|_| {});
+    let changed = Cell::new(false);
+    let cancelling = by_user_alone(&cancel);
+    let watched = watch_cancel(&transaction, &properties, &cancelling, &changed);
     assert!(block_on(futures_lite::future::poll_once(watched)).is_none());
     let asked = heard.recv_timeout(HEARD_WITHIN).unwrap();
-    assert_eq!(
-        asked.body().deserialize::<(String, String)>().unwrap(),
-        (TRANSACTION.to_owned(), ALLOW_CANCEL.to_owned())
-    );
+    assert_eq!(asked.body().deserialize::<String>().unwrap(), TRANSACTION);
 }
 
 #[test]
@@ -552,10 +844,10 @@ fn a_transaction_gone_at_two_looks_in_a_row_ends_the_wait() {
     // Catches a PackageKit that died waited for until the deadline (its
     // signals' stream never ends), and one look alone taken for its death.
     const GONE: &str = "org.freedesktop.DBus.Error.UnknownMethod";
-    let looks = std::sync::atomic::AtomicUsize::new(0);
+    let looks = AtomicUsize::new(0);
     let (connection, heard) =
         fake_bus::serving(move |call| match looks.fetch_add(1, Ordering::Relaxed) {
-            1 => fake_bus::reply(call, &Value::from(true)),
+            1 => fake_bus::reply(call, &looked(true, status::WAIT)),
             _ => fake_bus::error(call, GONE),
         });
     let bus = PackageKit {
@@ -566,8 +858,9 @@ fn a_transaction_gone_at_two_looks_in_a_row_ends_the_wait() {
     let transaction = block_on(bus.proxy(&path, TRANSACTION)).unwrap();
     let properties = block_on(bus.proxy(&path, PROPERTIES)).unwrap();
     let cancel = AtomicBool::new(false);
+    let (cancelling, changed) = (by_user_alone(&cancel), Cell::new(false));
     let watched = block_on(futures_lite::future::or(
-        async { Some(watch_cancel(&transaction, &properties, &cancel, &|_| {}).await) },
+        async { Some(watch_cancel(&transaction, &properties, &cancelling, &changed).await) },
         async {
             async_io::Timer::after(HEARD_WITHIN).await;
             None
@@ -782,7 +1075,7 @@ where
                 let path = zbus::zvariant::ObjectPath::try_from(TRANSACTION_PATH).unwrap();
                 fake_bus::reply(call, &path)
             }
-            Some("GetNameOwner") => fake_bus::reply(call, &":1.7"),
+            Some("GetNameOwner") => fake_bus::reply(call, &OWNER),
             Some(member) if member == method => fake_bus::error(call, "org.example.Refused"),
             _ => fake_bus::reply(call, &()),
         }
@@ -838,7 +1131,8 @@ fn a_removal_takes_nothing_beside_what_it_names_and_its_simulation_says_all() {
     assert_eq!(simulated, ((4, ids.clone(), true, false), false));
     let removed: (RemovalBody, bool) = asked_of("RemovePackages", |packagekit| {
         let never = AtomicBool::new(false);
-        assert!(packagekit.remove_packages(&ids, &|_| {}, &never).is_err());
+        let removed = packagekit.remove_packages(&ids, &|| false, &|_| {}, &never);
+        assert!(removed.ended.is_err());
     });
     assert_eq!(removed, ((0, ids, false, false), true));
 }

@@ -21,10 +21,10 @@ pub(crate) fn serving_within(
     answer: impl Fn(&zbus::Message) -> Option<zbus::Message> + Send + 'static,
 ) -> (zbus::Connection, mpsc::Receiver<zbus::Message>) {
     let (server_end, client_end) = UnixStream::pair().unwrap();
-    let mut client = zbus::connection::Builder::async_io_unix_stream(client_end).p2p();
-    if let Some(calls_wait) = calls_wait {
-        client = client.method_timeout(calls_wait);
-    }
+    let client = super::bus::bounded(
+        zbus::connection::Builder::async_io_unix_stream(client_end).p2p(),
+        calls_wait,
+    );
     let (server, client) = futures_lite::future::block_on(futures_lite::future::zip(
         zbus::connection::Builder::async_io_unix_stream(server_end)
             .p2p()

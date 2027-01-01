@@ -45,9 +45,6 @@ impl Signal {
 /// Why the session's systemd did not answer as asked.
 #[derive(Debug, thiserror::Error)]
 pub enum SessionError {
-    /// The session bus is not reached by a socket.
-    #[error("the session bus is not reached by a socket: {0}")]
-    Transport(String),
     #[error(transparent)]
     Joining(#[from] bus::JoinError),
     /// Never asked: not a scope.
@@ -71,10 +68,11 @@ impl Session {
     /// A bus that is not a socket, that cannot be joined, or that does not
     /// answer in time.
     pub fn connect() -> Result<Self, SessionError> {
-        let address =
-            bus::socket_only(zbus::Address::session()?).map_err(SessionError::Transport)?;
         Ok(Self {
-            connection: bus::joined(address, bus::CALL_WAIT, Some(bus::CALL_WAIT))?,
+            connection: futures_lite::future::block_on(bus::session(
+                bus::CALL_WAIT,
+                Some(bus::CALL_WAIT),
+            ))?,
         })
     }
 

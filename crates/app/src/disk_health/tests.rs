@@ -6,6 +6,7 @@ use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use okapi_rules::Language;
 use okapi_tools::disk_health::{DiskId, Facts};
 use okapi_tools::monitor::VolumeName;
+use okapi_tools::packages::bus::JoinError;
 use slint::platform::Key;
 
 use super::*;
@@ -244,7 +245,11 @@ fn what_stands_for_the_disks_says_why_and_what_to_install_only_when_absent() {
             true,
         ),
         (
-            || Err(DiskHealthError::Transport("tcp".to_owned())),
+            || {
+                Err(DiskHealthError::Joining(JoinError::Transport(
+                    "tcp".to_owned(),
+                )))
+            },
             true,
             false,
         ),

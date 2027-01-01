@@ -328,6 +328,7 @@ mod tests {
     use std::sync::mpsc;
 
     use okapi_helper::{PKEXEC_DISMISSED, PKEXEC_NOT_AUTHORIZED, ReplyError};
+    use okapi_tools::packages::bus::JoinError;
 
     use super::*;
 
@@ -352,7 +353,9 @@ mod tests {
         for offered in [
             Ok(Authorization::Granted),
             Ok(Authorization::Challenge),
-            Err(PolkitError::Unanswered(Duration::from_secs(1))),
+            Err(PolkitError::Joining(JoinError::Unanswered(
+                Duration::from_secs(1),
+            ))),
             Err(PolkitError::Unnamed),
         ] {
             assert!(!refuses(&offered), "{offered:?}");

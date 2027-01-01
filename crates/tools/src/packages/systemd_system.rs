@@ -102,8 +102,6 @@ impl Unit {
 /// Why the system's systemd did not answer as asked.
 #[derive(Debug, thiserror::Error)]
 pub enum SystemError {
-    #[error("the system bus is not reached by a socket: {0}")]
-    Transport(String),
     #[error(transparent)]
     Joining(#[from] bus::JoinError),
     #[error(transparent)]
@@ -126,9 +124,11 @@ impl System {
     /// A bus that is not a socket, that cannot be joined, or that does not
     /// answer in time.
     pub fn connect() -> Result<Self, SystemError> {
-        let address = bus::socket_only(zbus::Address::system()?).map_err(SystemError::Transport)?;
         Ok(Self {
-            connection: bus::joined(address, bus::CALL_WAIT, Some(bus::CALL_WAIT))?,
+            connection: futures_lite::future::block_on(bus::system(
+                bus::CALL_WAIT,
+                Some(bus::CALL_WAIT),
+            ))?,
         })
     }
 

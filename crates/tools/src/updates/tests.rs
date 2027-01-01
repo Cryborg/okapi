@@ -788,7 +788,14 @@ fn each_error_is_told_in_the_words_of_its_cause() {
         (timed_out(false), Failure::Unanswered),
         (PackageKitError::Ended { exit: 2 }, Failure::Broken),
         (PackageKitError::Vanished, Failure::Broken),
-        (PackageKitError::Transport("tcp:".into()), Failure::Broken),
+        (
+            PackageKitError::Joining(JoinError::Transport("tcp:".into())),
+            Failure::Broken,
+        ),
+        (
+            PackageKitError::Joining(JoinError::Unanswered(Duration::from_secs(10))),
+            Failure::Unanswered,
+        ),
         // A call to the bus with no reply in time, and one that broke.
         (
             PackageKitError::Bus(zbus::Error::InputOutput(std::sync::Arc::new(

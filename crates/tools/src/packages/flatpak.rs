@@ -61,9 +61,8 @@ const SPAWN_FAILED: &str = "org.freedesktop.DBus.Error.Spawn.";
 /// Why the helper did not do what it was asked.
 #[derive(Debug, thiserror::Error)]
 pub enum FlatpakError {
-    /// The system bus is not reached by a socket.
-    #[error("the system bus is not reached by a socket: {0}")]
-    Transport(String),
+    #[error(transparent)]
+    Joining(#[from] bus::JoinError),
     /// Nobody provides the helper: flatpak is not on this system.
     #[error("flatpak's system helper is not on the system bus")]
     Absent,
@@ -180,18 +179,9 @@ impl SystemHelper {
     /// A bus that is not a socket, that cannot be joined, or that does not
     /// answer in time.
     pub fn connect() -> Result<Self, FlatpakError> {
-        let address =
-            bus::socket_only(zbus::Address::system()?).map_err(FlatpakError::Transport)?;
         Ok(Self {
             // Its calls are bounded each by its own wait.
-            connection: bus::joined(address, bus::CALL_WAIT, None).map_err(
-                |error| match error {
-                    bus::JoinError::Bus(error) => FlatpakError::Bus(error),
-                    unanswered @ bus::JoinError::Unanswered(_) => {
-                        FlatpakError::Unanswered(unanswered.to_string())
-                    }
-                },
-            )?,
+            connection: futures_lite::future::block_on(bus::system(bus::CALL_WAIT, None))?,
             waits: WAITS,
         })
     }

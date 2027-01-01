@@ -41,18 +41,13 @@ pub enum Authorization {
 /// Why polkit gave no answer.
 #[derive(Debug, thiserror::Error)]
 pub enum PolkitError {
-    /// The system bus is not reached by a socket.
-    #[error("the system bus is not reached by a socket: {0}")]
-    Transport(String),
     #[error(transparent)]
     Joining(#[from] bus::JoinError),
     /// The bus gave the connection no name to ask about.
     #[error("the connection to the bus has no name")]
     Unnamed,
-    #[error("polkit gave no answer in {0:?}")]
-    Unanswered(Duration),
-    /// polkit absent, or its refusal to answer (an action not declared: the
-    /// helper is not installed).
+    /// polkit absent, silent, or its refusal to answer (an action not
+    /// declared: the helper is not installed).
     #[error(transparent)]
     Bus(#[from] zbus::Error),
 }
@@ -65,45 +60,29 @@ pub enum PolkitError {
 /// A bus that is not a socket or that cannot be joined, or no answer of
 /// polkit in time.
 pub fn helper_authorization() -> Result<Authorization, PolkitError> {
-    let address = bus::socket_only(zbus::Address::system()?).map_err(PolkitError::Transport)?;
-    let connection = bus::joined(address, WAIT, None)?;
+    let connection = futures_lite::future::block_on(bus::system(WAIT, Some(WAIT)))?;
     let name = connection
         .unique_name()
         .ok_or(PolkitError::Unnamed)?
         .to_string();
-    authorization(&connection, &name, WAIT)
+    authorization(&connection, &name)
 }
 
-/// What polkit answers of the helper's action for the connection `name`,
-/// within `wait`.
-fn authorization(
-    connection: &zbus::Connection,
-    name: &str,
-    wait: Duration,
-) -> Result<Authorization, PolkitError> {
+/// What polkit answers of the helper's action for the connection `name`.
+fn authorization(connection: &zbus::Connection, name: &str) -> Result<Authorization, PolkitError> {
     let subject = (
         BUS_NAME_SUBJECT,
         HashMap::from([(BUS_NAME_KEY, Value::from(name))]),
     );
     let details = HashMap::<&str, &str>::new();
     let request = (subject, HELPER_ACTION, details, NO_FLAGS, NO_CANCELLATION);
-    let answered = async {
-        connection
-            .call_method(
-                Some(DESTINATION),
-                OBJECT,
-                Some(INTERFACE),
-                CHECK_AUTHORIZATION,
-                &request,
-            )
-            .await
-            .map_err(PolkitError::from)
-    };
-    let deadline = async {
-        async_io::Timer::after(wait).await;
-        Err(PolkitError::Unanswered(wait))
-    };
-    let reply = futures_lite::future::block_on(futures_lite::future::or(answered, deadline))?;
+    let reply = futures_lite::future::block_on(connection.call_method(
+        Some(DESTINATION),
+        OBJECT,
+        Some(INTERFACE),
+        CHECK_AUTHORIZATION,
+        &request,
+    ))?;
     let (authorized, challenge, _details): (bool, bool, HashMap<String, String>) =
         reply.body().deserialize()?;
     Ok(if authorized {
@@ -131,15 +110,13 @@ mod tests {
         String,
     );
 
-    const LONG: Duration = Duration::from_secs(10);
-
     /// What is read of a polkit that answers `authorized`, `challenge`.
     fn read(authorized: bool, challenge: bool) -> Authorization {
         let (connection, _heard) = fake_bus::serving(move |call| {
             let details = HashMap::from([("polkit.result", "said")]);
             fake_bus::reply(call, &((authorized, challenge, details),))
         });
-        authorization(&connection, OUR_NAME, LONG).unwrap()
+        authorization(&connection, OUR_NAME).unwrap()
     }
 
     #[test]
@@ -154,7 +131,7 @@ mod tests {
         let (connection, heard) = fake_bus::serving(|call| {
             fake_bus::reply(call, &((false, true, HashMap::<&str, &str>::new()),))
         });
-        authorization(&connection, OUR_NAME, LONG).unwrap();
+        authorization(&connection, OUR_NAME).unwrap();
         let call = heard.recv().unwrap();
         assert_eq!(
             fake_bus::addressed(&call),
@@ -187,13 +164,15 @@ mod tests {
             fake_bus::error(call, "org.freedesktop.PolicyKit1.Error.Failed")
         });
         assert!(matches!(
-            authorization(&connection, OUR_NAME, LONG),
+            authorization(&connection, OUR_NAME),
             Err(PolkitError::Bus(_))
         ));
-        let (connection, _heard) = fake_bus::serving(|_| None);
+        let (connection, _heard) =
+            fake_bus::serving_within(Some(Duration::from_millis(100)), |_| None);
         assert!(matches!(
-            authorization(&connection, OUR_NAME, Duration::from_millis(100)),
-            Err(PolkitError::Unanswered(_))
+            authorization(&connection, OUR_NAME),
+            Err(PolkitError::Bus(zbus::Error::InputOutput(error)))
+                if error.kind() == std::io::ErrorKind::TimedOut
         ));
     }
 

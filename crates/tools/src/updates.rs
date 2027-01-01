@@ -15,6 +15,7 @@ use okapi_rules::Language;
 
 use crate::packages::apt;
 use crate::packages::apt_lists::{self, SecurityFix};
+use crate::packages::bus::JoinError;
 use crate::packages::deb_version;
 use crate::packages::packagekit::{self, Details, Package, PackageId, PackageKitError, info};
 use crate::packages::reboot::{self, RebootRequired};
@@ -656,7 +657,9 @@ fn failure_of_packagekit(error: &PackageKitError) -> Failure {
         error if error.busy() => Failure::Busy,
         error if error.offline() => Failure::Offline,
         error if error.rights_refused() => Failure::Refused,
-        PackageKitError::TimedOut { .. } => Failure::Unanswered,
+        PackageKitError::TimedOut { .. } | PackageKitError::Joining(JoinError::Unanswered(_)) => {
+            Failure::Unanswered
+        }
         // A call to the bus that got no reply in time (`method_timeout`).
         PackageKitError::Bus(zbus::Error::InputOutput(error))
             if error.kind() == io::ErrorKind::TimedOut =>
@@ -664,7 +667,7 @@ fn failure_of_packagekit(error: &PackageKitError) -> Failure {
             Failure::Unanswered
         }
         PackageKitError::Failed { .. }
-        | PackageKitError::Transport(_)
+        | PackageKitError::Joining(_)
         | PackageKitError::Absent
         | PackageKitError::Bus(_)
         | PackageKitError::Ended { .. }

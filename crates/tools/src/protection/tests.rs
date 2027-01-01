@@ -2,6 +2,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use super::*;
+use crate::packages::bus::JoinError;
 
 const SMBD: &str = "/system.slice/smbd.service";
 const SSHD: &str = "/system.slice/ssh.service";
@@ -96,7 +97,7 @@ impl Sources for Machine {
         let units = self
             .units
             .as_ref()
-            .ok_or_else(|| SystemError::Transport("unixexec".to_owned()))?;
+            .ok_or_else(|| SystemError::Joining(JoinError::Transport("unixexec".to_owned())))?;
         if self
             .refused
             .is_some_and(|refused| asked.iter().any(|name| name == refused))

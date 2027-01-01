@@ -213,7 +213,7 @@ mod linux {
         /// The system's refusal (the process is not the user's).
         #[expect(
             clippy::disallowed_methods,
-            reason = "the one signal Okapi sends, when the user asks to close a browser; the helper never may"
+            reason = "invariant 4: the one signal Okapi sends itself, when the user asks to close a browser; the helper never may"
         )]
         pub fn terminate(&self) -> io::Result<()> {
             match pidfd_send_signal(&self.process, Signal::TERM) {
@@ -528,7 +528,6 @@ mod linux {
             panic!("the shell never opened {}", file.display());
         }
 
-        /// A temporary user-data directory, canonical, with a file in it.
         /// For the tests of a process a lock names: outside the system's
         /// first pid namespace, no number is taken for a process.
         fn in_the_systems_pid_namespace() {
@@ -538,6 +537,7 @@ mod linux {
             );
         }
 
+        /// A temporary user-data directory, canonical, with a file in it.
         fn user_data() -> (tempfile::TempDir, PathBuf, PathBuf) {
             let directory = tempfile::tempdir().unwrap();
             let user_data = directory.path().canonicalize().unwrap();

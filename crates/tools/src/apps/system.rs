@@ -392,7 +392,7 @@ pub(super) fn why_packagekit(error: &PackageKitError) -> Why {
         PackageKitError::Failed { details, .. } => Why::Service(details.clone()),
         PackageKitError::NotOnlyRemoving { .. } => Why::Unclear,
         PackageKitError::TimedOut { .. } => Why::TimedOut,
-        PackageKitError::Transport(_)
+        PackageKitError::Joining(_)
         | PackageKitError::Bus(_)
         | PackageKitError::Vanished
         | PackageKitError::Unreadable { .. }
@@ -408,7 +408,7 @@ pub(crate) fn why_flatpak(error: &FlatpakError) -> Why {
         FlatpakError::NotInstalled(_) => Why::NotFound,
         FlatpakError::TimedOut { .. } => Why::TimedOut,
         FlatpakError::Service { message, .. } => Why::Service(message.clone()),
-        FlatpakError::Transport(_) | FlatpakError::Unanswered(_) | FlatpakError::Bus(_) => {
+        FlatpakError::Joining(_) | FlatpakError::Unanswered(_) | FlatpakError::Bus(_) => {
             Why::Unanswered
         }
     }
@@ -437,6 +437,7 @@ pub(crate) fn why_snapd(error: &SnapdError) -> Why {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::packages::bus::JoinError;
     use crate::packages::snapd::{self, CHANGE_LOOK_EVERY};
 
     fn resolved(info: u32, id: &str) -> packagekit::Package {
@@ -828,7 +829,10 @@ mod tests {
                 Why::Service("words".to_owned()),
             ),
             (FlatpakError::Unanswered("x".to_owned()), Why::Unanswered),
-            (FlatpakError::Transport("x".to_owned()), Why::Unanswered),
+            (
+                FlatpakError::Joining(JoinError::Transport("x".to_owned())),
+                Why::Unanswered,
+            ),
             (
                 FlatpakError::Bus(zbus::Error::Failure("x".to_owned())),
                 Why::Unanswered,

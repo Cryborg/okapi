@@ -44,9 +44,6 @@ pub enum DiskHealthError {
     /// udisks2 is not on this system.
     #[error("no udisks2 on this system")]
     Absent,
-    /// The system bus is not reached by a socket.
-    #[error("the system bus is not reached by a socket: {0}")]
-    Transport(String),
     #[error(transparent)]
     Joining(#[from] bus::JoinError),
     #[error("{}", cause(.0))]
@@ -103,13 +100,10 @@ impl Udisks {
     /// Joins the system bus, waiting [`bus::CALL_WAIT`] at most, and as much
     /// for each call.
     pub(super) fn connect() -> Result<Self, DiskHealthError> {
-        let address =
-            bus::socket_only(zbus::Address::system()?).map_err(DiskHealthError::Transport)?;
-        Ok(Self::on(bus::joined(
-            address,
+        Ok(Self::on(futures_lite::future::block_on(bus::system(
             bus::CALL_WAIT,
             Some(bus::CALL_WAIT),
-        )?))
+        ))?))
     }
 
     pub(super) fn on(connection: zbus::Connection) -> Self {

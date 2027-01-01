@@ -43,7 +43,7 @@
     { "id": "inkscape", "name": "Inkscape", "paths": ["${LOCALAPPDATA}/inkscape/cache"], "description": "Inkscape font and rendering cache, and the automatic saves of your drawings", "mayHoldUserData": true },
     { "id": "krita", "name": "Krita", "paths": ["${LOCALAPPDATA}/krita/cache"], "description": "Krita resource and rendering cache" },
     { "id": "filezilla", "name": "FileZilla", "paths": ["${APPDATA}/FileZilla/cache"], "description": "FileZilla directory listing cache", "mayHoldUserData": true },
-    { "id": "fontconfig", "name": "fontconfig", "paths": ["${LOCALAPPDATA}/fontconfig/cache"], "description": "fontconfig's generated font discovery cache; rebuilt automatically" },
+    { "cacheReset": true, "id": "fontconfig", "name": "fontconfig", "paths": ["${LOCALAPPDATA}/fontconfig/cache"], "description": "fontconfig's generated font discovery cache; rebuilt automatically" },
     { "id": "pidgin", "name": "Pidgin", "paths": ["${APPDATA}/.purple/icons"], "description": "Pidgin buddy icons, those you chose included", "mayHoldUserData": true },
     { "id": "transmission", "name": "Transmission", "paths": ["${LOCALAPPDATA}/Transmission/cache"], "description": "Transmission BitTorrent client cache" },
     { "id": "android-studio", "name": "Android Studio", "paths": ["${LOCALAPPDATA}/Google"], "childSubdir": "caches", "description": "Google application caches including Android Studio and other Google products", "mayHoldUserData": true },

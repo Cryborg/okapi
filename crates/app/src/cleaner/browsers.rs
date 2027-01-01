@@ -35,7 +35,7 @@ pub type HolderSeam = Rc<dyn Fn(&BrowserLock) -> Asked>;
 #[must_use]
 #[expect(
     clippy::disallowed_methods,
-    reason = "closing a browser the user asked to close: the interface's one signal"
+    reason = "invariant 4: the one way the user's consent to close a browser reaches its process"
 )]
 pub fn system_holder() -> HolderSeam {
     Rc::new(

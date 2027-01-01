@@ -763,7 +763,7 @@ fn why_of_packagekit(error: &PackageKitError) -> Why {
         },
         PackageKitError::TimedOut { .. }
         | PackageKitError::Bus(_)
-        | PackageKitError::Transport(_)
+        | PackageKitError::Joining(_)
         | PackageKitError::Vanished
         | PackageKitError::Unreadable { .. } => Why::Unanswered,
         PackageKitError::Absent

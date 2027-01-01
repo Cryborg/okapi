@@ -222,9 +222,8 @@ impl<'a> PackageId<'a> {
 /// Why a transaction gave no answer that could be used.
 #[derive(Debug, thiserror::Error)]
 pub enum PackageKitError {
-    /// The system bus is not reached by a socket.
-    #[error("the system bus is not reached by a socket: {0}")]
-    Transport(String),
+    #[error(transparent)]
+    Joining(#[from] bus::JoinError),
     /// Nobody provides PackageKit on the system bus.
     #[error("PackageKit is not on the system bus")]
     Absent,
@@ -551,18 +550,15 @@ impl PackageKit {
     /// interaction.
     ///
     /// # Errors
-    /// A bus that is not a socket, or that cannot be joined.
+    /// A bus that is not a socket, that cannot be joined, or that does not
+    /// answer in time.
     pub fn connect(locale: &str) -> Result<Self, PackageKitError> {
-        let address =
-            bus::socket_only(zbus::Address::system()?).map_err(PackageKitError::Transport)?;
-        let connection = futures_lite::future::block_on(
-            zbus::connection::Builder::address(address)?
-                // A transaction's end is waited for apart, on its signals.
-                .method_timeout(bus::CALL_WAIT)
-                .build(),
-        )?;
         Ok(Self {
-            connection,
+            // A transaction's end is waited for apart, on its signals.
+            connection: futures_lite::future::block_on(bus::system(
+                bus::CALL_WAIT,
+                Some(bus::CALL_WAIT),
+            ))?,
             locale: locale.to_owned(),
         })
     }

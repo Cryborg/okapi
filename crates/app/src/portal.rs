@@ -15,10 +15,9 @@ use std::os::unix::ffi::OsStringExt as _;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
 
 use futures_lite::StreamExt as _;
-use okapi_tools::packages::bus::socket_only;
+use okapi_tools::packages::bus::{self, CALL_WAIT, JoinError};
 use zbus::proxy::SignalStream;
 use zbus::zvariant::{Fd, OwnedObjectPath, OwnedValue, Value};
 
@@ -36,9 +35,6 @@ const REQUESTS: &str = "/org/freedesktop/portal/desktop/request";
 const RESPONSE: &str = "Response";
 /// What the file chooser answers: the addresses chosen.
 const CHOSEN: &str = "uris";
-/// The longest a call to the bus waits for its reply (not for the answer,
-/// which may wait on the user).
-const CALL_WAIT: Duration = Duration::from_secs(10);
 /// What the portal answers: done, the user cancelled, or it ended some other
 /// way; anything but done or cancelled is a refusal, except to the folder
 /// chooser ([`chooser_refusal`]).
@@ -63,9 +59,7 @@ pub(crate) enum Shown {
 /// the folder chooser gave no folder, or the colour scheme is unknown.
 #[derive(Debug)]
 pub(crate) enum Refusal {
-    /// The session bus is not reached by a socket: joining it could run a
-    /// program (`unixexec:`, `ibus:`).
-    Transport(String),
+    Joining(JoinError),
     Bus(zbus::Error),
     /// The user closed what the portal asked.
     Cancelled,
@@ -85,7 +79,7 @@ pub(crate) enum Refusal {
 impl fmt::Display for Refusal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Transport(address) => write!(formatter, "session bus not a socket: {address}"),
+            Self::Joining(error) => write!(formatter, "session bus not joined: {error}"),
             Self::Bus(error) => write!(formatter, "{error}"),
             Self::Cancelled => write!(formatter, "cancelled by the user"),
             Self::Refused(code) => write!(formatter, "refused by the portal (code {code})"),
@@ -135,13 +129,12 @@ pub(crate) const fn method_of(shown: Shown) -> &'static str {
     }
 }
 
-/// The session bus, joined by a socket only.
+/// The session bus. A call waits for its reply, never for the portal's
+/// answer: the user may take their time.
 async fn connect() -> Result<zbus::Connection, Refusal> {
-    let address = socket_only(zbus::Address::session()?).map_err(Refusal::Transport)?;
-    Ok(zbus::connection::Builder::address(address)?
-        .method_timeout(CALL_WAIT)
-        .build()
-        .await?)
+    bus::session(CALL_WAIT, Some(CALL_WAIT))
+        .await
+        .map_err(Refusal::Joining)
 }
 
 /// The path of the request the portal makes for a call of `sender` with

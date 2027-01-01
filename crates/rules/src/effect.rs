@@ -2,9 +2,10 @@ use serde::{Deserialize, Serialize};
 
 /// A built-in maintenance operation that replaces raw deletion for a target.
 ///
-/// A rule only names the operation: the command it runs is fixed in Okapi's
-/// code, never supplied by the rule (invariant 4). Written by the name the
-/// rule files give it (the history keeps it so).
+/// A rule only names the operation: what it does, or the command shown for the
+/// user to run, is fixed in Okapi's code, never supplied by the rule
+/// (invariant 4). Written by the name the rule files give it (the history
+/// keeps it so).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum CleanupAction {

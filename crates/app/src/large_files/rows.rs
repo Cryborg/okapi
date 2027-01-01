@@ -18,7 +18,7 @@ use slint::SharedString;
 use crate::shown::{folder_shown, name_of, part, size, truncated};
 use crate::sorting::{Column, Sorting};
 use crate::ui;
-use crate::user_files::{Folder, folder_of, kind_shown, trashable};
+use crate::user_files::{Folder, folder_of, kind_shown};
 
 /// The ages a filter offers, in months: a file modified longer ago than
 /// one of them is kept by it.
@@ -71,7 +71,7 @@ impl Facts {
             modified: file.modified(),
             kind: file.kind(),
             frees: file.frees(),
-            trashable: trashable(trash_device, file.identity().device()),
+            trashable: file.trashable(trash_device),
             personal: folder_of(file.path(), folders).is_some(),
         }
     }

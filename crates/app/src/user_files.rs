@@ -187,13 +187,6 @@ pub(crate) fn totals(
     totals
 }
 
-/// Whether the trash takes a file on the filesystem `device`: on its own
-/// filesystem; any, when the trash could not be opened (the move will say
-/// why).
-pub(crate) fn trashable(trash_device: Option<u64>, device: u64) -> bool {
-    trash_device.is_none_or(|trash| trash == device)
-}
-
 /// What the start knows of the folders, read away from the interface's
 /// thread (a folder on a mount that stopped answering would hold it): the
 /// home folder and the personal folders where they really are, the
@@ -689,13 +682,6 @@ mod tests {
             .map(okapi_platform::FileIdentity::device);
         assert_eq!(known.trash_device, device);
         assert!(known.trash_device.is_some());
-    }
-
-    #[test]
-    fn the_trash_takes_a_file_of_its_own_disk_or_any_when_unknown() {
-        assert!(trashable(Some(1), 1));
-        assert!(!trashable(Some(1), 2));
-        assert!(trashable(None, 2));
     }
 
     #[test]

@@ -2,12 +2,12 @@
 //! whole home folder) and the folders always kept (a list of the settings,
 //! `crate::settings`), the search (`okapi_tools::duplicates`) on threads of
 //! its own read on a timer, its groups and the copies the rules check
-//! (`choice`, `rows`), the confirmation, the move to the trash on a thread
-//! of its own, its receipt. A copy goes only by its identifier in the
-//! report kept (invariant 1); `okapi_tools::duplicates::trash` checks it
-//! again just before, and a copy that stays (invariant 7).
+//! (`okapi_tools::duplicates::choice`, `rows`), the confirmation, the move
+//! to the trash on a thread of its own, its receipt. A copy goes only by its
+//! identifier in the report kept (invariant 1);
+//! `okapi_tools::duplicates::trash` checks it again just before, and a copy
+//! that stays (invariant 7).
 
-mod choice;
 mod rows;
 
 use std::cell::RefCell;
@@ -21,6 +21,7 @@ use std::time::{Duration, SystemTime};
 
 use jiff::Timestamp;
 use okapi_rules::Language;
+use okapi_tools::duplicates::choice::Quick;
 use okapi_tools::duplicates::{
     CopyId, DuplicateReport, DuplicateSearch, FileCopy, Group, MIN_SIZE, Outcome, Progress,
     Reference, SearchError, SearchOptions, StartError, TrashReceipt,
@@ -36,7 +37,6 @@ use crate::user_files::{
     Asked, Folder, Folders, Known, OpenTrash, ReadExclusions, ReadPaths, SearchSeams,
     exclusion_paths, resolve, settings_paths,
 };
-use choice::Quick;
 use rows::{GroupChoice, Line, View};
 
 /// The threads that read the copies of these roots.

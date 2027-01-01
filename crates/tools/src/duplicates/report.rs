@@ -69,6 +69,13 @@ impl FileCopy {
         self.status.links == 1
     }
 
+    /// Whether the trash on the filesystem `trash_device` takes it; always
+    /// true when it is `None`: the trash could not be opened.
+    #[must_use]
+    pub fn trashable(&self, trash_device: Option<u64>) -> bool {
+        self.status.trashable(trash_device)
+    }
+
     /// The folder of reference it lies in, by its rank among
     /// [`DuplicateReport::references`]: it never goes.
     #[must_use]

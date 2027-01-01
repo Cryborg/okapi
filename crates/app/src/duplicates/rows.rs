@@ -6,15 +6,15 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::SystemTime;
 
+use okapi_tools::duplicates::choice::{self, Chosen, Facts, Quick, Reason, Totals};
 use okapi_tools::duplicates::{
     CopyId, DuplicateReport, Group, KeepReason, TrashReceipt, TrashResult,
 };
 use slint::SharedString;
 
-use super::choice::{self, Chosen, Facts, Quick, Reason, Totals};
 use crate::shown::{folder_shown, from_home, name_of, shown, size, truncated};
 use crate::ui;
-use crate::user_files::{Folder, folder_of, trashable};
+use crate::user_files::{Folder, folder_of};
 
 /// Where a copy lies, as the rules need it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,7 +41,7 @@ impl GroupChoice {
             .iter()
             .map(|copy| Place {
                 folder: folder_of(copy.path(), folders),
-                trashable: trashable(trash_device, copy.identity().device()),
+                trashable: copy.trashable(trash_device),
             })
             .collect();
         Self {
@@ -54,7 +54,8 @@ impl GroupChoice {
     /// `group` as the rule checks it, unfolded.
     pub(crate) fn ruled(group: &Group, folders: &[Folder], trash_device: Option<u64>) -> Self {
         let mut held = Self::unruled(group, folders, trash_device);
-        held.chosen = choice::preselected(&held.facts(group), folders);
+        let kinds: Vec<_> = folders.iter().map(|folder| folder.kind).collect();
+        held.chosen = choice::preselected(&held.facts(group), &kinds);
         held
     }
 

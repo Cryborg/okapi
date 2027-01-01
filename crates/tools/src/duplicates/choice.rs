@@ -1,8 +1,9 @@
 //! Which copies of each group are checked to go to the trash, and why the
 //! others stay: the rule applied to a result, the quick selections, a copy
 //! checked or not by hand. One copy of a group always stays unchecked; the
-//! engine refuses the last one anyway (`KeepReason::LastCopy`). A copy in a
-//! folder always kept is never checked, the others are; the engine still asks
+//! move to the trash refuses the last one anyway
+//! ([`KeepReason::LastCopy`](super::KeepReason::LastCopy)). A copy in a
+//! folder always kept is never checked, the others are; the move still asks
 //! of it what it asks of any copy that stays.
 
 use std::cmp::Ordering;
@@ -11,18 +12,17 @@ use std::time::SystemTime;
 
 use okapi_platform::PersonalKind;
 
-use crate::user_files::Folder;
-
 /// What the rules read of a copy.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Facts<'a> {
+pub struct Facts<'a> {
     pub path: &'a Path,
     pub modified: SystemTime,
     /// Moving it frees its size: it has no other name.
     pub frees: bool,
     /// It lies on the filesystem of the trash: a move never copies.
     pub trashable: bool,
-    /// The personal folder it lies in, by its rank among those known.
+    /// The personal folder it lies in, by its rank among those known: the
+    /// rank of its kind in the `folders` of [`preselected`].
     pub folder: Option<usize>,
     /// The folder always kept the search found it in, by its rank in the
     /// report.
@@ -39,7 +39,7 @@ impl Facts<'_> {
 
 /// Why a copy is kept.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Reason {
+pub enum Reason {
     /// It lies in this folder always kept, by its rank in the report.
     Reference(usize),
     /// It has other names: moving it would free nothing.
@@ -61,7 +61,7 @@ pub(crate) enum Reason {
 
 /// A rule the user applies to every group at once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Quick {
+pub enum Quick {
     Oldest,
     Newest,
     Shortest,
@@ -74,7 +74,7 @@ pub(crate) enum Quick {
 /// One copy as chosen: checked to go to the trash, or kept, with why the
 /// last rule applied kept it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Chosen {
+pub enum Chosen {
     Checked,
     Kept(Option<Reason>),
 }
@@ -86,7 +86,8 @@ impl Default for Chosen {
 }
 
 impl Chosen {
-    pub(crate) const fn is_checked(&self) -> bool {
+    #[must_use]
+    pub const fn is_checked(&self) -> bool {
         matches!(self, Self::Checked)
     }
 
@@ -102,7 +103,7 @@ impl Chosen {
 
 /// What is checked: copies, files and groups.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(crate) struct Totals {
+pub struct Totals {
     pub bytes: u64,
     pub files: usize,
     pub groups: usize,
@@ -117,12 +118,8 @@ enum Place {
     Downloads,
 }
 
-fn place(copy: &Facts<'_>, folders: &[Folder]) -> Place {
-    match copy
-        .folder
-        .and_then(|rank| folders.get(rank))
-        .map(|folder| folder.kind)
-    {
+fn place(copy: &Facts<'_>, folders: &[PersonalKind]) -> Place {
+    match copy.folder.and_then(|rank| folders.get(rank)) {
         Some(PersonalKind::Download) => Place::Downloads,
         Some(PersonalKind::Desktop) => Place::Desktop,
         // A kind to come is placed here by a decision, never by default.
@@ -144,7 +141,7 @@ fn place(copy: &Facts<'_>, folders: &[Folder]) -> Place {
 /// `None` without copies. Where a copy lies comes before its names and its
 /// date: an application that sees only Downloads may give its copy there a
 /// second name or an older date, and never makes a copy outside it go.
-pub(crate) fn keeper(copies: &[Facts<'_>], folders: &[Folder]) -> Option<(usize, Option<Reason>)> {
+fn keeper(copies: &[Facts<'_>], folders: &[PersonalKind]) -> Option<(usize, Option<Reason>)> {
     let mut left: Vec<usize> = (0..copies.len()).collect();
     if left.len() < 2 {
         return left.first().map(|&alone| (alone, None));
@@ -216,7 +213,8 @@ fn shortest(copies: &[Facts<'_>], left: &[usize]) -> Vec<usize> {
 /// user's. Among them, the keeper is kept with its reason, every other that
 /// may go is checked; there is no keeper among them when a folder always
 /// kept holds a copy of the group, which is then the one that stays.
-pub(crate) fn preselected(copies: &[Facts<'_>], folders: &[Folder]) -> Vec<Chosen> {
+#[must_use]
+pub fn preselected(copies: &[Facts<'_>], folders: &[PersonalKind]) -> Vec<Chosen> {
     let ruled: Vec<usize> = (0..copies.len())
         .filter(|&index| copies[index].folder.is_some() && copies[index].trashable)
         .collect();
@@ -251,7 +249,8 @@ fn in_reference(copies: &[Facts<'_>]) -> Vec<usize> {
 /// copy of the group in its folder): the copies it keeps, with their
 /// reason, every other that may go checked, wherever it is. Asked for one
 /// copy, it takes those of the folders always kept when there are some.
-pub(crate) fn quick_selected(copies: &[Facts<'_>], quick: Quick) -> Option<Vec<Chosen>> {
+#[must_use]
+pub fn quick_selected(copies: &[Facts<'_>], quick: Quick) -> Option<Vec<Chosen>> {
     let all: Vec<usize> = (0..copies.len()).collect();
     let by_date = |wanted: Ordering| {
         let date = |index: usize| copies[index].modified;
@@ -327,7 +326,8 @@ fn all_but(copies: &[Facts<'_>], kept: &[usize], reason: Option<&Reason>) -> Vec
 /// the user; then what the file itself is (on another disk than the trash,
 /// of other names), always true; else why the last rule applied kept it.
 /// None for a copy checked.
-pub(crate) fn said_reason(copy: &Facts<'_>, chosen: &Chosen) -> Option<Reason> {
+#[must_use]
+pub fn said_reason(copy: &Facts<'_>, chosen: &Chosen) -> Option<Reason> {
     match chosen {
         Chosen::Checked => None,
         Chosen::Kept(_) if let Some(rank) = copy.reference => Some(Reason::Reference(rank)),
@@ -340,7 +340,8 @@ pub(crate) fn said_reason(copy: &Facts<'_>, chosen: &Chosen) -> Option<Reason> {
 /// What moving all copies but one of a group of `size` bytes away frees at
 /// most, as the screen can: a copy always kept, of other names, or on
 /// another disk than the trash, never goes.
-pub(crate) fn gain(copies: &[Facts<'_>], size: u64) -> u64 {
+#[must_use]
+pub fn gain(copies: &[Facts<'_>], size: u64) -> u64 {
     let going = copies.iter().filter(|copy| copy.may_go()).count();
     let going = if going == copies.len() {
         going.saturating_sub(1)
@@ -351,7 +352,8 @@ pub(crate) fn gain(copies: &[Facts<'_>], size: u64) -> u64 {
 }
 
 /// Whether the copy `index` is the last one of its group left unchecked.
-pub(crate) fn is_last(chosen: &[Chosen], index: usize) -> bool {
+#[must_use]
+pub fn is_last(chosen: &[Chosen], index: usize) -> bool {
     chosen.get(index).is_some_and(|choice| !choice.is_checked())
         && !chosen
             .iter()
@@ -361,7 +363,8 @@ pub(crate) fn is_last(chosen: &[Chosen], index: usize) -> bool {
 
 /// Whether the copy `index` of a group may be checked: it frees its size,
 /// the trash takes it, and another copy of its group stays unchecked.
-pub(crate) fn checkable(copies: &[Facts<'_>], chosen: &[Chosen], index: usize) -> bool {
+#[must_use]
+pub fn checkable(copies: &[Facts<'_>], chosen: &[Chosen], index: usize) -> bool {
     let Some(copy) = copies.get(index) else {
         return false;
     };
@@ -375,7 +378,7 @@ pub(crate) fn checkable(copies: &[Facts<'_>], chosen: &[Chosen], index: usize) -
 /// Turns the copy `index` of a group checked or unchecked, as the user
 /// asked: whether it changed. A checked copy can always be unchecked; it
 /// is then kept for no rule's reason.
-pub(crate) fn toggle(copies: &[Facts<'_>], chosen: &mut [Chosen], index: usize) -> bool {
+pub fn toggle(copies: &[Facts<'_>], chosen: &mut [Chosen], index: usize) -> bool {
     let checkable = checkable(copies, chosen, index);
     match chosen.get_mut(index) {
         Some(choice @ Chosen::Checked) => *choice = Chosen::Kept(None),
@@ -386,7 +389,8 @@ pub(crate) fn toggle(copies: &[Facts<'_>], chosen: &mut [Chosen], index: usize) 
 }
 
 /// What the copies checked come to, each group's copies of `size` bytes.
-pub(crate) fn totals<'a>(groups: impl IntoIterator<Item = (u64, &'a [Chosen])>) -> Totals {
+#[must_use]
+pub fn totals<'a>(groups: impl IntoIterator<Item = (u64, &'a [Chosen])>) -> Totals {
     groups
         .into_iter()
         .fold(Totals::default(), |mut totals, (size, chosen)| {
@@ -408,26 +412,22 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::user_files::folder_of;
 
     const DOCUMENTS: usize = 0;
     const PICTURES: usize = 1;
     const DOWNLOAD: usize = 2;
     const DESKTOP: usize = 3;
 
-    fn folders() -> Vec<Folder> {
-        [
-            (PersonalKind::Documents, "/home/ana/Documents"),
-            (PersonalKind::Pictures, "/home/ana/Images"),
-            (PersonalKind::Download, "/home/ana/Téléchargements"),
-            (PersonalKind::Desktop, "/home/ana/Bureau"),
-        ]
-        .into_iter()
-        .map(|(kind, path)| Folder {
-            kind,
-            path: PathBuf::from(path),
-        })
-        .collect()
+    /// The personal folders, by rank.
+    const FOLDERS: [(PersonalKind, &str); 4] = [
+        (PersonalKind::Documents, "/home/ana/Documents"),
+        (PersonalKind::Pictures, "/home/ana/Images"),
+        (PersonalKind::Download, "/home/ana/Téléchargements"),
+        (PersonalKind::Desktop, "/home/ana/Bureau"),
+    ];
+
+    fn folders() -> [PersonalKind; 4] {
+        FOLDERS.map(|(kind, _)| kind)
     }
 
     /// A copy at `path`, modified `days` after the origin, freeing its size
@@ -476,7 +476,7 @@ mod tests {
         }
     }
 
-    fn facts<'a>(copies: &'a [Copy], folders: &[Folder]) -> Vec<Facts<'a>> {
+    fn facts<'a>(copies: &'a [Copy], folders: &[PersonalKind]) -> Vec<Facts<'a>> {
         copies
             .iter()
             .map(|copy| Facts {
@@ -484,7 +484,10 @@ mod tests {
                 modified: SystemTime::UNIX_EPOCH + Duration::from_secs(copy.days * 86_400),
                 frees: copy.frees,
                 trashable: copy.trashable,
-                folder: folder_of(&copy.path, folders),
+                folder: FOLDERS
+                    .iter()
+                    .position(|(_, folder)| copy.path.starts_with(folder))
+                    .filter(|&rank| rank < folders.len()),
                 reference: copy.reference,
             })
             .collect()

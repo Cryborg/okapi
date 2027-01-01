@@ -5,9 +5,13 @@
 //! a project (but one the user chose), and counts a file of several names
 //! once. Copies go to the trash only by identifiers of that report, each
 //! read again just before, never the last of a group nor one of a folder of
-//! reference ([`Reference`]) ([`trash`]). What it found
+//! reference ([`Reference`]) ([`trash`]); which are checked beforehand, and
+//! which one is kept, is the rule of `choice`. What it found
 //! ([`DuplicateReport`]) names each copy by an identifier valid in it only.
 
+// Its rule is told by the kinds of Linux's personal folders.
+#[cfg(target_os = "linux")]
+pub mod choice;
 mod compare;
 mod reference;
 mod report;

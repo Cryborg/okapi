@@ -48,6 +48,13 @@ pub(crate) struct Seen {
 }
 
 impl Seen {
+    /// Whether the trash on the filesystem `trash_device` takes the file: on
+    /// its own filesystem; any, when the trash could not be opened (the move
+    /// will say why).
+    pub(crate) fn trashable(&self, trash_device: Option<u64>) -> bool {
+        trash_device.is_none_or(|trash| trash == self.identity.device())
+    }
+
     pub(crate) fn of(status: &EntryStatus) -> Self {
         Self {
             identity: status.identity,
@@ -251,6 +258,15 @@ mod tests {
             allocated: None,
             mount_root: Some(false),
         }
+    }
+
+    #[test]
+    fn the_trash_takes_a_file_of_its_own_disk_or_any_when_unknown() {
+        let seen = Seen::of(&status());
+        let device = seen.identity.device();
+        assert!(seen.trashable(Some(device)));
+        assert!(!seen.trashable(Some(device + 1)));
+        assert!(seen.trashable(None));
     }
 
     #[test]

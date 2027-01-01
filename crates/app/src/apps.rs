@@ -1389,6 +1389,7 @@ impl AppsScreen {
             tracing::info!(key = ?operation.key, "uninstallation cancel asked");
             operation.cancel.store(true, Ordering::Relaxed);
         }
+        self.show_operation();
     }
 
     /// Closes the window of the uninstallation: one running goes on.
@@ -1701,7 +1702,10 @@ impl AppsScreen {
             Phase::Confirm(_) => ui::UninstallStep::Confirm,
             Phase::Refused(_) => ui::UninstallStep::Refused,
             Phase::Running(run) => {
-                apps.set_cancellable(run.cancelling == Cancelling::Possible);
+                apps.set_cancellable(
+                    run.cancelling == Cancelling::Possible
+                        && !operation.cancel.load(Ordering::Relaxed),
+                );
                 apps.set_too_late(run.cancelling == Cancelling::TooLate);
                 apps.set_waiting(run.waiting);
                 apps.set_closing(run.window == Window::CloseAsked);

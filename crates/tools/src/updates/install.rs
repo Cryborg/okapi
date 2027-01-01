@@ -364,11 +364,6 @@ fn update(
         end: match &updated {
             Ok(_) => End::Done,
             Err(error) if error.cancelled() => End::Cancelled,
-            // Given up while polkit's window waited: cancelled, rights never
-            // given.
-            Err(PackageKitError::TimedOut { .. }) if tracker.status == status::WAITING_FOR_AUTH => {
-                End::Failed(Why::Refused)
-            }
             Err(error) => End::Failed(why_of_update(installer, error)),
         },
         reached_dpkg: tracker.in_dpkg,

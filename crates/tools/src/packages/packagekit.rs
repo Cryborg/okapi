@@ -46,15 +46,14 @@ const REFRESH_WAIT: Duration = Duration::from_mins(5);
 /// How long a package is looked for, or a removal simulated, at most: from
 /// the cache.
 const RESOLVE_WAIT: Duration = Duration::from_mins(2);
-/// How long a removal is followed at most: polkit's window waits on the
-/// user, then the package manager works. Beyond it, said timed out and
-/// cancelled if it still can be (it waits for the rights or for another
+/// How long a removal is followed at most once the rights are given. Beyond
+/// it, said timed out and cancelled if it still can be (it waits for another
 /// program: nothing then runs behind the screen); dpkg already writing
 /// cannot be stopped, so it may still end.
 const REMOVE_WAIT: Duration = Duration::from_mins(30);
-/// How long the system's update is followed at most: the rights, a large
-/// download on a slow network, then dpkg. Beyond it, said timed out and
-/// cancelled if it still can be, as a removal ([`REMOVE_WAIT`]).
+/// How long the system's update is followed at most once the rights are
+/// given: a large download on a slow network, then dpkg. Beyond it, said timed
+/// out and cancelled if it still can be, as a removal ([`REMOVE_WAIT`]).
 const UPDATE_WAIT: Duration = Duration::from_hours(2);
 /// How often a removal or an update is asked whether it may still be
 /// cancelled, and cancelled once asked to and allowed.
@@ -425,6 +424,17 @@ impl Collector {
             Signal::Unreadable { member } => {
                 self.unreadable.get_or_insert(member);
             }
+            // Once it takes a cancel, PackageKit exits so whatever error comes
+            // after: cancelled while it waits for the lock, apt's backend says
+            // it found no package.
+            Signal::Finished {
+                exit: EXIT_CANCELLED,
+            } => {
+                tracing::debug!(error = ?self.error.take(), "how the transaction cancelled ended");
+                return Some(Err(PackageKitError::Ended {
+                    exit: EXIT_CANCELLED,
+                }));
+            }
             Signal::Finished { exit } => {
                 return Some(match (self.error.take(), self.unreadable.take()) {
                     (Some((code, details)), _) => Err(PackageKitError::Failed { code, details }),
@@ -443,12 +453,18 @@ impl Collector {
     pub(crate) const fn waiting(&self) -> bool {
         matches!(self.status, status::WAIT | status::WAITING_FOR_LOCK)
     }
+
+    /// Whether its last status says polkit asks the user for the rights.
+    const fn asking_for_rights(&self) -> bool {
+        self.status == status::WAITING_FOR_AUTH
+    }
 }
 
 /// Follows `signals` into `collector` until the transaction ends or `wait`
-/// passes; tells `heard` each signal, and `waiting` each time it starts or
-/// stops waiting for another program, and that it no longer waits once it
-/// is over.
+/// passes, counted anew once polkit has its answer: while it asks, the
+/// transaction cannot be given up ([`Look::takes_a_cancel`]); tells `heard`
+/// each signal, and `waiting` each time it starts or stops waiting for another
+/// program, and that it no longer waits once it is over.
 async fn follow<S>(
     signals: S,
     wait: Duration,
@@ -460,33 +476,41 @@ where
     S: Stream<Item = Signal>,
 {
     let mut signals = pin!(signals);
-    let followed = async {
-        while let Some(signal) = signals.next().await {
-            heard(&signal);
-            let was_waiting = collector.waiting();
-            let ended = collector.take(signal);
-            if collector.waiting() != was_waiting {
-                waiting(collector.waiting());
+    let mut deadline = async_io::Timer::after(wait);
+    let ended = loop {
+        let was_asking = collector.asking_for_rights();
+        let late = async {
+            if was_asking {
+                futures_lite::future::pending::<()>().await;
             }
-            if ended.is_some() {
-                return ended;
-            }
+            (&mut deadline).await;
+            Err(PackageKitError::TimedOut {
+                waited: wait,
+                waiting: collector.waiting(),
+            })
+        };
+        let signal = async { signals.next().await.ok_or(PackageKitError::Vanished) };
+        let signal = match futures_lite::future::or(signal, late).await {
+            Ok(signal) => signal,
+            Err(error) => break Err(error),
+        };
+        heard(&signal);
+        let was_waiting = collector.waiting();
+        let ended = collector.take(signal);
+        if collector.waiting() != was_waiting {
+            waiting(collector.waiting());
         }
-        Some(Err(PackageKitError::Vanished))
+        if let Some(ended) = ended {
+            break ended;
+        }
+        if was_asking && !collector.asking_for_rights() {
+            deadline.set_after(wait);
+        }
     };
-    let deadline = async {
-        async_io::Timer::after(wait).await;
-        None
-    };
-    let ended = futures_lite::future::or(followed, deadline).await;
-    let still_waiting = collector.waiting();
-    if still_waiting {
+    if collector.waiting() {
         waiting(false);
     }
-    ended.unwrap_or(Err(PackageKitError::TimedOut {
-        waited: wait,
-        waiting: still_waiting,
-    }))
+    ended
 }
 
 /// What a removal under way says.
@@ -909,15 +933,25 @@ impl PackageKit {
                 }
             }
         }
-        // Cancelled while it waits for the lock, apt's backend ends with an
-        // error of its own, not as cancelled.
-        if changed.get()
-            && let Err(error) = &ended
-        {
-            tracing::debug!(%error, "how the removal cancelled ended");
-            return Err(PackageKitError::Changed);
+        match ended {
+            Err(error) if changed.get() => {
+                tracing::debug!(%error, "how the removal cancelled ended");
+                Err(PackageKitError::Changed)
+            }
+            // The cancel waited for polkit's answer: a refusal is one.
+            Err(error)
+                if error.rights_refused()
+                    && asked
+                        .cancel
+                        .is_some_and(|cancelling| cancelling.asked.load(Ordering::Relaxed)) =>
+            {
+                tracing::debug!(%error, "the rights refused once the cancel was asked");
+                Err(PackageKitError::Ended {
+                    exit: EXIT_CANCELLED,
+                })
+            }
+            ended => ended,
         }
-        ended
     }
 
     async fn proxy(
@@ -990,22 +1024,24 @@ impl Look {
         })
     }
 
-    /// Whether the rights are given and dpkg has not run. Never while polkit
-    /// asks: a transaction cancelled there ends twice once the user closes
-    /// the window, which PackageKit does not survive.
+    /// Whether a cancel may be sent. Never while polkit asks, though
+    /// PackageKit allows it: it ends the transaction then, and again once
+    /// polkit has its answer, which it does not survive.
+    const fn takes_a_cancel(self) -> bool {
+        self.may_cancel && !matches!(self.status, status::WAITING_FOR_AUTH | status::FINISHED)
+    }
+
+    /// Whether the rights are given and dpkg has not run.
     const fn before_dpkg(self) -> bool {
-        self.may_cancel
-            && !matches!(
-                self.status,
-                status::WAITING_FOR_AUTH | status::COMMIT | status::CANCEL | status::FINISHED
-            )
+        self.takes_a_cancel() && !matches!(self.status, status::COMMIT | status::CANCEL)
     }
 }
 
 /// Looks at once, then every so often, whether `transaction` may be cancelled
 /// (a small removal may be for less than [`CANCEL_LOOK_EVERY`]), tells who
 /// hears it when that changes, and cancels it once the user asked for it or
-/// what it was checked on changed (`changed` is then set), and it can be.
+/// what it was checked on changed (`changed` is then set), and it can be:
+/// asked while polkit asks, the cancel waits for its answer.
 /// The transaction's end ends it, heard by [`follow`]; it ends
 /// by itself only when the transaction is gone at two looks in a row, its
 /// end never heard: a PackageKit that died ends no stream of signals (zbus
@@ -1022,6 +1058,7 @@ async fn watch_cancel(
         status: 0,
     };
     let mut asked = false;
+    let mut accepted = false;
     // PackageKit says again that it may be cancelled once dpkg is done.
     let mut dpkg_ran = false;
     let mut unreadable_told = false;
@@ -1054,16 +1091,23 @@ async fn watch_cancel(
         };
         if now.may_cancel != last.may_cancel {
             dpkg_ran |= last.may_cancel;
-            (cancelling.cancellable)(now.may_cancel);
+            // Once it took a cancel, PackageKit says it can no longer be
+            // cancelled: that is not too late.
+            if !accepted {
+                (cancelling.cancellable)(now.may_cancel);
+            }
         }
         last = now;
-        let by_user = last.may_cancel && cancelling.asked.load(Ordering::Relaxed);
+        let by_user = last.takes_a_cancel() && cancelling.asked.load(Ordering::Relaxed);
         let by_change = differs && !dpkg_ran && last.before_dpkg();
         if !asked && (by_user || by_change) {
             asked = true;
             changed.set(!by_user);
             match transaction.call_method("Cancel", &()).await {
-                Ok(_) => tracing::info!(by_user, "cancel asked of PackageKit"),
+                Ok(_) => {
+                    accepted = true;
+                    tracing::info!(by_user, "cancel asked of PackageKit");
+                }
                 Err(error) => {
                     // Asked once: the screen, seeing no cancelling, says it
                     // came too late.

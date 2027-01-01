@@ -663,8 +663,8 @@ component Installing inherits Card {
             }
             if root.cancellable: ActionButton {
                 text: @tr("Annuler");
-                // polkit's window has its own: cancelling here would leave it
-                // asking for a transaction gone.
+                // polkit's window has its own: cancelling here would still
+                // wait for its answer.
                 enabled: Updates.install-cancellable && !Updates.install-cancel-asked
                     && Updates.install-phase != InstallPhase.authorizing;
                 clicked => {

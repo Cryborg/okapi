@@ -1261,6 +1261,10 @@ fn an_uninstallation_asked_to_stop_stops_and_nothing_is_said_gone() {
     read_until(&window, |window| apps(window).get_cancellable());
     assert!(!apps(&window).get_too_late());
     button(&window, "Annuler la désinstallation").invoke_accessible_default_action();
+    assert!(
+        !apps(&window).get_cancellable(),
+        "asked once: no second press"
+    );
     read_until(&window, |window| step(window) == ui::UninstallStep::Closed);
     assert!(!apps(&window).get_toast());
     assert!(recorded.lock().unwrap().is_empty());

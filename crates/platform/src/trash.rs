@@ -235,8 +235,7 @@ impl Trash {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => return Err(error),
             }
-            let mut info = trashed.clone();
-            info.push(INFO_EXTENSION);
+            let info = information_name(&trashed);
             match self.info.create_new_file(&info) {
                 Ok(mut file) => {
                     if let Err(error) = file.write_all(content.as_bytes()) {

@@ -86,6 +86,8 @@ struct Fake {
     /// What the system and the snaps say once an installation ran.
     system_after: fn() -> Result<Vec<Package>, PackageKitError>,
     snaps_after: fn() -> Result<Vec<Refresh>, SnapdError>,
+    /// The packages installed, with their versions.
+    in_use: fn() -> Vec<Package>,
     installed: AtomicBool,
     /// The update's thread dies without its end.
     dies: bool,
@@ -144,6 +146,7 @@ impl Default for Fake {
             },
             system_after: || Ok(Vec::new()),
             snaps_after: || Ok(Vec::new()),
+            in_use: Vec::new,
             installed: AtomicBool::new(false),
             dies: false,
             said_after_hold: Vec::new(),
@@ -186,7 +189,7 @@ impl Sources for Fake {
         _names: &[&str],
         _waiting: &dyn Fn(bool),
     ) -> Result<Vec<Package>, PackageKitError> {
-        Ok(Vec::new())
+        Ok((self.in_use)())
     }
     fn details(
         &self,
@@ -1285,6 +1288,13 @@ fn what_is_still_waiting_after_the_update_is_named() {
                 package(info::SECURITY, "openssl", "3.5.1-1ubuntu2"),
             ])
         },
+        // Mesa went as asked, a newer version come since; openssl did not.
+        in_use: || {
+            vec![
+                package(info::INSTALLED, "mesa", "25.2.1-1"),
+                package(info::INSTALLED, "openssl", "3.5.0-1"),
+            ]
+        },
         ..Fake::default()
     });
     let window = on_updates(&fake);
@@ -1292,10 +1302,119 @@ fn what_is_still_waiting_after_the_update_is_named() {
     updates(&window).invoke_update_system();
     installed(&window);
     let shown = updates(&window);
-    // All installed (PackageKit done); two wait anew, in newer versions.
-    assert_eq!(shown.get_result_installed(), 7);
+    assert_eq!(shown.get_result_installed(), 6);
     assert_eq!(shown.get_result_left(), 2);
     assert_eq!(shown.get_result_left_names(), "openssl, mesa");
+    assert!(shown.get_result_retriable());
+    let line = one_line(&window, &fake);
+    assert!(!line.done);
+    assert_eq!(line.reason, None, "said by the package");
+    for package in &line.packages {
+        let went = package.name != "openssl";
+        assert_eq!(package.done, went, "{}", package.name);
+        assert_eq!(
+            package.reason.as_deref(),
+            (!went).then_some("waiting"),
+            "{}",
+            package.name
+        );
+    }
+}
+
+/// The one line written in the history, once it is.
+fn one_line(window: &ui::AppWindow, fake: &Fake) -> UpdateEntry {
+    read_until(window, |_| !fake.recorded.lock().unwrap().is_empty());
+    let recorded = fake.recorded.lock().unwrap();
+    assert_eq!(recorded.len(), 1);
+    recorded[0].clone()
+}
+
+#[test]
+fn an_update_said_done_yet_not_installed_is_never_counted() {
+    // Catches PackageKit's success taken at its word: the version asked no
+    // longer offered, it installs nothing and says done.
+    let fake = Arc::new(Fake {
+        system: || Ok(vec![package(5, "bash", "2.0")]),
+        system_after: || Ok(vec![package(5, "bash", "3.0")]),
+        in_use: || vec![package(info::INSTALLED, "bash", "1.0")],
+        ..Fake::default()
+    });
+    let window = on_updates(&fake);
+    read(&window);
+    updates(&window).invoke_update_system();
+    installed(&window);
+    let shown = updates(&window);
+    assert!(shown.get_result_counted());
+    assert_eq!(shown.get_result_installed(), 0);
+    assert_eq!(shown.get_result_left_names(), "bash");
+    assert!(shown.get_result_retriable());
+    let line = one_line(&window, &fake);
+    assert!(!line.done);
+    assert_eq!(line.reason.as_deref(), Some("waiting"));
+    assert!(!line.packages[0].done);
+}
+
+#[test]
+fn an_update_said_done_whose_list_is_not_read_again_is_unknown() {
+    let fake = Arc::new(Fake {
+        system: eight,
+        system_after: || Err(PackageKitError::Vanished),
+        ..Fake::default()
+    });
+    let window = on_updates(&fake);
+    read(&window);
+    updates(&window).invoke_update_system();
+    installed(&window);
+    let shown = updates(&window);
+    assert!(!shown.get_result_counted());
+    assert_eq!(shown.get_result_end(), ui::InstallEnd::Failed);
+    assert_eq!(shown.get_result_why(), ui::InstallWhy::Unanswered);
+    let line = one_line(&window, &fake);
+    assert!(!line.done);
+    assert_eq!(line.reason.as_deref(), Some("unknown"));
+    for package in &line.packages {
+        assert!(!package.done);
+        assert_eq!(package.reason.as_deref(), Some("unknown"));
+    }
+}
+
+/// The line, done and its reason, of an update said done while the window
+/// closes, the list read again as `system_after`.
+fn closed_line(
+    system_after: fn() -> Result<Vec<Package>, PackageKitError>,
+) -> (bool, Option<String>) {
+    let fake = Arc::new(Fake {
+        system: || Ok(vec![package(5, "bash", "2.0")]),
+        system_after,
+        in_use: || vec![package(info::INSTALLED, "bash", "1.0")],
+        ..Fake::default()
+    });
+    let (window, screen) = to_close(&fake);
+    updates(&window).invoke_update_system();
+    screen.shut_down();
+    assert_eq!(
+        fake.refreshes.load(Ordering::SeqCst),
+        0,
+        "read again, never downloaded"
+    );
+    let line = one_line(&window, &fake);
+    (line.done, line.reason)
+}
+
+#[test]
+fn closed_during_an_update_said_done_yet_not_installed_its_line_says_it_waits() {
+    assert_eq!(
+        closed_line(|| Ok(vec![package(5, "bash", "3.0")])),
+        (false, Some("waiting".to_owned()))
+    );
+}
+
+#[test]
+fn closed_during_an_update_whose_list_is_not_read_again_its_line_says_unknown() {
+    assert_eq!(
+        closed_line(|| Err(PackageKitError::Vanished)),
+        (false, Some("unknown".to_owned()))
+    );
 }
 
 #[test]
@@ -2080,11 +2199,14 @@ fn each_case_of_the_outcome_is_told_by_its_end_and_the_list_read_again() {
     let done = outcome(&asked, &ending(End::Done, true), Some(&read), None);
     assert_eq!(done.end, ui::InstallEnd::Done);
     let counts = done.counts.unwrap();
-    // PackageKit done: all asked installed; one listed again waits anew.
-    assert_eq!((counts.installed, counts.left), (3, vec!["zsh".to_owned()]));
-    // Done, the list not read again: PackageKit installed all it was asked.
+    // PackageKit done, yet one listed still: not installed.
+    assert_eq!((counts.installed, counts.left), (2, vec!["zsh".to_owned()]));
+    // Done, the list not read again: never said installed.
     let unread = outcome(&asked, &ending(End::Done, true), None, None);
-    assert_eq!(unread.counts.unwrap().installed, 3);
+    assert_eq!(
+        (unread.end, unread.why, unread.counts),
+        (ui::InstallEnd::Failed, Some(Why::Unanswered), None)
+    );
     for (end, reached, shown) in [
         (End::Cancelled, false, ui::InstallEnd::Cancelled),
         (End::Cancelled, true, ui::InstallEnd::Stopped),

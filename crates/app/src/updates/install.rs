@@ -5,7 +5,7 @@
 //! line it showed (all the system, a snap's line): what is asked is
 //! resolved here from the last reading, never sent as text. Once it ends,
 //! the list is read again, and the outcome told from it; without a window
-//! any more, only its history line is written, the list not read.
+//! any more, only its history line is written.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -14,9 +14,9 @@ use std::sync::mpsc::{self, Receiver, RecvError, TryRecvError};
 
 use okapi_store::UpdateEntry;
 use okapi_tools::updates::install::{
-    self, End, Ended, Phase, Progress, Simulated, SystemInstall, Why,
+    self, End, Ended, Phase, Progress, ReadAgain, Simulated, SystemInstall, Why,
 };
-use okapi_tools::updates::{Kind, SnapUpdate, SystemUpdate};
+use okapi_tools::updates::{self, Kind, SnapUpdate, SystemUpdate};
 use slint::{ComponentHandle as _, SharedString};
 
 use super::{UpdatesScreen, record, spawn, told};
@@ -192,10 +192,11 @@ pub(super) fn waits(snap: &SnapUpdate, read: &[SnapUpdate]) -> bool {
 /// What the outcome tells, from what was asked, how it ended and the list
 /// read again (`None`: not read). Once dpkg ran, a failure or a
 /// cancellation says no count: what it unpacked is no longer listed, yet
-/// not configured. Before it, nothing was installed. PackageKit done says
-/// every update asked installed, the list read again only finds the ones
-/// still waiting. Snaps are counted by the list read again, which decides:
-/// snapd undoes a snap that failed, which waits still.
+/// not configured. Before it, nothing was installed. Once PackageKit is
+/// done, the list read again decides, as it may say done of an update it did
+/// not install; not read, the outcome is unknown. Snaps are counted by the
+/// list read again, which decides too: snapd undoes a snap that failed,
+/// which waits still.
 pub(super) fn outcome(
     target: &Target,
     ended: &Ended,
@@ -217,15 +218,36 @@ pub(super) fn outcome(
         }
         (Target::System(_), End::Cancelled) => told(ui::InstallEnd::Cancelled, None),
         (Target::System(_), End::Failed(_)) => told(ui::InstallEnd::Failed, None),
-        // Done: every update asked installed; one listed again waits in a
-        // newer version come since, or held back.
-        (Target::System(asked), End::Done) => told(
-            ui::InstallEnd::Done,
-            Some(Counts {
-                installed: asked.len(),
-                left: system.map_or_else(Vec::new, |read| install::system_left(asked, read)),
-            }),
-        ),
+        (Target::System(asked), End::Done) => {
+            let Some(read) = system else {
+                tracing::warn!("PackageKit said done, the list not read again: outcome unknown");
+                return Outcome {
+                    end: ui::InstallEnd::Failed,
+                    why: Some(Why::Unanswered),
+                    counts: None,
+                };
+            };
+            let read = install::system_read_again(asked, read);
+            let named = |keep: fn(ReadAgain) -> bool| -> Vec<String> {
+                asked
+                    .iter()
+                    .zip(&read)
+                    .filter(|(_, read)| keep(**read))
+                    .map(|(update, _)| update.name.clone())
+                    .collect()
+            };
+            let not_installed = named(|read| !read.installed());
+            if !not_installed.is_empty() {
+                tracing::warn!(?not_installed, "PackageKit said done, yet these still wait");
+            }
+            told(
+                ui::InstallEnd::Done,
+                Some(Counts {
+                    installed: asked.len() - not_installed.len(),
+                    left: named(ReadAgain::waiting),
+                }),
+            )
+        }
         (Target::Snaps(asked), end) => match snaps {
             Some(read) => {
                 let left: Vec<String> = asked
@@ -353,9 +375,9 @@ impl UpdatesScreen {
     }
 
     /// The window is gone: an installation under way is followed to its end,
-    /// within its own limits, and its line written before the process stops;
-    /// one read again is told without its list; a line being written is
-    /// waited for a little.
+    /// within its own limits, and its line written before the process stops,
+    /// as is that of one being read again; a line being written is waited for
+    /// a little.
     pub fn shut_down(&self) {
         let (install, recording) = {
             let mut state = self.0.borrow_mut();
@@ -384,12 +406,22 @@ impl UpdatesScreen {
         }
     }
 
-    /// Writes at once the line of an installation whose list is not read
-    /// again: the lists the screen holds are those of before it, never what
-    /// it came to.
+    /// Writes the line of an installation no window tells any more: the lists
+    /// the screen holds may be those of before it. The system's is read again
+    /// when PackageKit says done, which only the list confirms.
     fn record_without_window(&self, target: &Target, ended: &Ended, time: i64) {
-        let told = outcome(target, ended, None, None);
-        let entry = record::entry(target, ended, &told, None, time);
+        let system = match (target, ended.end) {
+            (Target::System(_), End::Done) => {
+                let sources = Arc::clone(&self.0.borrow().seams.sources);
+                match updates::read_system(&*sources, false, &|_| {}).updates {
+                    updates::Outcome::Read(read) => Some(read),
+                    updates::Outcome::Absent | updates::Outcome::Failed(_) => None,
+                }
+            }
+            _ => None,
+        };
+        let told = outcome(target, ended, system.as_deref(), None);
+        let entry = record::entry(target, ended, &told, system.as_deref(), None, time);
         trace_entry(&entry);
         let record = Arc::clone(&self.0.borrow().seams.record);
         match record(&entry) {
@@ -704,14 +736,12 @@ impl UpdatesScreen {
         };
         let (told, entry) = {
             let state = self.0.borrow();
-            let told = outcome(
-                &target,
-                &ended,
-                (state.system_reading == ui::SourceState::Read).then_some(state.system.as_slice()),
-                state.snaps.as_deref(),
-            );
-            let entry = ended_at
-                .map(|time| record::entry(&target, &ended, &told, state.snaps.as_deref(), time));
+            let system =
+                (state.system_reading == ui::SourceState::Read).then_some(state.system.as_slice());
+            let snaps = state.snaps.as_deref();
+            let told = outcome(&target, &ended, system, snaps);
+            let entry =
+                ended_at.map(|time| record::entry(&target, &ended, &told, system, snaps, time));
             (told, entry)
         };
         let retriable = retriable(

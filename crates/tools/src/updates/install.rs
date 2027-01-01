@@ -432,32 +432,65 @@ pub fn install_snaps(
     Ended::before(end)
 }
 
-/// The updates of `asked` still waiting in `read`, by name and architecture
-/// (a newer version come since is still the same update waiting; held back
-/// is still waiting): their names as shown.
+/// What the list read again says of an update asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadAgain {
+    Installed,
+    /// Installed as asked, a newer version come since waits.
+    InstalledNewerWaiting,
+    /// Listed still, the version asked not known to be installed.
+    Waiting,
+}
+
+impl ReadAgain {
+    #[must_use]
+    pub const fn installed(self) -> bool {
+        matches!(self, Self::Installed | Self::InstalledNewerWaiting)
+    }
+
+    #[must_use]
+    pub const fn waiting(self) -> bool {
+        matches!(self, Self::InstalledNewerWaiting | Self::Waiting)
+    }
+}
+
+/// What `read`, the list read again, says of each of `asked`, in its order:
+/// by name and architecture, as the version waiting may have changed.
 #[must_use]
-pub fn system_left(asked: &[SystemUpdate], read: &[SystemUpdate]) -> Vec<String> {
-    let key = |update: &SystemUpdate| {
-        PackageId::parse(&update.id).map(|id| (id.name.to_owned(), id.arch.to_owned()))
-    };
-    let waiting: HashSet<(String, String)> = read.iter().filter_map(key).collect();
-    // An identifier unreadable cannot be told gone: still waiting.
+pub fn system_read_again(asked: &[SystemUpdate], read: &[SystemUpdate]) -> Vec<ReadAgain> {
+    let listed: HashMap<(&str, &str), &SystemUpdate> = read
+        .iter()
+        .filter_map(|update| PackageId::parse(&update.id).map(|id| ((id.name, id.arch), update)))
+        .collect();
     asked
         .iter()
-        .filter(|update| key(update).is_none_or(|key| waiting.contains(&key)))
-        .map(|update| update.name.clone())
+        .map(|update| {
+            // An identifier unreadable cannot be told gone: still waiting.
+            let Some(id) = PackageId::parse(&update.id) else {
+                return ReadAgain::Waiting;
+            };
+            match listed.get(&(id.name, id.arch)) {
+                None => ReadAgain::Installed,
+                Some(listed) if listed.installed.as_deref() == Some(id.version) => {
+                    ReadAgain::InstalledNewerWaiting
+                }
+                Some(_) => ReadAgain::Waiting,
+            }
+        })
         .collect()
 }
 
 /// What a simulation says, sorted into what is updated, added and removed;
 /// refused when it would downgrade, install unsigned packages, bring back an
-/// update asked as a new package (removed since the list was read), or do
-/// anything else (closed by default: what is not understood is not done).
+/// update asked as a new package (removed since the list was read), update
+/// nothing asked, or do anything else (closed by default: what is not
+/// understood is not done).
 fn sort_simulation(packages: &[Package], asked: &[String]) -> Result<Simulated, Why> {
     let asked: HashSet<(&str, &str)> = asked
         .iter()
         .filter_map(|id| PackageId::parse(id).map(|id| (id.name, id.arch)))
         .collect();
+    let mut not_updated = asked.clone();
     let mut simulated = Simulated::default();
     for package in packages {
         let Some(id) = PackageId::parse(&package.id) else {
@@ -470,7 +503,10 @@ fn sort_simulation(packages: &[Package], asked: &[String]) -> Result<Simulated, 
             summary: package.summary.clone(),
         };
         match package.info {
-            info::UPDATING => simulated.updated.push(id.name.to_owned()),
+            info::UPDATING => {
+                not_updated.remove(&(id.name, id.arch));
+                simulated.updated.push(id.name.to_owned());
+            }
             // An update asked, brought in as new or taken away: the list
             // changed since it was read.
             info::INSTALLING
@@ -496,6 +532,15 @@ fn sort_simulation(packages: &[Package], asked: &[String]) -> Result<Simulated, 
                 tracing::warn!(id = %package.id, info = other, "the update would do what is not shown (a downgrade...): nothing installed");
                 return Err(Why::Broken);
             }
+        }
+    }
+    // PackageKit's apt backend (1.2.8, 1.3.1) takes the version installed for
+    // one asked that is no longer offered: it then says done of an update
+    // that does nothing, where 1.3.4 says the package not found.
+    if !not_updated.is_empty() {
+        tracing::warn!(?not_updated, "updates asked that would not be updated");
+        if not_updated.len() == asked.len() {
+            return Err(Why::Changed);
         }
     }
     Ok(simulated)

@@ -211,7 +211,33 @@ fn a_simulation_is_sorted_and_closed_to_what_it_does_not_show() {
 }
 
 #[test]
+fn a_simulation_that_updates_nothing_asked_installs_nothing() {
+    // Catches PackageKit 1.2.8 and 1.3.1, which take the version installed for
+    // one no longer offered: nothing simulated, then a success with nothing
+    // done.
+    for simulated in [
+        Vec::new(),
+        vec![package(info::UPDATING, "zsh")],
+        vec![Package {
+            info: info::UPDATING,
+            id: "bash;2.0;i386;x".into(),
+            summary: String::new(),
+        }],
+    ] {
+        let fake = Fake::simulating(vec![simulated.clone()]);
+        assert_eq!(
+            ended(install(&fake, &[])),
+            Ended::before(End::Failed(Why::Changed)),
+            "{simulated:?}"
+        );
+        assert_eq!(fake.updates.load(Ordering::SeqCst), 0, "{simulated:?}");
+    }
+}
+
+#[test]
 fn an_update_that_removes_nothing_is_installed_at_once() {
+    // One of the two asked is not simulated, its version replaced since: it
+    // never holds back the other.
     let fake = Fake::simulating(vec![vec![package(info::UPDATING, "bash")]]);
     assert_eq!(ended(install(&fake, &[])).end, End::Done);
     assert_eq!(fake.updates.load(Ordering::SeqCst), 1);
@@ -734,9 +760,10 @@ fn update(name: &str, arch: &str, version: &str, kind: Kind) -> SystemUpdate {
 }
 
 #[test]
-fn what_is_left_is_known_by_name_and_architecture_never_by_its_shown_name() {
+fn the_list_read_again_says_each_by_name_and_architecture_never_by_its_shown_name() {
     // Catches a comparison on the shown name (`libfoo` or `libfoo:i386`,
-    // as each reading says it) or on the version.
+    // as each reading says it) or on the version waiting, and an update said
+    // installed while the version it replaces still is.
     let asked = [
         SystemUpdate {
             name: "libfoo:amd64".into(),
@@ -748,18 +775,33 @@ fn what_is_left_is_known_by_name_and_architecture_never_by_its_shown_name() {
         },
         update("bash", "amd64", "5", Kind::Security),
         update("curl", "amd64", "8", Kind::Other),
+        update("dash", "amd64", "3", Kind::Other),
     ];
+    let now = |installed: &str, update| SystemUpdate {
+        installed: Some(installed.into()),
+        ..update
+    };
     let read = [
-        // Alone now, named without its architecture.
+        // Alone now, named without its architecture, its version not said.
         update("libfoo", "i386", "2", Kind::Other),
-        // A newer version come since: still waiting.
-        update("bash", "amd64", "6", Kind::Security),
-        // Held back now: still waiting.
-        update("curl", "amd64", "8", Kind::Blocked),
+        // A newer version come since, the one asked installed or not.
+        now("5", update("bash", "amd64", "6", Kind::Security)),
+        now("2", update("dash", "amd64", "4", Kind::Other)),
+        // Held back now.
+        now("7", update("curl", "amd64", "8", Kind::Blocked)),
         // Never asked.
         update("zsh", "amd64", "5", Kind::Other),
     ];
-    assert_eq!(system_left(&asked, &read), ["libfoo:i386", "bash", "curl"]);
+    assert_eq!(
+        system_read_again(&asked, &read),
+        [
+            ReadAgain::Installed,
+            ReadAgain::Waiting,
+            ReadAgain::InstalledNewerWaiting,
+            ReadAgain::Waiting,
+            ReadAgain::Waiting,
+        ]
+    );
 }
 
 #[test]

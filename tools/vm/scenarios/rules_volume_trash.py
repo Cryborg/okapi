@@ -33,7 +33,6 @@ SYSTEM_JSON = "--system"
 CLEAN_JSON = "--clean"
 CUSTOM_JSON = "--custom"
 # crates/cli/src/exit.rs
-NOTHING_FOUND = 5
 DESELECT = "Tout désélectionner"
 KEPT_AS_REPLACED = "Gardées : remplacées depuis l'analyse"
 HOME_TRASH = "Corbeille"
@@ -213,7 +212,7 @@ def by_the_cli(bench: Bench) -> None:
 
 def refused_as_a_folder(bench: Bench) -> None:
     common.write_settings(bench, {"deletionLog": True, "customFolders": [top(bench, FAT_FOLDER)]})
-    issues = [issue["detail"] for issue in common.cli_json(bench, CUSTOM_JSON, code=NOTHING_FOUND)["issues"]]
+    issues = [issue["detail"] for issue in common.cli_json(bench, CUSTOM_JSON, code=common.NOTHING_FOUND)["issues"]]
     bench.check(any(UNSURE_FILESYSTEM in issue and top(bench, FAT_FOLDER) in issue for issue in issues),
                 f"RGL-031: a folder of a FAT key is still refused as a folder to clean ({issues})")
 

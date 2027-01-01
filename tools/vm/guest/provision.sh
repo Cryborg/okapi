@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Run once by cloud-init, as root, on the first boot of the base image: turns
-# the cloud image of Ubuntu or Debian into the desktop Okapi is tested on. The
-# accounts already exist (cloud-init made them). Arguments: the desktop, by its
-# name in `okapivm/desktop.py`, the account logged in automatically, the other
-# human account, the line that says it all went, the sessions' locale.
+# Run once, as root, on the first boot of the base image: turns the cloud image
+# of Ubuntu or Debian (by cloud-init), or Linux Mint as its installer leaves it
+# (by `mint_install.py`'s unit), into the desktop Okapi is tested on. The
+# accounts already exist. Arguments: the desktop, by its name in
+# `okapivm/desktop.py`, the account logged in automatically, the other human
+# account, the line that says it all went, the sessions' locale.
 set -euxo pipefail
 
 readonly desktop=$1
@@ -17,18 +18,22 @@ export DEBIAN_FRONTEND=noninteractive
 . /etc/os-release
 case "$ID $desktop" in
     "ubuntu GNOME")
-        packages=(ubuntu-desktop-minimal language-pack-fr language-pack-gnome-fr gnome-terminal)
+        packages=(ubuntu-desktop-minimal language-pack-fr language-pack-gnome-fr gnome-terminal wl-clipboard)
         gdm_configuration=/etc/gdm3/custom.conf
         ;;
     "debian GNOME")
-        packages=(gnome-core locales gnome-terminal)
+        packages=(gnome-core locales gnome-terminal wl-clipboard)
         gdm_configuration=/etc/gdm3/daemon.conf
         ;;
     "ubuntu Plasma")
         # Beyond the metapackage, what Kubuntu only recommends, and dconf, where
         # the accessibility bus reads that it is on.
         packages=(kubuntu-desktop language-pack-fr konsole dolphin kio-extras policykit-desktop-privileges
-            libglib2.0-bin dconf-cli dconf-gsettings-backend)
+            libglib2.0-bin dconf-cli dconf-gsettings-backend wl-clipboard)
+        ;;
+    "linuxmint Cinnamon")
+        # The desktop is there, as its installer left it.
+        packages=(openssh-server xclip)
         ;;
     *)
         echo "no $desktop known for $ID" >&2
@@ -85,6 +90,18 @@ EOF
     chmod 0644 /etc/xdg/kscreenlockerrc /etc/xdg/powerdevilrc /etc/xdg/plasmanotifyrc
 }
 
+set_up_cinnamon() {
+    # No welcome window, as once its box « at startup » is unchecked. The
+    # installer already chose the account that logs in by itself.
+    local account
+    for account in "$admin" "$other"; do
+        install -d --owner="$account" --group="$account" \
+            "/home/$account/.linuxmint" "/home/$account/.linuxmint/mintwelcome"
+        install --owner="$account" --group="$account" --mode=0644 /dev/null \
+            "/home/$account/.linuxmint/mintwelcome/norun.flag"
+    done
+}
+
 # Runs would otherwise race these against the tests (a locked dpkg, an APT
 # cache filled or emptied behind the Cleaner's back).
 systemctl disable --now apt-daily.timer apt-daily-upgrade.timer
@@ -102,7 +119,6 @@ apt-get install --yes --no-install-recommends \
     packagekit \
     flatpak \
     docker.io \
-    wl-clipboard \
     libpam-tmpdir \
     auditd \
     bindfs \
@@ -130,28 +146,34 @@ flatpak install --system --noninteractive flathub "$orphan"
 case "$desktop" in
     GNOME) set_up_gnome ;;
     Plasma) set_up_plasma ;;
+    Cinnamon) set_up_cinnamon ;;
 esac
 
-if [ "$ID" = ubuntu ]; then
-    # ubuntu-settings gives the network to NetworkManager, which nothing installs
-    # here: Ubuntu 24.04 then starts without any.
-    cat > /etc/netplan/90-okapi-vm.yaml <<EOF
+case "$ID" in
+    ubuntu)
+        # ubuntu-settings gives the network to NetworkManager, which nothing installs
+        # here: Ubuntu 24.04 then starts without any.
+        cat > /etc/netplan/90-okapi-vm.yaml <<EOF
 network:
   version: 2
   renderer: networkd
 EOF
-    chmod 0600 /etc/netplan/90-okapi-vm.yaml
-else
-    # Debian's cloud image has no locale but C, and cloud-init cannot make one
-    # without the package.
-    sed --in-place "s/^# *\($locale UTF-8\)\$/\1/" /etc/locale.gen
-    locale-gen
-    update-locale "LANG=$locale"
-fi
+        chmod 0600 /etc/netplan/90-okapi-vm.yaml
+        ;;
+    debian)
+        # Its cloud image has no locale but C, and cloud-init cannot make one
+        # without the package.
+        sed --in-place "s/^# *\($locale UTF-8\)\$/\1/" /etc/locale.gen
+        locale-gen
+        update-locale "LANG=$locale"
+        ;;
+esac
 
 dconf update
 systemctl set-default graphical.target
 
 # The base is provisioned once; the runs boot overlays without a seed.
-touch /etc/cloud/cloud-init.disabled
+if [ -d /etc/cloud ]; then
+    touch /etc/cloud/cloud-init.disabled
+fi
 echo "$marker" > /dev/ttyS0

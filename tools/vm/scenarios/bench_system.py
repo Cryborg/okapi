@@ -8,6 +8,7 @@ a browser holding its profiles, then pam_tmpdir after a new session.
 
 from __future__ import annotations
 
+import json
 import shlex
 
 from okapivm import common, config
@@ -49,8 +50,10 @@ def store(bench: Bench) -> None:
 
 
 def command_line(bench: Bench) -> None:
-    analysis = common.cli_json(bench)
-    bench.check(isinstance(analysis, dict) and bool(analysis), "okapi --json gives a document")
+    # A system installed within the hour has nothing old enough to clean.
+    analysis = common.cli(bench, common.JSON_OPTION)
+    bench.check(analysis.code in (0, common.NOTHING_FOUND) and bool(json.loads(analysis.stdout)),
+                f"okapi --json gives a document (exit {analysis.code})")
     wrong = common.cli(bench, "--okapi-vm", account=bench.accounts.other.name)
     bench.check(wrong.code != 0 and not wrong.stdout and bool(wrong.stderr),
                 "an unknown option, as the second account, fails on the error output alone")

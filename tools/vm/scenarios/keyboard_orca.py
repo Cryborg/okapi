@@ -19,7 +19,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from okapivm import apps, common
-from okapivm.bench import WAYLAND_DISPLAY, Bench, ScenarioFailure
+from okapivm.bench import Bench, ScenarioFailure
 from scenarios import _user_files as files
 from scenarios import monitor, storage_history
 
@@ -96,7 +96,8 @@ class Orca:
         self.bench = bench
         self.mark = 0
         bench.user(shlex.join([
-            "systemd-run", "--user", "--quiet", f"--unit={ORCA_UNIT}", f"--setenv=WAYLAND_DISPLAY={WAYLAND_DISPLAY}",
+            "systemd-run", "--user", "--quiet", f"--unit={ORCA_UNIT}",
+            *(f"--setenv={name}={value}" for name, value in bench.desktop.display.items()),
             # On a terminal Orca writes its journal line by line; in a file, by blocks that come late.
             "script", "--quiet", "--flush", "--command", "orca --replace --debug-file=/dev/tty", ORCA_LOG,
         ]))

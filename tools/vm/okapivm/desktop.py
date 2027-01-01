@@ -23,6 +23,10 @@ class Desktop(ABC):
     shell: ClassVar[str]
     # The one that asks polkit's password.
     password_dialog: ClassVar[str]
+    # The variables that lead a program started outside the session to its screen.
+    display: ClassVar[dict[str, str]]
+    # The command that prints the clipboard.
+    paste: ClassVar[tuple[str, ...]]
 
     def opened(self, bench: Bench) -> None:
         """What a session just opened still needs for a scenario to click in it."""
@@ -34,7 +38,12 @@ class Desktop(ABC):
         place Wayland keeps to itself."""
 
 
-class Gnome(Desktop):
+class WaylandDesktop(Desktop):
+    display: ClassVar[dict[str, str]] = {"WAYLAND_DISPLAY": "wayland-0"}
+    paste = ("wl-paste", "--no-newline")
+
+
+class Gnome(WaylandDesktop):
     name = "GNOME"
     display_manager = "gdm"
     shell = "gnome-shell"
@@ -55,7 +64,7 @@ class Gnome(Desktop):
         return screen[0] - width, screen[1] - height
 
 
-class Plasma(Desktop):
+class Plasma(WaylandDesktop):
     name = "Plasma"
     display_manager = "sddm"
     shell = "plasmashell"
@@ -83,5 +92,25 @@ class Plasma(Desktop):
         return {key: round(found[key]["data"]) for key in ("x", "y", "width", "height")}
 
 
+class Cinnamon(Desktop):
+    """On X11, Mint's default session."""
+
+    name = "Cinnamon"
+    display_manager = "lightdm"
+    shell = "cinnamon"
+    password_dialog = "cinnamon"
+    display: ClassVar[dict[str, str]] = {"DISPLAY": ":0"}
+    paste = ("xclip", "-selection", "clipboard", "-out")
+
+    def origin(self, ui: Ui, screen: tuple[int, int]) -> tuple[int, int]:
+        """Cinnamon's own nodes are placed on the screen; X11 tells an
+        application where its window is, and AT-SPI says it."""
+        if ui.application == self.shell:
+            return 0, 0
+        window = ui.window()
+        return (window["on_screen"][0] - window["extents"][0], window["on_screen"][1] - window["extents"][1])
+
+
 GNOME = Gnome()
 PLASMA = Plasma()
+CINNAMON = Cinnamon()

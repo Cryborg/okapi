@@ -9,7 +9,7 @@ import shlex
 import time
 
 from . import common
-from .bench import ROOT, SSH_READY_TIMEOUT_SECONDS, WAYLAND_DISPLAY, Bench, ScenarioFailure
+from .bench import ROOT, SSH_READY_TIMEOUT_SECONDS, Bench, ScenarioFailure
 
 PAGE = "Démarrage"
 # How AT-SPI names a switch, and says it on.
@@ -139,8 +139,7 @@ def copied_command(bench: Bench, title: str) -> str:
 
 
 def clipboard(bench: Bench) -> str:
-    return bench.user(shlex.join(["env", f"WAYLAND_DISPLAY={WAYLAND_DISPLAY}", "wl-paste", "--no-newline"]),
-                      check=False).strip()
+    return bench.clipboard().strip()
 
 
 def reboot(bench: Bench) -> None:

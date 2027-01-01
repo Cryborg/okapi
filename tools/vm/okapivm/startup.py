@@ -20,6 +20,7 @@ COMPONENTS = "^Composants du système, "
 TURN_OFF = "Couper"
 COPY = "Copier"
 SERVICES = "Lancés avec l'ordinateur"
+SESSION_PROGRAMS = "Programmes"
 # A service's line, its state last.
 SERVICE = ", (activé|coupé)$"
 SYSTEM_FOLDER = "/etc/xdg/autostart"
@@ -106,14 +107,20 @@ def wait_turned(bench: Bench, title: str, *, on: bool) -> None:
         time.sleep(POLL_SECONDS)
 
 
+def scrolled_list(bench: Bench) -> str:
+    """A list of the page to scroll it by: a system whose services Okapi does not tell has the session's alone."""
+    return SERVICES if bench.ui.find(SERVICES, role="list-box") else SESSION_PROGRAMS
+
+
 def open_components(bench: Bench) -> None:
+    bench.ui.reveal(pattern=COMPONENTS, role="button", within=scrolled_list(bench))
     bench.ui.click(pattern=COMPONENTS, role="button")
 
 
 def reveal(bench: Bench, title: str) -> dict:
     """The switch of `title`, the page scrolled until it shows: the services
     of the machine push the components below the window."""
-    return bench.ui.reveal(pattern=pattern(title), role=SWITCH, within=SERVICES)
+    return bench.ui.reveal(pattern=pattern(title), role=SWITCH, within=scrolled_list(bench))
 
 
 def read(bench: Bench, path: str, account: str | None = None) -> str:

@@ -198,6 +198,7 @@ def changed_since_the_search(bench: Bench) -> None:
     info = bench.user(f"cat -- {TRASH}/info/{name}.trashinfo")
     bench.check(f"Path={TRASHINFO_DOWNLOADS}/restored.bin" in info and "DeletionDate=" in info,
                 f"INV-718: its .trashinfo names where it was and when ({info.strip()!r})")
-    bench.user(f"gio trash --restore {files.TRASH_URI}{name}")
+    # Not `gio trash --restore`: GLib 2.80 (Ubuntu 24.04) puts it in a folder whose accents it wrote `\\xc3`.
+    bench.user(f"gio move {files.TRASH_URI}{name} {common.shell_path(restored)}")
     bench.check(files.checksum(bench, restored) == digest["restored.bin"] and restored not in common.trashed(bench),
-                "INV-718: restored by gio trash --restore, back at its place, its content whole")
+                "INV-718: taken out of the trash by gio, back at its place, its content whole")

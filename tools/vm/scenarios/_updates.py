@@ -13,9 +13,15 @@ SEARCH_NOW = "Rechercher maintenant"
 CLOSE = "Fermer"
 JUST_SEARCHED = "echerché à l'instant$"
 SYSTEM_READ = "system updates read"
-APT_STAMP = "/var/lib/apt/periodic/update-success-stamp"
+APT_STAMPS = "/var/lib/apt/periodic"
 SEARCH_TIMEOUT_SECONDS = 120
 POLL_SECONDS = 0.5
+
+
+def apt_stamp(bench: Bench) -> str:
+    """The file whose date is that of APT's lists."""
+    name = "update-success-stamp" if bench.machine.home.system.stamps_each_download else "update-stamp"
+    return f"{APT_STAMPS}/{name}"
 
 
 def prepare(bench: Bench, *installed: common.Package) -> None:
@@ -24,7 +30,7 @@ def prepare(bench: Bench, *installed: common.Package) -> None:
     common.set_distribution_sources_aside(bench)
     # Without a source, `apt-get update` leaves the image's date on the lists:
     # past a week, Okapi no longer says that all is up to date.
-    bench.root(f"apt-get update && touch {APT_STAMP}")
+    bench.root(f"apt-get update && touch {apt_stamp(bench)}")
     for package in installed:
         common.build_deb(bench, package)
     if installed:

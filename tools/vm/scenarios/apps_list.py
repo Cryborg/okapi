@@ -74,26 +74,32 @@ def size(text: str) -> float:
 
 
 def listed(bench: Bench) -> None:
-    for name, source in ((MINE.name, apps.UBUNTU), (SNAP.name, apps.SNAP), (FLATPAK_NAME, apps.FLATPAK),
-                         ("Okapi Vm Mine", apps.FLATPAK)):
+    with_snapd = common.has_snapd(bench)
+    for name, source in ((MINE.name, apps.UBUNTU), *([(SNAP.name, apps.SNAP)] if with_snapd else []),
+                         (FLATPAK_NAME, apps.FLATPAK), ("Okapi Vm Mine", apps.FLATPAK)):
         apps.show_only(bench, name.split()[0] if source == apps.FLATPAK else name)
         bench.check(any(re.match(apps.row_pattern(name, source), row) for row in apps.rows(bench)),
                     f"APP-001: {name} is listed from {source}")
-    apps.show_only(bench, COMPONENT.name)
-    bench.check(not apps.rows(bench), f"APP-001: {COMPONENT.name}, a snap without application, is not a row")
-    components = len([line for line in bench.root("snap list").splitlines()[1:] if line.strip()]) - 1
-    summary = next(text for text in apps.labels(bench) if text.startswith("paquets : "))
-    bench.check(f"composants snap : {components} (" in summary,
-                f"APP-001: « {apps.SYSTEM} » counts the {components} snaps without application ({summary!r})")
+    if with_snapd:
+        components_counted(bench)
     bench.ui.click(apps.WHAT_IS_IT, role=apps.BUTTON)
     bench.check(any(text.startswith("Ce sont des bibliothèques, des environnements communs aux applis")
                     for text in apps.labels(bench)), "APP-001: « C'est quoi ? » tells what they are")
     bench.ui.click(apps.WHAT_IS_IT, role=apps.BUTTON)
 
 
+def components_counted(bench: Bench) -> None:
+    apps.show_only(bench, COMPONENT.name)
+    bench.check(not apps.rows(bench), f"APP-001: {COMPONENT.name}, a snap without application, is not a row")
+    components = len([line for line in bench.root("snap list").splitlines()[1:] if line.strip()]) - 1
+    summary = next(text for text in apps.labels(bench) if text.startswith("paquets : "))
+    bench.check(f"composants snap : {components} (" in summary,
+                f"APP-001: « {apps.SYSTEM} » counts the {components} snaps without application ({summary!r})")
+
+
 def filtered_and_searched(bench: Bench) -> None:
     apps.search(bench, "")
-    for source in (apps.UBUNTU, apps.SNAP, apps.FLATPAK):
+    for source in (apps.UBUNTU, *([apps.SNAP] if common.has_snapd(bench) else []), apps.FLATPAK):
         apps.choose_source(bench, source)
         shown = apps.rows(bench)
         bench.check(bool(shown) and all(row.split(", ")[1] == source for row in shown),
@@ -123,7 +129,7 @@ def sorted_rows(bench: Bench) -> None:
                 and sizes == sorted(sizes, reverse=True), "APP-003: by « Appli », the largest first")
     bench.ui.click(f"Appli{apps.SORTED_DOWN}", role=apps.BUTTON)
     bench.check(bool(bench.ui.find(f"Appli{apps.SORTED_UP}", role=apps.BUTTON)), "APP-003: a second click reverses")
-    apps.choose_source(bench, apps.SNAP)
+    apps.choose_source(bench, apps.SNAP if common.has_snapd(bench) else apps.FLATPAK)
     bench.ui.click("Données", role=apps.BUTTON)
     bench.check(bool(bench.ui.find(f"Données{apps.SORTED_DOWN}", role=apps.BUTTON)), "APP-003: by « Données »")
     bench.ui.click("Place prise", role=apps.BUTTON)
@@ -141,6 +147,8 @@ def details(bench: Bench) -> None:
         bench.ui.click(apps.CLOSE_DETAIL, role=apps.BUTTON)
         bench.ui.wait(apps.CLOSE_DETAIL, role=apps.BUTTON, gone=True)
     bench.check(LIBRARY.name in auto and MINE.name not in auto, "APP-004: apt says who installed what")
+    if not common.has_snapd(bench):
+        return
     apps.open_detail(bench, SNAP.name)
     bench.check(any(text.startswith("Données : ") for text in apps.labels(bench)), "APP-004: a snap tells its data")
     bench.ui.click(apps.CLOSE_DETAIL, role=apps.BUTTON)
@@ -190,17 +198,8 @@ def states(bench: Bench) -> None:
     bench.check(shown and source_traced(bench, "dpkg is writing: packages read later"),
                 f"APP-005: dpkg midway through a write ({common.DPKG_PENDING}): the debs are read later")
     bench.root(f"rm -- {common.DPKG_PENDING}")
-
-    bench.root(" && ".join([
-        "systemctl stop snapd.socket snapd.service",
-        f"rm -f -- {common.SNAPD_SOCKET}",
-        shlex.join(["systemd-run", "--quiet", f"--unit={FAKE_SNAPD_UNIT}", "python3", "-I", "-c", FAKE_SNAPD]),
-        f"for attempt in $(seq 50); do [ -S {common.SNAPD_SOCKET} ] && exit 0; sleep 0.1; done; exit 1",
-    ]))
-    shown = banner(bench, "Les snaps ne sont pas lisibles : le service snapd ne répond pas.")
-    bench.check(shown and source_traced(bench, "snapd's list not read"),
-                "APP-005: snapd answers an error: the snaps are said unreadable")
-    bench.root(f"systemctl stop {FAKE_SNAPD_UNIT} && rm -f -- {common.SNAPD_SOCKET} && systemctl start snapd.socket")
+    if common.has_snapd(bench):
+        snapd_failing(bench)
 
     bench.user(f"chmod 000 {common.shell_path(f'{USER_INSTALLATION}/app')}")
     shown = banner(bench, "Une partie des flatpaks n'a pas pu être lue : certains peuvent manquer. Le détail est "
@@ -215,12 +214,25 @@ def states(bench: Bench) -> None:
     bench.user(f"chmod 755 {common.shell_path(f'{USER_INSTALLATION}/app')}")
 
 
+def snapd_failing(bench: Bench) -> None:
+    bench.root(" && ".join([
+        "systemctl stop snapd.socket snapd.service",
+        f"rm -f -- {common.SNAPD_SOCKET}",
+        shlex.join(["systemd-run", "--quiet", f"--unit={FAKE_SNAPD_UNIT}", "python3", "-I", "-c", FAKE_SNAPD]),
+        f"for attempt in $(seq 50); do [ -S {common.SNAPD_SOCKET} ] && exit 0; sleep 0.1; done; exit 1",
+    ]))
+    shown = banner(bench, "Les snaps ne sont pas lisibles : le service snapd ne répond pas.")
+    bench.check(shown and source_traced(bench, "snapd's list not read"),
+                "APP-005: snapd answers an error: the snaps are said unreadable")
+    bench.root(f"systemctl stop {FAKE_SNAPD_UNIT} && rm -f -- {common.SNAPD_SOCKET} && systemctl start snapd.socket")
+
+
 def run(bench: Bench) -> None:
     for package in (MINE, LIBRARY, REQUIRED):
         common.build_deb(bench, package)
     common.install_deb(bench, MINE, LIBRARY, REQUIRED)
     bench.root(shlex.join(["apt-mark", "auto", LIBRARY.name]))
-    for snap in (SNAP, COMPONENT):
+    for snap in (SNAP, COMPONENT) if common.has_snapd(bench) else ():
         common.build_snap(bench, snap)
         common.install_snap(bench, snap)
     plant_user_flatpak(bench)

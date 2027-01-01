@@ -62,7 +62,8 @@ def run(bench: Bench) -> None:
 
 def plant(bench: Bench) -> None:
     """The applications seen by Okapi while installed, then gone; the folders left."""
-    for snap in (SEEN, INSTALLED):
+    snaps = (SEEN, INSTALLED) if common.has_snapd(bench) else ()
+    for snap in snaps:
         common.build_snap(bench, snap)
         common.install_snap(bench, snap)
     common.build_deb(bench, SETTINGS_LEFT)
@@ -72,13 +73,14 @@ def plant(bench: Bench) -> None:
     apps.wait_traced(bench, apps.SEEN_KEPT)
     bench.stop_app()
     bench.root(" && ".join([
-        shlex.join(["snap", "remove", "--purge", SEEN.name]),
+        *([shlex.join(["snap", "remove", "--purge", SEEN.name])] if snaps else []),
         shlex.join(["flatpak", "uninstall", "--system", "--noninteractive", SEEN_FLATPAK]),
         shlex.join(["dpkg", "--remove", SETTINGS_LEFT.name]),
     ]))
     account = bench.accounts.admin.name
     common.plant(bench, common.Files(account, [f"{folder}/{FILE}" for folder in (
-        SEEN_DATA, SEEN_FLATPAK_DATA, UNKNOWN_DATA, UNKNOWN_FLATPAK_DATA, INSTALLED_DATA, MOUNTED, FOREIGN, CLOSED,
+        *((SEEN_DATA, INSTALLED_DATA) if snaps else ()),
+        SEEN_FLATPAK_DATA, UNKNOWN_DATA, UNKNOWN_FLATPAK_DATA, MOUNTED, FOREIGN, CLOSED,
     )], size=DATA_BYTES))
     bench.user(f"mkdir -p {HUGE}/common && cd {HUGE}/common && seq {HUGE_ENTRIES} | xargs touch "
                f"&& mkdir {MOUNTED}/inside && chmod 000 {CLOSED}/common")
@@ -93,18 +95,21 @@ def found(bench: Bench) -> None:
     bench.launch_app()
     apps.open_tab(bench, apps.LEFTOVERS_TAB, apps.LEFTOVERS_SHOWN)
     bench.screenshot("restes")
-    for entry, path, said in (
-        ("a snap uninstalled", SEEN_DATA, "(snap désinstallé)"),
+    left = [
         ("a flatpak uninstalled", SEEN_FLATPAK_DATA, "(flatpak désinstallé)"),
         ("a snap never seen", UNKNOWN_DATA, "(aucun snap de ce nom)"),
         ("a flatpak never seen", UNKNOWN_FLATPAK_DATA, "(aucun flatpak de ce nom)"),
-    ):
+    ]
+    if common.has_snapd(bench):
+        left.append(("a snap uninstalled", SEEN_DATA, "(snap désinstallé)"))
+    for entry, path, said in left:
         row = apps.leftover(bench, path)
         bench.check(said in row["name"] and "checked" not in row["states"],
                     f"RST-001: {entry} leaves a folder proposed, unchecked ({row['name']!r})")
     proposed = [fields["path"] for fields in common.traced(bench, "leftover proposed")]
-    bench.check(not any(path.endswith(INSTALLED.name) for path in proposed) and len(proposed) == 5,
-                f"RST-001: the folder of a snap installed is not proposed ({proposed})")
+    home = common.expand_home(bench, "~/")
+    bench.check(sorted(proposed) == sorted(home + path.removeprefix("~/") for path in (HUGE, *(path for _, path, _ in left))),
+                f"RST-001: nothing else is proposed, no folder of a snap installed ({proposed})")
 
     withheld = {fields["path"].rsplit("/", 1)[1]: fields["reason"] for fields in common.traced(bench, WITHHELD)}
     expected = {path.rsplit("/", 1)[1]: reason
@@ -161,16 +166,11 @@ def unreadable(bench: Bench) -> None:
     bench.user(f"rm -- {settings}")
     nothing_proposed(bench, "the session's folders", FOLDERS_UNREAD, environment={"TMPDIR": "relative"})
 
-    bench.root("systemctl stop snapd.socket snapd.service")
-    bench.launch_app()
-    apps.open_tab(bench, apps.LEFTOVERS_TAB, apps.LEFTOVERS_SHOWN)
-    texts = apps.labels(bench)
-    rows = apps.rows(bench)
-    bench.screenshot("snaps-non-lus")
-    bench.check(SNAPS_UNREAD in texts and FLATPAKS_UNREAD not in texts
-                and rows and all(FLATPAKS in row for row in rows),
-                f"RST-006: snapd stopped, no snap's folder is proposed, the flatpaks' are ({rows})")
-    bench.root("systemctl start snapd.socket snapd.service")
+    if common.has_snapd(bench):
+        snaps_unread(bench)
+    else:
+        bench.launch_app()
+        apps.open_tab(bench, apps.LEFTOVERS_TAB, apps.LEFTOVERS_SHOWN)
 
     bench.root(f"chmod 000 {FLATPAK_APPS}")
     apps.look_again(bench, apps.LEFTOVERS_SHOWN)
@@ -181,6 +181,19 @@ def unreadable(bench: Bench) -> None:
     bench.check(FLATPAKS_UNREAD in texts and SNAPS_UNREAD not in texts
                 and rows and all(SNAPS in row for row in rows),
                 f"RST-006: flatpak's folder unreadable, no flatpak's folder is proposed, the snaps' are ({rows})")
+
+
+def snaps_unread(bench: Bench) -> None:
+    bench.root("systemctl stop snapd.socket snapd.service")
+    bench.launch_app()
+    apps.open_tab(bench, apps.LEFTOVERS_TAB, apps.LEFTOVERS_SHOWN)
+    texts = apps.labels(bench)
+    rows = apps.rows(bench)
+    bench.screenshot("snaps-non-lus")
+    bench.check(SNAPS_UNREAD in texts and FLATPAKS_UNREAD not in texts
+                and rows and all(FLATPAKS in row for row in rows),
+                f"RST-006: snapd stopped, no snap's folder is proposed, the flatpaks' are ({rows})")
+    bench.root("systemctl start snapd.socket snapd.service")
 
 
 def nothing_proposed(bench: Bench, source: str, said: str, environment: dict[str, str] | None = None) -> None:

@@ -14,7 +14,7 @@ import time
 from okapivm import common, config, disk_health
 from okapivm.bench import Bench
 
-TAGS = ["disk_health", "invariants"]
+TAGS = ["disk_health", "smart-simulation", "invariants"]
 
 SENT = {
     ("org.freedesktop.DBus.ObjectManager", "GetManagedObjects"),

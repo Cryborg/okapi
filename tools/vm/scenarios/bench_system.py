@@ -160,7 +160,7 @@ def run(bench: Bench) -> None:
     refused_elevation(bench)
     mounts(bench)
     packages(bench)
-    if config.SNAP_TAG not in bench.machine.home.system.lacks:
+    if common.has_snapd(bench):
         snaps(bench)
     browser(bench)
     private_temporary(bench)

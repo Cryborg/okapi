@@ -122,6 +122,7 @@ def docker_build_cache(bench: Bench) -> None:
     """A build cache in the machine's Docker, made offline (`FROM scratch`), its
     socket open to the account as the session's group would make it."""
     context = shlex.quote(DOCKER_CONTEXT)
+    common.provide(bench, "docker", "docker-cli")
     bench.root(f"mkdir -p {context} && echo okapi-vm > {context}/file "
                f"&& printf 'FROM scratch\\nCOPY file /file\\n' > {context}/Dockerfile "
                f"&& docker build -q -t okapi-vm-build {context} && docker rmi okapi-vm-build "
@@ -216,7 +217,8 @@ def kept_choices(bench: Bench, left: list[str]) -> None:
     bench.ui.click(THUMBNAILS, role=cleaner.CHECK_BOX)
     deadline = time.monotonic() + SELECTIONS_TIMEOUT_SECONDS
     kept = common.read_store(bench, SELECTIONS)
-    while not kept and time.monotonic() < deadline:
+    # There since the boxes toggled before, without a choice: written again a moment after the click.
+    while not (kept and kept.get("unchecked")) and time.monotonic() < deadline:
         time.sleep(1)
         kept = common.read_store(bench, SELECTIONS)
     if not isinstance(kept, dict) or not kept.get("unchecked"):

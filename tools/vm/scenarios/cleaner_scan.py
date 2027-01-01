@@ -24,8 +24,9 @@ FOUND_SO_FAR = "Trouvé jusqu'ici"
 PER_CATEGORY = "Progression par catégorie"
 CATEGORY_STATES = ("En attente", "En cours", "Terminé")
 # Enough files for the analysis to last the time of a look, and of a click.
-BIG_CACHE = "~/.cache/thumbnails/okapi-vm-big"
-BIG_CACHE_FILES = 400_000
+# Several rules: the analysis reads no more than 250,000 entries of each.
+BIG_CACHES = [f"~/.cache/{cache}/okapi-vm-big" for cache in ("thumbnails", "fontconfig", "gstreamer-1.0", "tracker")]
+BIG_CACHE_FILES = 200_000
 AGING_SECONDS = 2 * 60 * 60
 LAST_ANALYSIS = "last-analysis.json"
 # What crates/app/src/cleaner.rs traces when the user cancels, then when the analysis stops.
@@ -56,11 +57,12 @@ def nothing_to_clean(bench: Bench) -> None:
     bench.ui.wait(cleaner.ANALYZE, role=cleaner.BUTTON)
 
 
-def plant_big_cache(bench: Bench) -> None:
-    directory = common.shell_path(BIG_CACHE)
-    bench.user(f"mkdir -p -- {directory} && cd -- {directory} && seq {BIG_CACHE_FILES} | xargs touch")
+def plant_big_caches(bench: Bench) -> None:
+    for cache in BIG_CACHES:
+        directory = common.shell_path(cache)
+        bench.user(f"mkdir -p -- {directory} && cd -- {directory} && seq {BIG_CACHE_FILES} | xargs touch")
     bench.advance_clock(AGING_SECONDS)
-    bench.log(f"planted {BIG_CACHE_FILES} files in {BIG_CACHE}")
+    bench.log(f"planted {BIG_CACHE_FILES} files in each of {BIG_CACHES}")
 
 
 def progress(bench: Bench) -> None:
@@ -88,9 +90,9 @@ def cancelled(bench: Bench) -> None:
     bench.ui.click(CANCEL, role=cleaner.BUTTON)
     bench.screenshot("annulation")
     bench.ui.wait(cleaner.ANALYZE, role=cleaner.BUTTON, timeout=cleaner.SCAN_TIMEOUT_SECONDS)
-    count = int(bench.user(f"find {common.shell_path(BIG_CACHE)} -type f | wc -l").strip())
+    count = int(bench.user(f"find {' '.join(map(common.shell_path, BIG_CACHES))} -type f | wc -l").strip())
     messages = {event.get("fields", {}).get("message") for event in common.journal(bench)}
-    bench.check(count == BIG_CACHE_FILES and common.read_store(bench, LAST_ANALYSIS) == before
+    bench.check(count == BIG_CACHE_FILES * len(BIG_CACHES) and common.read_store(bench, LAST_ANALYSIS) == before
                 and CANCELLED_EVENTS <= messages,
                 f"CLN-007: cancelled, back to the categories, the {count} files there, no summary written, "
                 "the journal tells the cancellation")
@@ -100,6 +102,6 @@ def run(bench: Bench) -> None:
     bench.launch_app()
     cleaner.open_page(bench)
     nothing_to_clean(bench)
-    plant_big_cache(bench)
+    plant_big_caches(bench)
     progress(bench)
     cancelled(bench)

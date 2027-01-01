@@ -12,6 +12,7 @@ import shlex
 
 from okapivm import common, startup
 from okapivm.bench import Bench
+from scenarios import _updates as updates
 
 TAGS = ["protection", "invariants"]
 
@@ -20,6 +21,8 @@ FOLDER = "/etc/ssh/sshd_config.d"
 # First in the order sshd reads them.
 PLANTED = f"{FOLDER}/00-okapi-vm.conf"
 ASK_SSHD = "sudo sshd -T"
+# What `sshd -T` calls the same setting before OpenSSH 10.1.
+FORMER_NAMES = {"without-password": "prohibit-password"}
 TO_THE_END = 20
 SETTING = "setting of the SSH server"
 # What Okapi reads, as `sshd -T` writes the defaults it need not note.
@@ -46,7 +49,8 @@ def plant(bench: Bench, mode: str, *lines: str) -> None:
 def said(bench: Bench, expected: str, since: int) -> dict[str, str]:
     """Waits for the card to say `expected`; the settings Okapi noted after its
     first `since` traces, as `sshd -T` writes them."""
-    bench.ui.wait("Vérifier à nouveau", role="button", state="enabled")
+    # Busy until the updates are read too, the button takes no click; it says so by a wheel alone.
+    updates.wait_event(bench, since, updates.SYSTEM_READ)
     bench.ui.reveal(pattern=expected, within=PAGE)
     # Whole in the captures: it is the last card.
     bench.scroll_at(*bench.ui.center(bench.ui.node(PAGE, role="list-box")), TO_THE_END)
@@ -62,7 +66,7 @@ def read_again(bench: Bench, expected: str) -> dict[str, str]:
 
 def check_as_sshd(bench: Bench, noted: dict[str, str]) -> None:
     given = dict(line.split(" ", 1) for line in bench.root("sshd -T").splitlines() if " " in line)
-    given = {name: given[name] for name in DEFAULTS}
+    given = {name: FORMER_NAMES.get(given[name], given[name]) for name in DEFAULTS}
     bench.check(DEFAULTS | noted == given, f"PRO-008: the settings are sshd's own ({noted}, sshd: {given})")
 
 

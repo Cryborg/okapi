@@ -10,6 +10,7 @@ each leave the package; closing Okapi while it removes takes two closings
 
 from __future__ import annotations
 
+import re
 import shlex
 import time
 
@@ -120,10 +121,14 @@ def another_installation(bench: Bench) -> None:
     seen = bench.ui.wait(pattern=f"^({waiting}|{busy})$", timeout=60)[0]["name"]
     bench.check(installed(bench, LOCKED) == [LOCKED.name], f"APP-010: dpkg's lock held: « {seen} », nothing removed")
     bench.screenshot("verrou")
+    done = f"^{re.escape(apps.DONE.format(LOCKED.name))}"
     if seen == waiting:
-        apps.wait_done(bench, LOCKED.name)
+        # PackageKit waits for the lock as long as the system's version does: ten seconds on Ubuntu 24.04 and Debian 13.
+        seen = bench.ui.wait(pattern=f"{done}|^{re.escape(busy)}$", timeout=apps.UNINSTALL_TIMEOUT_SECONDS)[0]["name"]
+    if seen != busy:
         bench.check(not installed(bench, LOCKED), f"APP-010: the lock released, {LOCKED.name} goes")
     else:
+        bench.check(installed(bench, LOCKED) == [LOCKED.name], f"APP-010: « {busy} », {LOCKED.name} stays")
         bench.ui.click(apps.CLOSE, role=apps.BUTTON)
 
 

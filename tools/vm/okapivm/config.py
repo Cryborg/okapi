@@ -25,6 +25,10 @@ ICON_SOURCE = WORKSPACE / "crates" / "app" / "assets" / "okapi-icon.svg"
 
 # What a scenario's tag asks of the system: snapd, which Debian leaves out and Mint forbids.
 SNAP_TAG = "snap"
+# `/boot` on a partition of its own, which can be filled without the system's.
+BOOT_PARTITION_TAG = "boot-partition"
+# A disk's SMART given to udisks2 from a file: 2.10 reads the real disk all the same.
+SMART_SIMULATION_TAG = "smart-simulation"
 
 
 @dataclass(frozen=True)
@@ -43,10 +47,20 @@ class System:
     desktop: Desktop = GNOME
     # The image is an ISO whose live session installs the system: see `live.py`.
     is_live: bool = False
+    # How `uname -r` ends, and the package that brings the newest kernel.
+    kernel_flavour: str = "-generic"
+    kernel_metapackage: str = "linux-virtual"
+    # A database server of its archive, and the service it installs.
+    database_package: str = "mysql-server"
+    database_unit: str = "mysql.service"
     # The host's build of Okapi runs there: the host's glibc or a newer one.
     runs_host_build: bool = False
     # The portal draws the folder chooser itself; elsewhere Files draws it.
     portal_draws_chooser: bool = False
+    # APT stamps each download of its lists (update-notifier-common), not its daily run alone.
+    stamps_each_download: bool = True
+    # Its PackageKit gives the updates APT holds back.
+    gives_held_updates: bool = False
     # Tags of the scenarios it cannot play.
     lacks: frozenset[str] = frozenset()
 
@@ -62,6 +76,7 @@ SYSTEMS = {
             digest="sha256",
             apt_sources="ubuntu.sources",
             runs_host_build=True,
+            gives_held_updates=True,
         ),
         System(
             name="kubuntu-26.04",
@@ -72,6 +87,7 @@ SYSTEMS = {
             apt_sources="ubuntu.sources",
             desktop=PLASMA,
             runs_host_build=True,
+            gives_held_updates=True,
         ),
         System(
             name="ubuntu-24.04",
@@ -81,6 +97,7 @@ SYSTEMS = {
             digest="sha256",
             apt_sources="ubuntu.sources",
             portal_draws_chooser=True,
+            lacks=frozenset({SMART_SIMULATION_TAG}),
         ),
         # `generic`, not `genericcloud`: the kernel of a desktop, `linux-image-amd64`.
         System(
@@ -90,7 +107,12 @@ SYSTEMS = {
             sums_name="SHA512SUMS",
             digest="sha512",
             apt_sources="debian.sources",
-            lacks=frozenset({SNAP_TAG}),
+            kernel_flavour="-amd64",
+            kernel_metapackage="linux-image-amd64",
+            database_package="mariadb-server",
+            database_unit="mariadb.service",
+            stamps_each_download=False,
+            lacks=frozenset({SNAP_TAG, BOOT_PARTITION_TAG, SMART_SIMULATION_TAG}),
         ),
         System(
             name="mint-27",

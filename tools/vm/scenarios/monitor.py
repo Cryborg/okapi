@@ -57,7 +57,8 @@ def push_to_swap(bench: Bench) -> None:
     wait_for_status(bench, "VmRSS", SWAPPED_MEGABYTES * 1024)
     # A limit (`MemoryHigh`) set now would move nothing: the program sleeps, and asks for no more memory.
     group = bench.user(f"sed -n 's/^0:://p' /proc/$(pgrep -x {SWAPPED})/cgroup").strip()
-    bench.user(f"echo {RECLAIMED} > {shlex.quote(f'/sys/fs/cgroup{group}/memory.reclaim')}")
+    # The kernel answers EAGAIN when it reclaimed a little less than asked: what moved is measured below.
+    bench.user(f"echo {RECLAIMED} > {shlex.quote(f'/sys/fs/cgroup{group}/memory.reclaim')}", check=False)
     wait_for_status(bench, "VmSwap", MOVED_KIBIBYTES)
     bench.log(bench.user(f"grep -E '^Vm(RSS|Swap):' /proc/$(pgrep -x {SWAPPED})/status"))
 

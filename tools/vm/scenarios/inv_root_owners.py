@@ -38,6 +38,7 @@ def run(bench: Bench) -> None:
     planted_after = common.Files(common.ROOT, [f"{CRASH}/okapi-vm-after-rights.crash"], SIZE)
     bench.allow_elevation_without_password()
     common.write_settings(bench, {"deletionLog": True})
+    common.open_crash_folder(bench)
     common.plant(bench, other_tree, other_loose, handed_over, rewritten, removable, age_seconds=AGING_SECONDS)
     bench.check(owners(bench, f"{CRASH}/okapi-vm-tree", f"{CRASH}/okapi-vm-handed") == [other, common.ROOT],
                 "INV-101, INV-102: the tree is autre's, the directory to hand over root's")

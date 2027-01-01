@@ -142,6 +142,7 @@ def prepare(bench: Bench) -> None:
     common.plant(bench, common.Files(bench.accounts.admin.name, [f"{top(bench, CHOSEN)}/{OLD_FILE}"], SIZE))
     common.bind_mount(bench, top(bench, KEY), top(bench, MIRROR), fuse=True)
 
+    common.provide(bench, "mkfs.btrfs", "btrfs-progs")
     common.mount_disk(bench, top(bench, BTRFS), filesystem="btrfs")
     bench.user(shlex.join(["btrfs", "subvolume", "create", f"{top(bench, BTRFS)}/{SUBVOLUME}"]))
     common.unmount(bench, top(bench, BTRFS))

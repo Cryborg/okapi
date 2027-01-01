@@ -340,13 +340,12 @@ impl Cleaning {
 }
 
 /// The confirmation open: what it shows, of which report. The user's part
-/// (`groups`, `entries`) and root's (`admin`, its targets and entries) apart:
+/// (`groups`, `entries`) and root's (its targets and entries) apart:
 /// root's entries are never identifiers of this report to remove.
 pub(super) struct Confirming {
     report: Arc<ScanReport>,
     groups: BTreeSet<usize>,
     entries: usize,
-    admin: BTreeSet<usize>,
     admin_targets: BTreeSet<String>,
     admin_entries: usize,
     /// Docker's socket, when its prune is confirmed.
@@ -679,14 +678,13 @@ impl CleanerScreen {
                 entries: results.entries_of(&groups),
                 groups,
                 admin_entries: results.entries_of(&admin),
-                admin,
                 admin_targets,
                 docker,
             };
             let opened = (
                 entries,
                 bytes,
-                !confirming.admin.is_empty(),
+                !admin.is_empty(),
                 confirming.docker.is_some(),
                 results.checks_any(Preselection::CacheReset),
                 results.checks_any(Preselection::GoneForGood),

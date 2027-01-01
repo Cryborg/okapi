@@ -1047,10 +1047,6 @@ impl DuplicatesScreen {
             tracing::warn!("a confirmation never asked refused");
             return;
         };
-        if self.0.borrow().moving.is_some() {
-            tracing::warn!("a confirmation while copies move refused");
-            return;
-        }
         let Some(search) = self.0.borrow().shown() else {
             tracing::warn!("a confirmation without a result refused");
             return;

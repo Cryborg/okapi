@@ -12,7 +12,7 @@ from okapivm import common
 from okapivm.bench import Bench
 from scenarios import _kernels as kernels
 
-TAGS = ["apps", "old-versions", "deb", "network", "kernel", "invariant", "invariant-5"]
+TAGS = ["apps", "old-versions", "deb", "network", "kernel", "boot-partition", "invariant", "invariant-5"]
 
 
 def run(bench: Bench) -> None:

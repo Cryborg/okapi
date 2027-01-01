@@ -1,5 +1,5 @@
 """What the scenarios of the old kernels share: two real kernels older than the
-one running, taken from Ubuntu's archive (its network is needed), and the
+one running, taken from the distribution's archive (its network is needed), and the
 upgrade to a newer one that a full `/boot` cuts short."""
 
 from __future__ import annotations
@@ -12,10 +12,10 @@ from okapivm import apps, common, config
 from okapivm.bench import Bench, Outcome, ScenarioFailure
 
 BOOT = "/boot"
-FLAVOUR = "-generic"
 IMAGE = "linux-image-"
-# What brings the newest kernel to this machine, installed already.
-METAPACKAGE = "linux-virtual"
+HEADERS = "linux-headers-"
+# From the flavour on: `-generic`, `-amd64`.
+FLAVOUR = re.compile(r"-[a-z].*$")
 RUNNING_REASON = "en cours"
 SPARE_REASON = "de secours"
 # A kernel downloaded (200 MB), its initrd built, three machines at a time.
@@ -35,7 +35,7 @@ class Kernels:
 
 def shown(version: str) -> str:
     """As the screen names it: without its flavour, the only one there."""
-    return version.removesuffix(FLAVOUR)
+    return FLAVOUR.sub("", version)
 
 
 def old_row(version: str) -> str:
@@ -82,7 +82,9 @@ def packages_of(bench: Bench, version: str) -> set[str]:
     """The packages of a kernel that dpkg holds as installed."""
     listed = bench.root("dpkg-query --show --showformat='${Package} ${Status}\\n' 'linux-*'")
     installed = {line.split()[0] for line in listed.splitlines() if line.endswith(" ok installed")}
-    return {name for name in installed if name.endswith((f"-{version}", f"-{shown(version)}"))}
+    # Debian's flavours share headers of their own, `-common`.
+    return {name for name in installed
+            if name.endswith((f"-{version}", f"-{shown(version)}", f"-{shown(version)}-common"))}
 
 
 def numbers(version: str) -> tuple[int, ...]:
@@ -95,16 +97,19 @@ def install_older(bench: Bench) -> Kernels:
     depend on it, and apt itself would leave the older."""
     must(bench, f"{APT_GET} update --option APT::Update::Error-Mode=any")
     running = bench.root("uname -r").strip()
-    names = bench.root(f"apt-cache pkgnames {IMAGE}").splitlines()
-    versions = [name.removeprefix(IMAGE) for name in names
-                if re.fullmatch(rf"{IMAGE}\d+\.\d+\.\d+-\d+{FLAVOUR}", name)]
+    flavour = bench.machine.home.system.kernel_flavour
+    named = re.compile(rf"\d+\.\d+\.\d+[^-]*(-\d+)?{flavour}")
+    # Debian drops the headers of a kernel before its image.
+    images, headers = ({name.removeprefix(kind) for name in bench.root(f"apt-cache pkgnames {kind}").splitlines()}
+                       for kind in (IMAGE, HEADERS))
+    versions = [version for version in images & headers if named.fullmatch(version)]
     before = sorted((version for version in versions if numbers(version) < numbers(running)), key=numbers)
-    bench.check(running.endswith(FLAVOUR) and len(before) >= 2,
+    bench.check(running.endswith(flavour) and len(before) >= 2,
                 f"the archive has two kernels older than the one running, {running} ({before})")
     old, spare = before[-2:]
-    wanted = [f"{kind}{version}" for version in (old, spare) for kind in (IMAGE, "linux-headers-")]
+    wanted = [f"{kind}{version}" for version in (old, spare) for kind in (IMAGE, HEADERS)]
     must(bench, f"{APT_GET} install --yes --no-install-recommends {shlex.join(wanted)}")
-    apps.mark_automatic(bench, f"{IMAGE}{spare}", f"linux-headers-{spare}")
+    apps.mark_automatic(bench, f"{IMAGE}{spare}", f"{HEADERS}{spare}")
     for version in (old, spare):
         bench.check(all(boot_bytes(bench, version, kind) for kind in ("vmlinuz", "initrd.img")),
                     f"the kernel {version} is whole in {BOOT}")
@@ -113,18 +118,19 @@ def install_older(bench: Bench) -> Kernels:
 
 def newer_version(bench: Bench) -> str:
     """The kernel an upgrade would install, its packages downloaded."""
-    simulated = bench.root(f"{APT_GET} --simulate install {METAPACKAGE}")
+    metapackage = bench.machine.home.system.kernel_metapackage
+    simulated = bench.root(f"{APT_GET} --simulate install {metapackage}")
     found = re.search(rf"^Inst {IMAGE}(\d\S*) ", simulated, re.MULTILINE)
     if found is None:
         raise ScenarioFailure(f"the archive has no kernel newer than the one running: {simulated[-1000:]}")
-    must(bench, f"{APT_GET} install --yes --download-only {METAPACKAGE}")
+    must(bench, f"{APT_GET} install --yes --download-only {metapackage}")
     return found[1]
 
 
 def upgrade_with(bench: Bench, left: int) -> None:
     """The upgrade tried with `left` bytes in `/boot`, for want of which it must fail."""
     apps.fill_boot(bench, left)
-    outcome = slowly(bench, f"{APT_GET} install --yes {METAPACKAGE}")
+    outcome = slowly(bench, f"{APT_GET} install --yes {bench.machine.home.system.kernel_metapackage}")
     told_by_apt(bench, outcome)
     bench.check(outcome.code != 0 and "No space left on device" in outcome.stdout + outcome.stderr,
                 f"the upgrade fails for want of room in {BOOT} (exit {outcome.code})")

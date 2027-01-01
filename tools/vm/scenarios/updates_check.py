@@ -30,6 +30,7 @@ HOME_PAGE = "Accueil"
 WIDGET = "Mises à jour"
 WIDGET_ROLE = "panel"
 UP_TO_DATE = "Système et snaps à jour"
+UP_TO_DATE_WITHOUT_SNAPD = "Système à jour"
 SEARCHING = "Recherche…"
 SEE_UPDATES = "Voir les mises à jour"
 PACKAGEKIT_NAME = "org.freedesktop.PackageKit"
@@ -46,10 +47,15 @@ NEW_VERSION = "2.0"
 LINES_FIRST = 6
 # Okapi reads the list again on opening its page past this age (READ_AGAIN_AFTER).
 READ_AGAIN_SECONDS = 6 * 60
-LISTED = 1 + len(PLAIN) + 1
 DAY_SECONDS = 24 * 3600
 OLD_LISTS_SECONDS = 8 * DAY_SECONDS
 OLD_LISTS_AFTER_SECONDS = 7 * DAY_SECONDS
+
+
+def given(bench: Bench) -> dict[str, str]:
+    """Each update offered that PackageKit gives, and how its line says it."""
+    held = {HELD: "retenue par le système"} if bench.machine.home.system.gives_held_updates else {}
+    return {SECURITY: "mise à jour de sécurité", **held, **dict.fromkeys(PLAIN, "mise à jour")}
 
 
 def item(name: str, kind: str) -> str:
@@ -61,7 +67,7 @@ def lines(bench: Bench) -> list[str]:
 
 
 def lists_date(bench: Bench) -> int:
-    return int(bench.root(f"stat --format=%Y {updates.APT_STAMP}"))
+    return int(bench.root(f"stat --format=%Y {updates.apt_stamp(bench)}"))
 
 
 def open_again(bench: Bench) -> None:
@@ -95,7 +101,8 @@ def run(bench: Bench) -> None:
     listed(bench)
     old_lists(bench)
     restart(bench)
-    snaps(bench)
+    if common.has_snapd(bench):
+        snaps(bench)
     no_source(bench)
 
 
@@ -109,12 +116,13 @@ def widget(bench: Bench) -> None:
     searching = bench.ui.wait(SEARCHING, role="label")
     bench.screenshot("widget-recherche")
     bench.root(shlex.join(["systemctl", "kill", "--signal=SIGCONT", common.PACKAGEKIT]))
-    said = wait_widget(bench, UP_TO_DATE)
+    up_to_date = UP_TO_DATE if common.has_snapd(bench) else UP_TO_DATE_WITHOUT_SNAPD
+    said = wait_widget(bench, up_to_date)
     read = updates.wait_event(bench, mark, updates.SYSTEM_READ)
     bench.screenshot("widget-a-jour")
     bench.check(bool(searching), "ACC-018: the widget says « Recherche… » while the search runs")
-    bench.check(said == UP_TO_DATE and read.get("updates") == 0,
-                f"ACC-018: the widget says « {UP_TO_DATE} », and PackageKit offered nothing ({said!r}, {read})")
+    bench.check(said == up_to_date and read.get("updates") == 0,
+                f"ACC-018: the widget says « {up_to_date} », and PackageKit offered nothing ({said!r}, {read})")
     bench.ui.click(SEE_UPDATES, role="button")
     shown = bench.ui.wait(updates.PAGE, role="button", state=common.SELECTED)
     bench.check(bool(shown) and bool(bench.ui.find(updates.SEARCH_NOW, role="button")),
@@ -128,10 +136,12 @@ def search(bench: Bench) -> None:
     read = updates.search_now(bench, pattern=r"^\d+ mises à jour, dont 1 de sécurité, recherché à l'instant$")
     bench.screenshot("recherche")
     refreshed = lists_date(bench)
-    bench.check(read.get("refresh") == "Done" and refreshed > stamp,
+    bench.check(read.get("refresh") == "Done"
+                and (refreshed > stamp or not bench.machine.home.system.stamps_each_download),
                 f"MAJ-001: « Rechercher maintenant » downloads the lists again ({read}, stamp {stamp} → {refreshed})")
-    bench.check(read.get("updates") == LISTED and read.get("security") == 1 and read.get("blocked") == 1,
-                f"MAJ-001: the search finds the {LISTED} updates of the suites ({read})")
+    bench.check(read.get("updates") == len(given(bench)) and read.get("security") == 1
+                and read.get("blocked") == int(HELD in given(bench)),
+                f"MAJ-001: the search finds the {len(given(bench))} updates of the suites ({read})")
 
     mark = len(common.journal(bench))
     open_again(bench)
@@ -142,7 +152,7 @@ def search(bench: Bench) -> None:
     mark = len(common.journal(bench))
     open_again(bench)
     read = updates.wait_event(bench, mark, updates.SYSTEM_READ)
-    bench.check(read.get("refresh") == "NotAsked" and read.get("updates") == LISTED,
+    bench.check(read.get("refresh") == "NotAsked" and read.get("updates") == len(given(bench)),
                 f"MAJ-001: past five minutes, opening the page searches again, lists not downloaded ({read})")
 
 
@@ -151,20 +161,20 @@ def listed(bench: Bench) -> None:
     fold = bench.ui.node(pattern="^Système .*, (replié|déplié)$", role="button")
     if fold["name"].endswith("replié"):
         bench.ui.click(fold["name"], role="button")
-    more = f"Afficher les {LISTED - LINES_FIRST} autres"
+    expected = {item(name, kind) for name, kind in given(bench).items()}
+    others = len(expected) - LINES_FIRST
+    more = f"Afficher les {others} autres" if others > 1 else "Afficher l'autre"
     bench.ui.wait(more, role="button")
     first = lines(bench)
     bench.screenshot("liste")
     bench.check(len(first) == LINES_FIRST and first[0] == item(SECURITY, "mise à jour de sécurité"),
                 f"MAJ-002: {LINES_FIRST} lines first, the security update on top ({first})")
     bench.ui.click(more, role="button")
-    bench.ui.wait(item(HELD, "retenue par le système"), role="list-item")
+    bench.ui.wait(more, role="button", gone=True)
     every = lines(bench)
-    expected = {item(SECURITY, "mise à jour de sécurité"), item(HELD, "retenue par le système"),
-                *(item(name, "mise à jour") for name in PLAIN)}
     bench.screenshot("liste-entiere")
-    bench.check(set(every) == expected and len(every) == LISTED,
-                f"MAJ-002: « {more} » shows every line, the held one said held ({every})")
+    bench.check(set(every) == expected and len(every) == len(expected),
+                f"MAJ-002: « {more} » shows every line, the held one said held if given ({every})")
     simulated = bench.root("apt-get --simulate dist-upgrade")
     bench.check(f"Inst {HELD} " not in simulated and f"Inst {SECURITY} " in simulated,
                 f"MAJ-002: APT holds {HELD} back and installs {SECURITY}")
@@ -209,8 +219,9 @@ def snaps(bench: Bench) -> None:
 def no_source(bench: Bench) -> None:
     """MAJ-004."""
     common.hide_packagekit(bench)
-    bench.root(shlex.join(["systemctl", "stop", *SNAPD_UNITS]))
-    bench.log("snapd stopped")
+    if common.has_snapd(bench):
+        bench.root(shlex.join(["systemctl", "stop", *SNAPD_UNITS]))
+        bench.log("snapd stopped")
     bench.advance_clock(READ_AGAIN_SECONDS)
     mark = len(common.journal(bench))
     open_again(bench)

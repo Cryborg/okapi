@@ -94,6 +94,7 @@ def by_the_interface(bench: Bench, documents: common.Files) -> None:
     covered = common.Files(user, ["~/.cache/vlc/okapi-vm-covered/okapi-vm.db"], SIZE)
     guarded = common.Files(common.ROOT, [f"{CRASH}/okapi-vm-guarded/okapi-vm.crash"], SIZE)
     removable = common.Files(common.ROOT, [f"{CRASH}/okapi-vm.crash"], SIZE)
+    common.open_crash_folder(bench)
     common.plant(bench, swapped, covered, guarded, removable)
     bench.user(f"ln -s /etc {CRASH}/okapi-vm-etc")
     bench.user(f"ln -s {CRASH}/okapi-vm-guarded ~/okapi-vm-crash-link")

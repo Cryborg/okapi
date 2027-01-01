@@ -22,6 +22,10 @@ ICON_SOURCE = WORKSPACE / "crates" / "app" / "assets" / "okapi-icon.svg"
 
 # What a scenario's tag asks of the system: snapd, which Debian leaves out.
 SNAP_TAG = "snap"
+# `/boot` on a partition of its own, which can be filled without the system's.
+BOOT_PARTITION_TAG = "boot-partition"
+# A disk's SMART given to udisks2 from a file: 2.10 reads the real disk all the same.
+SMART_SIMULATION_TAG = "smart-simulation"
 
 
 @dataclass(frozen=True)
@@ -37,10 +41,20 @@ class System:
     digest: str
     # The file of APT's sources that names the distribution's own repositories.
     apt_sources: str
+    # How `uname -r` ends, and the package that brings the newest kernel.
+    kernel_flavour: str
+    kernel_metapackage: str
+    # A database server of its archive, and the service it installs.
+    database_package: str
+    database_unit: str
     # The host's build of Okapi runs there: the host's glibc or a newer one.
     runs_host_build: bool = False
     # The portal draws the folder chooser itself; elsewhere Files draws it.
     portal_draws_chooser: bool = False
+    # APT stamps each download of its lists (update-notifier-common), not its daily run alone.
+    stamps_each_download: bool = True
+    # Its PackageKit gives the updates APT holds back.
+    gives_held_updates: bool = False
     # Tags of the scenarios it cannot play.
     lacks: frozenset[str] = frozenset()
 
@@ -55,7 +69,12 @@ SYSTEMS = {
             sums_name="SHA256SUMS",
             digest="sha256",
             apt_sources="ubuntu.sources",
+            kernel_flavour="-generic",
+            kernel_metapackage="linux-virtual",
+            database_package="mysql-server",
+            database_unit="mysql.service",
             runs_host_build=True,
+            gives_held_updates=True,
         ),
         System(
             name="ubuntu-24.04",
@@ -64,7 +83,12 @@ SYSTEMS = {
             sums_name="SHA256SUMS",
             digest="sha256",
             apt_sources="ubuntu.sources",
+            kernel_flavour="-generic",
+            kernel_metapackage="linux-virtual",
+            database_package="mysql-server",
+            database_unit="mysql.service",
             portal_draws_chooser=True,
+            lacks=frozenset({SMART_SIMULATION_TAG}),
         ),
         # `generic`, not `genericcloud`: the kernel of a desktop, `linux-image-amd64`.
         System(
@@ -74,7 +98,12 @@ SYSTEMS = {
             sums_name="SHA512SUMS",
             digest="sha512",
             apt_sources="debian.sources",
-            lacks=frozenset({SNAP_TAG}),
+            kernel_flavour="-amd64",
+            kernel_metapackage="linux-image-amd64",
+            database_package="mariadb-server",
+            database_unit="mariadb.service",
+            stamps_each_download=False,
+            lacks=frozenset({SNAP_TAG, BOOT_PARTITION_TAG, SMART_SIMULATION_TAG}),
         ),
     )
 }

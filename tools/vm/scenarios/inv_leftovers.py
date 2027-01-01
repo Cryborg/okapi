@@ -30,8 +30,8 @@ NAME_PATTERN = "*.okapi"
 CONTROL = "okapi-vm-control"
 UNREAD = "okapi-vm-unread"
 UNDER_EXCLUSION = "org.okapi.vm.Above"
+INSTALLED_AGAIN = {f"{SNAPS}/{AGAIN.name}": ("Installed", "INV-711 (its snap installed again)")}
 KEPT = {
-    f"{SNAPS}/{AGAIN.name}": ("Installed", "INV-711 (its snap installed again)"),
     f"{SNAPS}/{WRITTEN}": ("Changed", "INV-713 (a file written deep inside, its date set back)"),
     f"{SNAPS}/{REPLACED}": ("Changed", "INV-713 (replaced by its copy)"),
     f"{SNAPS}/{EXCLUDED}": ("Excluded", "INV-714 (excluded itself)"),
@@ -58,15 +58,18 @@ def check_kept(bench: Bench, entry: str, path: str, digest: str, outcome: str, r
 
 
 def run(bench: Bench) -> None:
-    common.build_snap(bench, AGAIN)
-    folders = [*KEPT, f"{SNAPS}/{CONTROL}", f"{SNAPS}/{UNREAD}"]
+    with_snapd = common.has_snapd(bench)
+    kept = {**INSTALLED_AGAIN, **KEPT} if with_snapd else KEPT
+    if with_snapd:
+        common.build_snap(bench, AGAIN)
+    folders = [*kept, f"{SNAPS}/{CONTROL}", f"{SNAPS}/{UNREAD}"]
     common.plant(bench, common.Files(bench.accounts.admin.name, [
         *(f"{folder}/{FILE}" for folder in folders), f"{SNAPS}/{EXCLUDED_BY_NAME}/{NAMED}",
     ], size=50_000))
     bench.launch_app()
     apps.open_tab(bench, apps.LEFTOVERS_TAB, apps.LEFTOVERS_SHOWN)
 
-    asked = [*KEPT, f"{SNAPS}/{CONTROL}"]
+    asked = [*kept, f"{SNAPS}/{CONTROL}"]
     apps.check_leftovers(bench, *(shown(path) for path in asked))
     bench.screenshot("restes-coches")
     written = f"{SNAPS}/{WRITTEN}/{FILE}"
@@ -76,25 +79,27 @@ def run(bench: Bench) -> None:
         f"touch -r {files.HOME}/date {written}",
         f"mv {SNAPS}/{REPLACED} {files.HOME}/original && cp -a {files.HOME}/original {SNAPS}/{REPLACED}",
     ]))
-    common.install_snap(bench, AGAIN)
+    if with_snapd:
+        common.install_snap(bench, AGAIN)
     common.write_settings(bench, {"exclusions": [
         f"{SNAPS}/{EXCLUDED}", f"{SNAPS}/{EXCLUDED_BELOW}/common/deep", NAME_PATTERN, FLATPAKS,
     ]})
     digests = {path: files.checksum(bench, f"{path}/{FILE}") for path in asked}
     outcomes = move(bench, *asked)
     bench.screenshot("recu")
-    for path, (reason, entry) in KEPT.items():
+    for path, (reason, entry) in kept.items():
         check_kept(bench, entry, path, digests[path], outcomes[path], reason)
     bench.check(outcomes[f"{SNAPS}/{CONTROL}"] == apps.TRASHED and f"{SNAPS}/{CONTROL}" in common.trashed(bench),
                 "INV-713: the control, untouched, went to the trash")
     receipt = [label for label in apps.labels(bench) if label.startswith("Mis à la corbeille : 1 (")]
-    bench.check(any(f"Laissés en place : {len(KEPT)}." in label for label in receipt),
-                f"INV-713: the screen says one went and {len(KEPT)} stayed ({receipt})")
+    bench.check(any(f"Laissés en place : {len(kept)}." in label for label in receipt),
+                f"INV-713: the screen says one went and {len(kept)} stayed ({receipt})")
 
     common.write_settings(bench, {})
     apps.look_again(bench, apps.LEFTOVERS_SHOWN)
     linked(bench)
-    source_unread(bench)
+    if with_snapd:
+        source_unread(bench)
 
 
 def linked(bench: Bench) -> None:

@@ -119,6 +119,7 @@ Et `okapivm.common`, pour ce qui revient partout :
 - `cli(bench, "--clean", account=..., environment={...})` (un `Outcome` ; `environment` ajoute des variables, `HOME`, `TMPDIR`...) et `cli_json(bench, ..., code=0)` (le document de `--json`) : le CLI dans la VM, mesuré quand la couverture l'est ;
 - `helper(bench, requête, account=ROOT)` (un `Outcome`) : une ligne de requête (texte ou dict) écrite au helper installé, son entrée tenue ouverte jusqu'à sa fin (la fin de l'entrée l'annule) ; `helper_answer(outcome)` : sa réponse JSON ;
 - `write_user_dirs(bench, {"DOCUMENTS": "$HOME/Documents", "MUSIC": "/media/cle"})` : les dossiers personnels qu'Okapi propose (lus à son démarrage) ; `trashed(bench)` : la corbeille selon `gio trash --list`, chemin d'origine vers nom `trash:///` ;
+- `has_snapd(bench)` : si le système a snapd, pour sauter la partie snap d'un scénario ; `provide(bench, "docker", "docker-cli")` : un programme que le système n'a pas d'office, tiré de son archive (réseau) ; `open_crash_folder(bench)` : `/var/crash` ouvert à tous, absent de Debian ;
 - `enable_pam_tmpdir(bench)` : allume pam_tmpdir et refait la session, `TMPDIR` devient `/tmp/user/<uid>` ;
 - `mount_fat(bench, point)`, `mount_disk(bench, point, filesystem="btrfs")` (ext4 par défaut), `mount_image(bench, point, option, made_for=autre_point)` (l'image d'un de ces disques, démonté depuis, remontée là ou à la place d'un autre), `bind_mount(bench, source, point, fuse=...)` (noyau, ou bindfs par FUSE), `unmount(bench, point)` ;
 - `Package(nom, version, application=..., program=..., hidden_launchers=(...), fields=(("Depends", "x"), ...), scripts=(("prerm", "#!/bin/sh..."), ...), payload=octets)`, `build_deb(bench, paquet)`, `install_deb(bench, *paquets)` (une seule transaction : l'un peut dépendre de l'autre), `deb_installed(bench, nom)`, `deb_version(bench, nom)`, `deb_status(bench, nom)` (l'état que dit dpkg, `install ok half-configured`...), `hold_lock(bench, chemin, unité, secondes)` (le verrou d'apt ou de dpkg, tenu) : des paquets Debian faits dans la VM (un programme qui attend, un lanceur, des lanceurs cachés comme le second de Chromium, des champs de contrôle en plus : dépendance, `Conflicts`, `Section: metapackages`, `Priority: required` ; `scripts` : ceux que lance dpkg ; `files=((chemin, texte), ...)` : des fichiers de plus ; `conffile=True` : des réglages dans `/etc`, que dpkg garde après un `dpkg --remove` ; `payload` : autant d'octets aléatoires non compressés, à télécharger et à déballer) ;
@@ -155,7 +156,7 @@ Et `okapivm.apps`, pour la page Applications (ses textes, boutons et titres d'é
 
 `scenarios/_admin.py` garde ce qui n'est qu'aux scénarios des droits : le bandeau des droits (`banner`, `wait_banner`, `waiting`) et l'âge qui dépasse le plancher du helper (`AGING_SECONDS`).
 
-`scenarios/_kernels.py` monte de vrais noyaux, tirés de l'archive d'Ubuntu (réseau) : deux plus anciens que celui en cours, et une mise à jour qu'un `/boot` plein interrompt.
+`scenarios/_kernels.py` monte de vrais noyaux, tirés de l'archive du système (réseau) : deux plus anciens que celui en cours, et une mise à jour qu'un `/boot` plein interrompt.
 
 `scenarios/bench_system.py` et `scenarios/bench_interface.py` (tag `bench`) essaient chacune de ces primitives : à relancer quand on touche au banc.
 

@@ -45,6 +45,9 @@ def check_sent(bench: Bench) -> None:
 
 
 def run(bench: Bench) -> None:
+    common.provide(bench, "ufw", "ufw")
+    # Debian starts it at the next boot only.
+    bench.root("systemctl start ufw.service")
     listen(bench, "0.0.0.0", NETWORK_PORT)
     listen(bench, "127.0.0.1", LOCAL_PORT)
     common.watch_bus(bench, f"destination='{SYSTEMD}'", system=True)
@@ -79,11 +82,7 @@ def run(bench: Bench) -> None:
     bench.screenshot("ufw-actif")
 
     bench.ui.click(pattern="^Réservés à cet ordinateur : ", role="button")
-    for _ in range(3):
-        if bench.ui.find(pattern=local, role="list-item"):
-            break
-        bench.key("pgdn")
-    bench.ui.wait(pattern=local, role="list-item")
+    bench.ui.reveal(pattern=local, role="list-item", within=PAGE)
     bench.screenshot("reserves")
 
     bench.check(bool(common.traced(bench, "protection read")), "PRO-006: the journal tells of the reading")

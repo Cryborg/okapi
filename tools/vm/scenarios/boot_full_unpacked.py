@@ -15,7 +15,7 @@ from okapivm import apps, common
 from okapivm.bench import Bench
 from scenarios import _kernels as kernels
 
-TAGS = ["apps", "old-versions", "deb", "network", "kernel", "invariant", "invariant-4", "invariant-5"]
+TAGS = ["apps", "old-versions", "deb", "network", "kernel", "boot-partition", "invariant", "invariant-4", "invariant-5"]
 
 UNFINISHED = "Une installation est restée inachevée."
 EXPLAINED = "Lancez cette commande dans un terminal. Elle retire les noyaux cochés, puis termine l'installation :"
@@ -28,9 +28,10 @@ def run(bench: Bench) -> None:
     newer = kernels.newer_version(bench)
     smallest = min(kernels.boot_bytes(bench, installed.old, kind) for kind in ("vmlinuz", "System.map"))
     kernels.upgrade_with(bench, smallest * 3 // 4)
-    status = common.deb_status(bench, kernels.METAPACKAGE)
+    metapackage = bench.machine.home.system.kernel_metapackage
+    status = common.deb_status(bench, metapackage)
     bench.check(status == "install ok unpacked" and not common.deb_installed(bench, f"{kernels.IMAGE}{newer}"),
-                f"OLD-012: {newer} is not unpacked, {kernels.METAPACKAGE} waits for it ({status!r})")
+                f"OLD-012: {newer} is not unpacked, {metapackage} waits for it ({status!r})")
 
     kernels.open_old_versions(bench, installed)
     apps.watch_packagekit(bench)

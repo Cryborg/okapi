@@ -4,6 +4,7 @@ the last receipt of the history, the CLI run in the machine."""
 from __future__ import annotations
 
 import json
+import re
 import shlex
 import time
 from collections.abc import Sequence
@@ -16,10 +17,10 @@ from .bench import ROOT, Bench, Elevation, Outcome, ScenarioFailure
 __all__ = ["FLATPAK_SCOPE", "GNOME_SCOPE", "OWN_SCOPE", "ROOT", "WAITING_PROGRAM", "BusCall", "Elevation", "Files",
            "Outcome", "Package", "Runtime", "Snap", "bind_mount", "build_deb", "build_snap", "bus_calls", "bus_names",
            "check_gone", "check_kept", "cli", "cli_json", "close_fake_browser", "deb_installed", "deb_status", "deb_version",
-           "enable_pam_tmpdir", "expand_home", "helper", "helper_answer", "hide_packagekit", "hold_lock",
+           "enable_pam_tmpdir", "expand_home", "has_snapd", "helper", "helper_answer", "hide_packagekit", "hold_lock",
            "install_deb", "install_runtime", "install_snap", "install_snap_base", "journal", "journal_text", "last_deletions",
-           "last_receipt", "launcher", "mount_disk", "mount_fat", "mount_image", "open_fake_browser", "open_in_scope",
-           "open_screen", "pack_snap", "plant", "present", "publish_apt_repository", "read_store", "scope_running", "scope_unit",
+           "last_receipt", "launcher", "mount_disk", "mount_fat", "mount_image", "open_crash_folder", "open_fake_browser", "open_in_scope",
+           "open_screen", "pack_snap", "plant", "present", "provide", "publish_apt_repository", "read_store", "scope_running", "scope_unit",
            "set_distribution_sources_aside", "shell_path", "snap_installed", "snapd_get", "stall_apt_downloads", "store_path",
            "traced", "trashed", "unmount", "watch_bus", "write_files", "write_settings", "write_store",
            "write_user_dirs"]
@@ -318,7 +319,13 @@ def trashed(bench: Bench, account: str | None = None) -> dict[str, str]:
     """What the account's trash holds, as `gio trash` lists it: each file's
     original path, and its `trash:///` name to restore it by."""
     listing = bench.run_as(account or bench.accounts.admin.name, "gio trash --list")
-    return dict(reversed(line.split("\t", 1)) for line in listing.splitlines() if "\t" in line)
+    names = dict(line.split("\t", 1) for line in listing.splitlines() if "\t" in line)
+    return {unescaped(path): name for name, path in names.items()}
+
+
+def unescaped(path: str) -> str:
+    """`path` as it is: GLib 2.80 (Ubuntu 24.04) writes each byte of an accent `\\xc3`."""
+    return re.sub(rb"\\x([0-9a-f]{2})", lambda byte: bytes.fromhex(byte[1].decode()), path.encode()).decode()
 
 
 def cli(bench: Bench, *arguments: str, account: str | None = None,
@@ -522,6 +529,17 @@ def deb_status(bench: Bench, name: str) -> str:
     return bench.root(f"dpkg-query --show --showformat='${{Status}}' {shlex.quote(name)} 2>/dev/null", check=False)
 
 
+def provide(bench: Bench, command: str, package: str) -> None:
+    """The program `command`, from the archive's `package` where the system came without it."""
+    bench.root(f"command -v {shlex.quote(command)} > /dev/null || {{ apt-get update && DEBIAN_FRONTEND=noninteractive "
+               f"apt-get install --yes --no-install-recommends {shlex.quote(package)} && apt-get clean; }}")
+
+
+def open_crash_folder(bench: Bench) -> None:
+    """`/var/crash` open to every account, as Apport makes it: Debian has neither."""
+    bench.root("[ -d /var/crash ] || install -d --mode=1777 /var/crash")
+
+
 def deb_installed(bench: Bench, name: str) -> bool:
     """Whether dpkg holds `name` as installed (a package removed but for its configuration is not)."""
     return deb_status(bench, name).endswith(" installed")
@@ -567,6 +585,11 @@ class Snap:
     @property
     def file(self) -> str:
         return f"{PACKAGES}/{self.name}_{self.version}_all.snap"
+
+
+def has_snapd(bench: Bench) -> bool:
+    """Whether the machine's system comes with snapd: a scenario leaves out its parts on snaps without it."""
+    return config.SNAP_TAG not in bench.machine.home.system.lacks
 
 
 def pack_snap(bench: Bench, name: str, version: str, snap_yaml: str, files: dict[str, str], *,

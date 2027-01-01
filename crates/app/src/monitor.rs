@@ -650,13 +650,12 @@ fn memory(track: &Track<MemoryStatus>) -> ui::MonitorMemory {
             };
         }
     };
-    let used = |status: &MemoryStatus| status.total.saturating_sub(status.available);
-    let swap_used = status.swap_total.saturating_sub(status.swap_free);
-    let shares = track.curve_of(|status| f64::from(part(used(status), status.total)));
+    let swap_used = status.swap_used();
+    let shares = track.curve_of(|status| f64::from(part(status.used(), status.total)));
     let (line, area) = curve(&shares, CURVE_FULL_SCALE);
     ui::MonitorMemory {
         state: ui::ReadingState::Read,
-        used: size(used(status)),
+        used: size(status.used()),
         total: size(status.total),
         swapping: swap_used > 0,
         swap_used: size(swap_used),

@@ -1051,7 +1051,6 @@ fn the_categories_offered_leave_cache_resets_unchecked() {
     for label in ["Système", "Navigateurs", "Applications", "Jeux"] {
         checkbox(&window, label).invoke_accessible_default_action();
     }
-    assert!(shows(&window, "Aucune catégorie sélectionnée"));
     assert_eq!(
         button(&window, "Analyser").accessible_enabled(),
         Some(false)

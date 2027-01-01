@@ -622,9 +622,6 @@ component Removals inherits ModalFrame {
     if Updates.added > 0: Detail {
         text: @tr("Elle installe aussi {n} nouveau paquet." | "Elle installe aussi {n} nouveaux paquets." % Updates.added);
     }
-    Detail {
-        text: @tr("Ensuite, le système vous demandera peut-être votre mot de passe dans sa propre fenêtre.");
-    }
     HorizontalLayout {
         alignment: end;
         spacing: Theme.spacing-s;
@@ -1007,13 +1004,6 @@ export component UpdatesPage inherits VerticalLayout {
                                     font-weight: Theme.weight-medium;
                                     vertical-alignment: center;
                                     overflow: elide;
-                                }
-                                if Updates.system-security > 0: Badge {
-                                    text: @tr("{} de sécurité", Updates.system-security);
-                                    icon: @image-url("../assets/icons/shield.svg");
-                                    tone: Theme.security;
-                                    tone-soft: Theme.security-soft;
-                                    cross-axis-self-alignment: center;
                                 }
                               }
                               // Beside the line, never in it: a button in a button is not read.

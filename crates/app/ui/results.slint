@@ -510,9 +510,6 @@ component Confirmation inherits ModalFrame {
     if Cleaner.confirm-docker: Detail {
         text: @tr("Docker élaguera son cache de construction : ce qui part n'est connu qu'après.");
     }
-    if Cleaner.confirm-admin: Detail {
-        text: @tr("Le système peut vous demander votre mot de passe.");
-    }
     understood-box := Rectangle {
         accessible-role: checkbox;
         accessible-checkable: true;

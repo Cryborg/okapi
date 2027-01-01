@@ -177,16 +177,8 @@ msgid "Nettoyeur"
 msgstr "Cleaner"
 
 msgctxt "Choosing"
-msgid "Aucune catégorie sélectionnée"
-msgstr "No category selected"
-
-msgctxt "Choosing"
 msgid "Analyser"
 msgstr "Analyze"
-
-msgctxt "Choosing"
-msgid "L'analyse ne supprime rien."
-msgstr "The analysis removes nothing."
 
 msgctxt "ScanRowView"
 msgid "Terminé"
@@ -765,10 +757,6 @@ msgstr "Delete for good"
 msgctxt "Confirmation"
 msgid "Taille : {}. Éléments : {}. Rien ne passe par la corbeille."
 msgstr "Size: {}. Items: {}. Nothing goes to the trash."
-
-msgctxt "Confirmation"
-msgid "Le système peut vous demander votre mot de passe."
-msgstr "The system may ask for your password."
 
 msgctxt "ResultsPage"
 msgid "Résultats"
@@ -1640,10 +1628,6 @@ msgctxt "Start"
 msgid "Analyser"
 msgstr "Analyze"
 
-msgctxt "Start"
-msgid "Cet écran ne supprime rien."
-msgstr "This screen removes nothing."
-
 msgctxt "Lines"
 msgid "Contenu du dossier"
 msgstr "Folder contents"
@@ -1863,14 +1847,6 @@ msgstr "No technical log is kept: neither XDG_STATE_HOME nor HOME can be used."
 msgctxt "General"
 msgid "Le détail de chaque lancement, gardé quelques semaines dans {} : chemins, applis, exclusions. Relisez-le avant de le partager."
 msgstr "The details of each launch, kept a few weeks in {}: paths, apps, exclusions. Read them again before you share them."
-
-msgctxt "General"
-msgid "Activé"
-msgstr "On"
-
-msgctxt "General"
-msgid "Désactivé"
-msgstr "Off"
 
 msgctxt "General"
 msgid "Langue"
@@ -2215,10 +2191,6 @@ msgid "{}, {}, replié"
 msgstr "{}, {}, collapsed"
 
 msgctxt "UpdatesPage"
-msgid "{} de sécurité"
-msgstr "{} for security"
-
-msgctxt "UpdatesPage"
 msgid "Paquets à mettre à jour, sécurité d'abord"
 msgstr "Packages to update, security first"
 
@@ -2509,14 +2481,6 @@ msgstr "Its data goes at once, for every account and the system's, with no copy 
 msgctxt "Uninstall"
 msgid "Une copie de ses données (de tous les comptes et du système) est gardée 31 jours par le système."
 msgstr "A copy of its data (of every account and the system's) is kept 31 days by the system."
-
-msgctxt "Uninstall"
-msgid "Votre mot de passe vous sera demandé."
-msgstr "You will be asked for your password."
-
-msgctxt "Uninstall"
-msgid "Votre mot de passe peut vous être demandé."
-msgstr "You may be asked for your password."
 
 msgctxt "Uninstall"
 msgid "Ses données dans votre dossier personnel restent en place, ainsi que les environnements qu'elle utilisait."
@@ -3239,10 +3203,6 @@ msgid "Elle installe aussi {n} nouveau paquet."
 msgid_plural "Elle installe aussi {n} nouveaux paquets."
 msgstr[0] "It also installs {n} new package."
 msgstr[1] "It also installs {n} new packages."
-
-msgctxt "Removals"
-msgid "Ensuite, le système vous demandera peut-être votre mot de passe dans sa propre fenêtre."
-msgstr "Then the system may ask for your password in its own window."
 
 msgctxt "Removals"
 msgid "Mettre à jour quand même"
@@ -4371,8 +4331,8 @@ msgid "Lecture de vos dossiers…"
 msgstr "Reading your folders…"
 
 msgctxt "BigStart"
-msgid "Les dossiers cachés et les dossiers de projet ne sont pas parcourus : Espace disque les montre."
-msgstr "Hidden folders and project folders are not searched: Disk space shows them."
+msgid "Les dossiers cachés et les dossiers de projet ne sont pas parcourus."
+msgstr "Hidden folders and project folders are not searched."
 
 msgctxt "BigSearching"
 msgid "Gros fichiers"
@@ -4955,8 +4915,8 @@ msgid "Libéré tout de suite : {}."
 msgstr "Freed at once: {}."
 
 msgctxt "OldVersionsConfirm"
-msgid "Rendu par snapd dans les 30 jours, ou par la ligne « Cache de Snap » du Nettoyeur : {}."
-msgstr "Given back by snapd within 30 days, or by the Cleaner's “Snap Cache” line: {}."
+msgid "Libéré dans les 30 jours : {}."
+msgstr "Freed within 30 days: {}."
 
 msgctxt "OldVersionsConfirm"
 msgid "Environnements flatpak : environ {}."

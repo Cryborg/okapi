@@ -132,14 +132,8 @@ component Choosing inherits VerticalLayout {
         vertical-stretch: 1;
         padding: Screen.page-margin;
         spacing: Theme.spacing-xl;
-        VerticalLayout {
-            spacing: Theme.spacing-xs;
-            Title {
-                text: @tr("Nettoyeur");
-            }
-            Detail {
-                text: @tr("L'analyse ne supprime rien.");
-            }
+        Title {
+            text: @tr("Nettoyeur");
         }
         if Cleaner.problem != SetupProblem.none: ProblemBanner { }
         // Two columns of one width, whatever each card says.
@@ -161,11 +155,8 @@ component Choosing inherits VerticalLayout {
         }
     }
     Footer {
-        Line {
+        Rectangle {
             horizontal-stretch: 1;
-            vertical-alignment: center;
-            // Why "Analyser" is off for want of a category.
-            text: Cleaner.chosen-count == 0 ? @tr("Aucune catégorie sélectionnée") : "";
         }
         ActionButton {
             text: @tr("Analyser");

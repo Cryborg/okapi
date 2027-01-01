@@ -726,15 +726,9 @@ fn a_deb_goes_as_shown_and_is_recorded_once_gone() {
         "GIMP et un paquet qui en dépend partiront. Place libérée : 4,0 Mo."
     ));
     assert!(shows(&window, "Ce qui partirait : gimp, gimp-help-fr"));
-    assert!(shows(&window, "Votre mot de passe vous sera demandé."));
     assert!(shows(
         &window,
         "Vous retrouverez vos réglages si vous la réinstallez."
-    ));
-    // Never a flatpak's words.
-    assert!(!shows(
-        &window,
-        "Votre mot de passe peut vous être demandé."
     ));
     assert_eq!(
         buttons(&window, "Désinstaller"),
@@ -981,7 +975,6 @@ fn snap_uninstalled(purge: bool) {
             .count(),
         1
     );
-    assert!(shows(&window, "Votre mot de passe vous sera demandé."));
     assert!(!shows(
         &window,
         "Ses données dans votre dossier personnel restent en place, ainsi que les environnements qu'elle utilisait."
@@ -1576,7 +1569,6 @@ fn a_flatpak_of_the_system_goes_with_its_extensions_without_a_cancel_and_is_reco
         "Place libérée : 3,0 Mo.",
         "Ce qui partirait : org.gnome.Builder, org.gnome.Builder.Locale",
         "Ses données dans votre dossier personnel restent en place, ainsi que les environnements qu'elle utilisait.",
-        "Votre mot de passe peut vous être demandé.",
     ] {
         assert!(shows(&window, words), "{words}");
     }
@@ -1584,7 +1576,6 @@ fn a_flatpak_of_the_system_goes_with_its_extensions_without_a_cancel_and_is_reco
         "Builder et un paquet qui en dépend partiront. Place libérée : 3,0 Mo.",
         "Vous retrouverez vos réglages si vous la réinstallez.",
         "Une copie de ses données (de tous les comptes et du système) est gardée 31 jours par le système.",
-        "Votre mot de passe vous sera demandé.",
     ] {
         assert!(!shows(&window, words), "{words}");
     }

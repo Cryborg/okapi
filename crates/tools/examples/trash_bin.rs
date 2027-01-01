@@ -1,9 +1,8 @@
 //! Reads the trashes of the user, that of the home folder and those of the
-//! mounted volumes, and prints how many entries they hold, of each sort and
-//! by what is known of where they were, and how long it took: `cargo run
-//! --release -p okapi-tools --features trash-bin --example trash_bin`. With
-//! `--list`, also each entry. A development tool: it reads, it never restores
-//! nor removes.
+//! mounted volumes, and prints how many entries they hold, of each sort and by
+//! what is known of where they were, and how long it took: `cargo run
+//! --release -p okapi-tools --example trash_bin`. With `--list`, also each
+//! entry. A development tool: it reads, it never restores nor removes.
 #![expect(
     clippy::print_stdout,
     clippy::unwrap_used,

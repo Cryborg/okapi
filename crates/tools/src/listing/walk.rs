@@ -32,10 +32,6 @@ pub(crate) struct Cancelled;
 
 /// What a file's size is, as compared with the smallest kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    all(not(test), not(all(feature = "duplicates", feature = "large-files"))),
-    expect(dead_code, reason = "each tool measures one way")
-)]
 pub(crate) enum Measure {
     /// Its length: what the duplicates compare.
     Apparent,
@@ -45,10 +41,6 @@ pub(crate) enum Measure {
 
 /// Whose files are kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    all(not(test), not(all(feature = "duplicates", feature = "large-files"))),
-    expect(dead_code, reason = "each tool keeps the files of one rule")
-)]
 pub(crate) enum Owners {
     All,
     /// This user's only, none when the user is unknown.

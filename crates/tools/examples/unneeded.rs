@@ -1,8 +1,8 @@
 //! Prints the old kernels and the packages no longer needed of this machine,
 //! as the screen would offer them, to compare with `apt-get -s autoremove`:
-//! `cargo run -p okapi-tools --features apps --example unneeded`. A copy of
-//! apt's `extended_states` given as an argument is read instead of the
-//! system's. A development tool: it only reads.
+//! `cargo run -p okapi-tools --example unneeded`. A copy of apt's
+//! `extended_states` given as an argument is read instead of the system's. A
+//! development tool: it only reads.
 #![expect(
     clippy::print_stdout,
     reason = "a development tool prints what it read"

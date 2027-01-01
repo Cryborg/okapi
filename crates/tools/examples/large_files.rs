@@ -1,8 +1,8 @@
 //! Searches folders for large files and prints how many there are at each
 //! floor the screen offers and of each kind, the largest, and how long it
-//! took: `cargo run --release -p okapi-tools --features large-files
-//! --example large_files -- <folder>...` (the home folder without one). A
-//! development tool: it reads, it never removes.
+//! took: `cargo run --release -p okapi-tools --example large_files --
+//! <folder>...` (the home folder without one). A development tool: it reads,
+//! it never removes.
 #![expect(
     clippy::print_stdout,
     clippy::unwrap_used,

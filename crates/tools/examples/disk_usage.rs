@@ -1,7 +1,6 @@
 //! Analyzes a folder and prints its largest subfolders, how long it took and
-//! the memory the process holds: `cargo run --release -p okapi-tools
-//! --features disk-usage --example disk_usage -- <folder>`. A development
-//! tool: it reads, it never removes.
+//! the memory the process holds: `cargo run --release -p okapi-tools --example
+//! disk_usage -- <folder>`. A development tool: it reads, it never removes.
 #![expect(
     clippy::print_stdout,
     clippy::unwrap_used,

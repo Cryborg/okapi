@@ -2,7 +2,7 @@
 //! sets it (1 024): alone in its process, the limit lowered touches no other
 //! test.
 
-#![cfg(all(feature = "apps", target_os = "linux"))]
+#![cfg(target_os = "linux")]
 
 use std::collections::BTreeSet;
 use std::fs;

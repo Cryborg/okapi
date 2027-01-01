@@ -20,7 +20,6 @@ use okapi_platform::{
 
 pub(crate) use roots::{Mounts, Opened, list, open_roots};
 // The comparison of the duplicates stops on it too.
-#[cfg(feature = "duplicates")]
 pub(crate) use walk::Cancelled;
 pub(crate) use walk::{Counts, Listing, Measure, Owners};
 

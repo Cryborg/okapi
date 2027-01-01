@@ -811,8 +811,8 @@ msgid "Afficher"
 msgstr "Show"
 
 msgctxt "ResultsPage"
-msgid "Sélectionné"
-msgstr "Selected"
+msgid "Choisi :"
+msgstr "Selected:"
 
 msgctxt "ResultsPage"
 msgid "Éléments : {} sur {}"
@@ -2329,10 +2329,6 @@ msgstr "The uninstallation service is missing from this system."
 msgctxt "AppWords"
 msgid "L'autorisation n'a pas été donnée."
 msgstr "The authorization was not given."
-
-msgctxt "AppWords"
-msgid "Une autre installation est en cours : réessayez dans un moment."
-msgstr "Another installation is running: try again in a moment."
 
 msgctxt "AppWords"
 msgid "Le service de désinstallation ne répond pas."

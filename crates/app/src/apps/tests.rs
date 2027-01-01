@@ -847,7 +847,7 @@ fn rights_not_granted_are_said() {
 fn another_installation_running_is_said() {
     ending_says(
         Ended::Failed(Why::Busy),
-        "Une autre installation est en cours : réessayez dans un moment.",
+        "Une autre installation est en cours. Réessayez dans un moment.",
     );
 }
 
@@ -1410,7 +1410,7 @@ fn an_application_gone_since_is_not_offered_again() {
 fn a_check_held_by_another_installation_is_said() {
     check_fails(
         Why::Busy,
-        "Une autre installation est en cours : réessayez dans un moment.",
+        "Une autre installation est en cours. Réessayez dans un moment.",
         false,
     );
 }

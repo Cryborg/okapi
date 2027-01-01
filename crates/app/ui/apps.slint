@@ -73,7 +73,7 @@ export global AppWords {
     pure public function why(why: UninstallWhy, detail: string) -> string {
         why == UninstallWhy.absent ? @tr("Le service de désinstallation est absent de ce système.")
             : why == UninstallWhy.not-authorized ? @tr("L'autorisation n'a pas été donnée.")
-            : why == UninstallWhy.busy ? @tr("Une autre installation est en cours : réessayez dans un moment.")
+            : why == UninstallWhy.busy ? Words.install-busy()
             : why == UninstallWhy.unanswered ? @tr("Le service de désinstallation ne répond pas.")
             : why == UninstallWhy.timed-out ? @tr("Le système n'a pas répondu à temps. Si vous avez donné votre mot de passe, la désinstallation peut encore aboutir.")
             // The title says it.

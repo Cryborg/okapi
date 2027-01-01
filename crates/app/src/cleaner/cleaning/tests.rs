@@ -1149,7 +1149,7 @@ fn the_results_the_cleaning_and_the_receipt_narrow_their_margins_in_a_narrow_win
     // The sidebar folded, the narrow margin: the title and the footer
     // on the left, the footer's button on the right.
     assert!((start_of(&window, "Résultats") - (64.0 + 24.0)).abs() < 1.0);
-    assert!((start_of(&window, "Sélectionné") - (64.0 + 24.0)).abs() < 1.0);
+    assert!((start_of(&window, "Choisi :") - (64.0 + 24.0)).abs() < 1.0);
     let clean = button(&window, "Nettoyer");
     let right = clean.absolute_position().x + clean.size().width;
     assert!((right - (1000.0 - 24.0)).abs() < 1.0, "{right}");

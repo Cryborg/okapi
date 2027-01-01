@@ -105,7 +105,7 @@ fn a_scan_cancelled_beforehand_reads_nothing_and_offers_nothing() {
     assert!(is_cancelled(&report));
     assert_eq!(report.groups(), &[]);
     assert_eq!(READS.with(Cell::get), 0);
-    assert_eq!(*report.stats(), crate::ScanStats::default());
+    assert_eq!(*report.stats(), crate::report::ScanStats::default());
     assert_eq!(progress, [], "not even planned");
 }
 
@@ -258,7 +258,6 @@ fn a_scan_with_no_root_is_planned_empty() {
 #[test]
 fn a_long_scan_says_where_it_is_across_its_roots() {
     let fixture = Fixture::new();
-    let errors = fixture.file("home/.xsession-errors.old", 5, 2 * HOUR);
     let half = usize::try_from(crate::watch::PROGRESS_EVERY).unwrap() / 2 + 88;
     let mut rules = Vec::new();
     for root in ["first", "second"] {
@@ -267,30 +266,16 @@ fn a_long_scan_says_where_it_is_across_its_roots() {
         }
         rules.push(target_at(&fixture.path(root)));
     }
-    // Reached but held back: counted as seen, never as found.
-    fixture.file("first/recent", 1, Duration::ZERO);
-    std::os::unix::fs::symlink(fixture.path("first/file-0"), fixture.path("first/link")).unwrap();
-    let held_back = 2;
-    let file: SingleFileTarget = serde_json::from_str(&format!(
-        r#"{{"path": "{}", "subcategory": "Errors"}}"#,
-        errors.display()
-    ))
-    .unwrap();
     // A rule naming a link: an issue before any walk.
     std::os::unix::fs::symlink(fixture.path("first"), fixture.path("linked")).unwrap();
     let linked = target_at(&fixture.path("linked"));
-    let mut entries = vec![RuleEntry::Target(&linked), RuleEntry::File(&file)];
+    let mut entries = vec![RuleEntry::Target(&linked)];
     entries.extend(rules.iter().map(RuleEntry::Target));
     let (_, progress) = scan_watching(Run::new(&fixture, entries), Cancel::new());
     let walking: Vec<_> = progress
         .iter()
         .filter_map(|progress| match progress {
-            Progress::Walking {
-                path,
-                entries_seen,
-                found_bytes,
-                issues,
-            } => Some((path.clone(), *entries_seen, *found_bytes, *issues)),
+            Progress::Walking { path, issues } => Some((path.clone(), *issues)),
             _ => None,
         })
         .collect();
@@ -300,7 +285,7 @@ fn a_long_scan_says_where_it_is_across_its_roots() {
         "every {} entries",
         crate::watch::PROGRESS_EVERY
     );
-    let (path, entries_seen, found_bytes, issues) = &walking[0];
+    let (path, issues) = &walking[0];
     assert_eq!(
         path.parent(),
         Some(fixture.path("second").as_path()),
@@ -312,12 +297,6 @@ fn a_long_scan_says_where_it_is_across_its_roots() {
             .unwrap()
             .to_string_lossy()
             .starts_with("file-")
-    );
-    assert_eq!(*entries_seen, crate::watch::PROGRESS_EVERY);
-    // The file target, then every file accepted before this entry.
-    assert_eq!(
-        *found_bytes,
-        5 + crate::watch::PROGRESS_EVERY - 1 - held_back
     );
     assert_eq!(*issues, 1, "the linked rule's");
 }

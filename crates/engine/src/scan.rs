@@ -248,10 +248,7 @@ pub(crate) fn scan_entries(
         let trash = group_attributes.is_some_and(|attributes| attributes.trash);
         let withheld = root.kind == PlannedKind::Withheld;
         let found = match &root.kind {
-            PlannedKind::File(found) => {
-                progress.found_bytes = progress.found_bytes.saturating_add(found.size);
-                vec![found.clone()]
-            }
+            PlannedKind::File(found) => vec![found.clone()],
             PlannedKind::Withheld => Vec::new(),
             PlannedKind::Directory => {
                 let context = WalkContext {

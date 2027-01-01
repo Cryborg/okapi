@@ -149,7 +149,7 @@ fn an_entry_long_enough_in_the_trash_is_offered_whole_and_unselected() {
     assert!(group.is_trash());
     assert!(!group.is_selected_by_default());
     assert!(!group.is_checked_by_default());
-    assert_eq!(report.stats().trash_kept(), 0);
+    assert_eq!(report.stats().trash_kept, 0);
 }
 
 #[test]
@@ -178,7 +178,7 @@ fn an_entry_whose_information_does_not_let_it_go_is_kept() {
     bin.went("old", 41 * DAY);
     let report = bin.run().scan();
     assert_eq!(offered_paths(&report), [bin.files("old")]);
-    assert_eq!(report.stats().trash_kept(), 6);
+    assert_eq!(report.stats().trash_kept, 6);
 }
 
 #[test]
@@ -204,7 +204,7 @@ fn an_entry_part_of_which_may_not_go_is_kept_whole() {
     bin.went("touched", 41 * DAY);
     let report = bin.run().scan();
     assert_eq!(offered_paths(&report), Vec::<PathBuf>::new());
-    assert_eq!(report.stats().trash_kept(), 3);
+    assert_eq!(report.stats().trash_kept, 3);
 }
 
 #[test]
@@ -219,7 +219,7 @@ fn the_user_s_minimum_age_holds_the_trash_too() {
     run.options = ScanOptions::new(bin.now, 39 * DAY, Exclusions::none());
     let report = run.scan();
     assert_eq!(offered_paths(&report), Vec::<PathBuf>::new());
-    assert_eq!(report.stats().trash_kept(), 1);
+    assert_eq!(report.stats().trash_kept, 1);
 }
 
 #[test]
@@ -260,7 +260,7 @@ fn root_never_empties_a_trash() {
     let report = run.scan();
     assert_eq!(offered_paths(&report), Vec::<PathBuf>::new());
     // Not even read: no entry kept for its information.
-    assert_eq!(report.stats().trash_kept(), 0);
+    assert_eq!(report.stats().trash_kept, 0);
 }
 
 #[test]
@@ -273,7 +273,7 @@ fn an_entry_whose_information_is_another_user_s_is_kept() {
     run.user = run.user.map(|user| user.wrapping_add(1).max(1));
     let report = run.scan();
     assert_eq!(offered_paths(&report), Vec::<PathBuf>::new());
-    assert_eq!(report.stats().trash_kept(), 1);
+    assert_eq!(report.stats().trash_kept, 1);
 }
 
 #[test]
@@ -351,7 +351,7 @@ fn an_entry_goes_with_its_links_and_never_what_they_point_to() {
             (bin.files("shortcut"), EntryKind::Link),
         ]
     );
-    assert_eq!(report.stats().links(), 0);
+    assert_eq!(report.stats().links, 0);
     let receipt = clean(&run, &report, &ids(&report));
     assert!(receipt.is_complete(), "{receipt:?}");
     // A link weighs the path it holds, never what is there.
@@ -442,7 +442,7 @@ fn a_link_changed_since_keeps_its_entry_whole() {
     );
     let report = run.scan();
     assert_eq!(offered_paths(&report), Vec::<PathBuf>::new());
-    assert_eq!(report.stats().recent(), 2);
+    assert_eq!(report.stats().recent, 2);
     for kept in [
         &file,
         &inner,
@@ -693,8 +693,8 @@ fn an_information_or_its_folder_that_cannot_be_read_is_said_so() {
     let receipt = clean(&run, &report, &ids(&report));
     fs::set_permissions(&information, fs::Permissions::from_mode(0o644)).unwrap();
     assert_eq!(offered_paths(&unreadable), Vec::<PathBuf>::new());
-    assert_eq!(unreadable.stats().unreadable(), 1);
-    assert_eq!(unreadable.stats().trash_kept(), 0);
+    assert_eq!(unreadable.stats().unreadable, 1);
+    assert_eq!(unreadable.stats().trash_kept, 0);
     assert!(
         matches!(
             receipt.outcomes()[0].result(),
@@ -862,7 +862,7 @@ fn an_entry_as_deep_as_a_trash_may_be_walked_goes_whole() {
             (bin.files("project"), EntryKind::Directory),
         ]
     );
-    assert_eq!(report.stats().trash_kept(), 1);
+    assert_eq!(report.stats().trash_kept, 1);
     assert!(
         matches!(
             report.issues(),
@@ -899,8 +899,8 @@ fn a_recent_file_deep_in_an_entry_keeps_it_whole() {
     assert_eq!(offered_paths(&report), Vec::<PathBuf>::new());
     // Kept for its age, not for its depth.
     assert_eq!(report.issues(), []);
-    assert_eq!(report.stats().recent(), 1);
-    assert_eq!(report.stats().trash_kept(), 1);
+    assert_eq!(report.stats().recent, 1);
+    assert_eq!(report.stats().trash_kept, 1);
     // Written since the scan: the cleaning reads its age again.
     let receipt = clean(&run, &before, &ids(&before));
     let [outcome] = receipt.outcomes() else {
@@ -938,7 +938,7 @@ fn an_entry_beyond_the_budget_keeps_no_other_from_being_offered() {
         offered_paths(&report),
         [bin.files("full"), bin.files("small")]
     );
-    assert_eq!(report.stats().trash_kept(), 2);
+    assert_eq!(report.stats().trash_kept, 2);
     assert!(
         matches!(
             report.issues(),

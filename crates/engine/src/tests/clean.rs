@@ -557,7 +557,7 @@ fn session_files_are_never_offered() {
     let rule = target_at(&root);
     let report = Run::new(&fixture, vec![RuleEntry::Target(&rule)]).scan();
     assert_eq!(offered_paths(&report), [fixture.path("tmp/build/out.o")]);
-    assert_eq!(report.stats().protected_names(), 4);
+    assert_eq!(report.stats().protected_names, 4);
 }
 
 /// The removal of everything in a directory checked a moment before, run

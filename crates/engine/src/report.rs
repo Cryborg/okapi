@@ -347,103 +347,43 @@ impl ScanIssue {
 /// How many entries were held back, by reason: below the roots, among the
 /// directories a rule's paths expand to, and among the single file targets.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct ScanStats {
+pub(crate) struct ScanStats {
+    /// Symbolic links held back; those of a trash go with their entry.
     pub(crate) links: u64,
+    /// Sockets, pipes and devices.
     pub(crate) special_files: u64,
+    /// Files and directories on another device, or the root of a mount (a
+    /// bind mount of the same device included).
     pub(crate) other_filesystems: u64,
+    /// Entries that are a variable's directory or one of its ancestors (reached
+    /// through a bind mount), another scan root (nested, or a file target),
+    /// or a directory a browser keeps its data in.
     pub(crate) reserved_directories: u64,
+    /// Entries that could not be read.
     pub(crate) unreadable: u64,
+    /// Directories that were not, once opened, the directory judged a moment
+    /// before (swapped for a link, or replaced).
     pub(crate) replaced: u64,
+    /// Entries that changed after the cutoff.
     pub(crate) recent: u64,
+    /// Entries the user excluded.
     pub(crate) excluded: u64,
+    /// Entries whose name the rules protect, or one a running session relies
+    /// on (locks, X11 socket directories, private temporary directories).
     pub(crate) protected_names: u64,
+    /// Entries of another user in a sticky directory (`/tmp`): only their
+    /// owner, the directory's or root may remove them.
     pub(crate) not_owned: u64,
+    /// Files with other names below a root that keeps them: removing one of
+    /// their names frees nothing.
     pub(crate) hard_linked: u64,
+    /// Entries of a trash held back whole: their `.trashinfo` does not say
+    /// they went there long enough ago, or part of them may not go (that
+    /// part counted besides, by why it stays).
     pub(crate) trash_kept: u64,
 }
 
 impl ScanStats {
-    /// Symbolic links held back; those of a trash go with their entry.
-    #[must_use]
-    pub const fn links(&self) -> u64 {
-        self.links
-    }
-
-    /// Sockets, pipes and devices.
-    #[must_use]
-    pub const fn special_files(&self) -> u64 {
-        self.special_files
-    }
-
-    /// Files and directories on another device, or the root of a mount (a
-    /// bind mount of the same device included).
-    #[must_use]
-    pub const fn other_filesystems(&self) -> u64 {
-        self.other_filesystems
-    }
-
-    /// Entries that are a variable's directory or one of its ancestors (reached
-    /// through a bind mount), another scan root (nested, or a file target),
-    /// or a directory a browser keeps its data in.
-    #[must_use]
-    pub const fn reserved_directories(&self) -> u64 {
-        self.reserved_directories
-    }
-
-    /// Entries that could not be read.
-    #[must_use]
-    pub const fn unreadable(&self) -> u64 {
-        self.unreadable
-    }
-
-    /// Directories that were not, once opened, the directory judged a moment
-    /// before (swapped for a link, or replaced).
-    #[must_use]
-    pub const fn replaced(&self) -> u64 {
-        self.replaced
-    }
-
-    /// Entries that changed after the cutoff.
-    #[must_use]
-    pub const fn recent(&self) -> u64 {
-        self.recent
-    }
-
-    /// Entries the user excluded.
-    #[must_use]
-    pub const fn excluded(&self) -> u64 {
-        self.excluded
-    }
-
-    /// Entries whose name the rules protect, or one a running session relies
-    /// on (locks, X11 socket directories, private temporary directories).
-    #[must_use]
-    pub const fn protected_names(&self) -> u64 {
-        self.protected_names
-    }
-
-    /// Entries of another user in a sticky directory (`/tmp`): only their
-    /// owner, the directory's or root may remove them.
-    #[must_use]
-    pub const fn not_owned(&self) -> u64 {
-        self.not_owned
-    }
-
-    /// Files with other names below a root that keeps them: removing one of
-    /// their names frees nothing.
-    #[must_use]
-    pub const fn hard_linked(&self) -> u64 {
-        self.hard_linked
-    }
-
-    /// Entries of a trash held back whole: their `.trashinfo` does not say
-    /// they went there long enough ago, or part of them may not go (that
-    /// part counted besides, by why it stays).
-    #[must_use]
-    pub const fn trash_kept(&self) -> u64 {
-        self.trash_kept
-    }
-
     /// Counts one entry held back for `reason`.
     pub(crate) const fn count(&mut self, reason: HoldBack) {
         let counter = match reason {
@@ -581,12 +521,6 @@ impl ScanGroup {
     #[must_use]
     pub fn descriptions(&self) -> &[Label] {
         &self.attributes.descriptions
-    }
-
-    /// The section that gathers related rules.
-    #[must_use]
-    pub const fn rule_group(&self) -> Option<&Label> {
-        self.attributes.rule_group.as_ref()
     }
 
     /// The browser whose cache the group is, when its label is a browser
@@ -729,8 +663,7 @@ impl ScanReport {
         &self.issues
     }
 
-    #[must_use]
-    pub const fn stats(&self) -> &ScanStats {
+    pub(crate) const fn stats(&self) -> &ScanStats {
         &self.stats
     }
 
@@ -857,7 +790,6 @@ pub(crate) struct GroupAttributes {
     pub(crate) label: Label,
     /// What each of its rules says it removes, in their order, each text once.
     pub(crate) descriptions: Vec<Label>,
-    pub(crate) rule_group: Option<Label>,
     pub(crate) cache_reset: bool,
     pub(crate) selected_by_default: bool,
     pub(crate) needs_admin: bool,
@@ -883,7 +815,6 @@ impl GroupAttributes {
             origins: vec![origin],
             label,
             descriptions,
-            rule_group: None,
             cache_reset: false,
             selected_by_default,
             needs_admin: false,

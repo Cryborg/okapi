@@ -382,7 +382,6 @@ impl Resolved {
 pub(crate) struct ScanProgress<'w> {
     watch: &'w Watch,
     entries_seen: u64,
-    pub(crate) found_bytes: u64,
     pub(crate) issues: usize,
 }
 
@@ -391,7 +390,6 @@ impl<'w> ScanProgress<'w> {
         Self {
             watch,
             entries_seen: 0,
-            found_bytes: 0,
             issues: 0,
         }
     }
@@ -407,8 +405,6 @@ impl<'w> ScanProgress<'w> {
         if self.entries_seen.is_multiple_of(PROGRESS_EVERY) {
             self.watch.emit(Progress::Walking {
                 path: path.to_path_buf(),
-                entries_seen: self.entries_seen,
-                found_bytes: self.found_bytes,
                 issues: self.issues,
             });
         }
@@ -645,7 +641,6 @@ impl Walker<'_, '_, '_, '_> {
             if third_party && self.spend_budget() {
                 return self.limit(path, Limit::Entries);
             }
-            self.progress.found_bytes = self.progress.found_bytes.saturating_add(metadata.len());
             let kind = if observed.kind == EntryType::Link {
                 EntryKind::Link
             } else {

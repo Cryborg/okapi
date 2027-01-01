@@ -868,7 +868,7 @@ component DuplicatePanel inherits Card {
             text: @tr("Montrer dans le dossier");
             icon: @image-url("../assets/icons/folder-open.svg");
             wrapped: true;
-            enabled: !Duplicates.opening;
+            busy: Duplicates.opening;
             clicked => {
                 Duplicates.open(root.at);
             }
@@ -1160,7 +1160,6 @@ component DuplicateResult inherits VerticalLayout {
             alignment: start;
             VerticalLayout {
                 alignment: center;
-                spacing: Theme.spacing-xxs;
                 HorizontalLayout {
                     spacing: Theme.spacing-s;
                     Detail {
@@ -1179,20 +1178,22 @@ component DuplicateResult inherits VerticalLayout {
                         vertical-alignment: center;
                     }
                 }
-                Detail {
-                    // Empty, it keeps its room: the footer never moves.
-                    text: Duplicates.trashing ? @tr("Mise à la corbeille…") : "";
-                    accessible-live-region: polite;
-                    overflow: elide;
-                }
             }
+        }
+        // The wheel in the button, said aloud.
+        Rectangle {
+            width: 0;
+            accessible-role: AccessibleRole.text;
+            accessible-label: Duplicates.trashing ? @tr("Mise à la corbeille…") : "";
+            accessible-live-region: polite;
         }
         ActionButton {
             text: @tr("Mettre à la corbeille");
             icon: @image-url("../assets/icons/trash-2.svg");
             kind: ButtonKind.primary;
             large: true;
-            enabled: Duplicates.chosen-files > 0 && !Duplicates.frozen;
+            busy: Duplicates.trashing;
+            enabled: Duplicates.chosen-files > 0 && !Duplicates.confirming;
             cross-axis-self-alignment: center;
             clicked => {
                 Duplicates.trash();

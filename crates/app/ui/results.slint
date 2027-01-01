@@ -4,7 +4,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme, Screen } from "theme.slint";
 import {
     ActionButton, Banner, ButtonKind, Badge, Card, CheckMark, CommandToCopy, Detail, Footer, FocusRing, Icon,
-    IconButton, IconNote, Line, ModalFrame, SilentDetail, SilentLine, SortHeader, Title,
+    IconButton, IconNote, Line, LoadingWheel, ModalFrame, SilentDetail, SilentLine, SortHeader, Title,
 } from "widgets.slint";
 import {
     BrowserStep, CheckState, Cleaner, IssueKind, IssueShown, ProblemBanner, ResultBadge,
@@ -14,6 +14,7 @@ import {
 // What waits for the administrator's rights, and the button that asks for
 // them; while they are asked, where it stands; then why they gave nothing.
 component RightsBanner inherits Rectangle {
+    property <bool> under-way: Cleaner.rights-step != RightsStep.idle;
     background: Theme.admin-soft;
     border-radius: Theme.radius-medium;
     accessible-role: text;
@@ -23,8 +24,14 @@ component RightsBanner inherits Rectangle {
         padding: Theme.spacing-m;
         padding-left: Theme.spacing-l;
         spacing: Theme.spacing-m;
-        Icon {
+        // The wheel takes the shield's place while the rights are on their way.
+        if !root.under-way: Icon {
             source: @image-url("../assets/icons/shield.svg");
+            colorize: Theme.admin;
+            cross-axis-self-alignment: center;
+        }
+        if root.under-way: LoadingWheel {
+            turning: true;
             colorize: Theme.admin;
             cross-axis-self-alignment: center;
         }
@@ -587,14 +594,22 @@ component BrowserQuestion inherits ModalFrame {
         font-size: Theme.font-title;
         font-weight: Theme.weight-semibold;
     }
-    if Cleaner.browser-step != BrowserStep.ask: Line {
-        text: Cleaner.browser-step == BrowserStep.closing ? @tr("Fermeture de {}…", Cleaner.browser-name)
-            : Cleaner.browser-step == BrowserStep.not-closed ? @tr("{} ne s'est pas fermé : fermez-le, puis relancez le nettoyage.", Cleaner.browser-name)
-            : Cleaner.browser-step == BrowserStep.refused ? @tr("Le système a refusé de demander à {} de se fermer : fermez-le, puis relancez le nettoyage.", Cleaner.browser-name)
-            : @tr("Okapi ne peut pas fermer {} lui-même : fermez-le, puis relancez le nettoyage.", Cleaner.browser-name);
-        color: Cleaner.browser-step == BrowserStep.closing ? Theme.text-2 : Theme.warning;
-        wrap: word-wrap;
-        accessible-live-region: polite;
+    if Cleaner.browser-step != BrowserStep.ask: HorizontalLayout {
+        spacing: Theme.spacing-s;
+        if Cleaner.browser-step == BrowserStep.closing: LoadingWheel {
+            turning: true;
+            cross-axis-self-alignment: center;
+        }
+        Line {
+            horizontal-stretch: 1;
+            text: Cleaner.browser-step == BrowserStep.closing ? @tr("Fermeture de {}…", Cleaner.browser-name)
+                : Cleaner.browser-step == BrowserStep.not-closed ? @tr("{} ne s'est pas fermé : fermez-le, puis relancez le nettoyage.", Cleaner.browser-name)
+                : Cleaner.browser-step == BrowserStep.refused ? @tr("Le système a refusé de demander à {} de se fermer : fermez-le, puis relancez le nettoyage.", Cleaner.browser-name)
+                : @tr("Okapi ne peut pas fermer {} lui-même : fermez-le, puis relancez le nettoyage.", Cleaner.browser-name);
+            color: Cleaner.browser-step == BrowserStep.closing ? Theme.text-2 : Theme.warning;
+            wrap: word-wrap;
+            accessible-live-region: polite;
+        }
     }
     HorizontalLayout {
         alignment: end;

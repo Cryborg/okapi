@@ -30,24 +30,20 @@ impl NodeId {
 /// What something takes, files counted.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Size {
-    /// On disk: less than `apparent` for a sparse file, more for a small one
+    /// On disk: less than its length for a sparse file, more for a small one
     /// (a whole block).
     pub allocated: u64,
-    /// As its length says.
-    pub apparent: u64,
     pub files: u64,
 }
 
 impl Size {
     pub(crate) const fn add(&mut self, other: Self) {
         self.allocated = self.allocated.saturating_add(other.allocated);
-        self.apparent = self.apparent.saturating_add(other.apparent);
         self.files = self.files.saturating_add(other.files);
     }
 
     const fn remove(&mut self, other: Self) {
         self.allocated = self.allocated.saturating_sub(other.allocated);
-        self.apparent = self.apparent.saturating_sub(other.apparent);
         self.files = self.files.saturating_sub(other.files);
     }
 }
@@ -772,11 +768,7 @@ mod tests {
     use super::*;
 
     fn size(allocated: u64, files: u64) -> Size {
-        Size {
-            allocated,
-            apparent: allocated / 2,
-            files,
-        }
+        Size { allocated, files }
     }
 
     fn directory(name: &str) -> Child {

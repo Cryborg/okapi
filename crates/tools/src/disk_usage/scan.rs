@@ -891,7 +891,6 @@ fn open(source: Source, path: &Path) -> Result<(Directory, EntryStatus), Failure
 pub(crate) fn file_size(status: &EntryStatus) -> Size {
     Size {
         allocated: status.on_disk(),
-        apparent: status.size,
         files: 1,
     }
 }
@@ -1221,7 +1220,6 @@ mod tests {
             ..status
         };
         assert_eq!(file_size(&known).allocated, 4096);
-        assert_eq!(file_size(&known).apparent, 1000);
     }
 
     #[test]

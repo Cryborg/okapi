@@ -906,7 +906,6 @@ mod tests {
             state,
             total: Size {
                 allocated: 8,
-                apparent: 4,
                 files: 2,
             },
             held: Some(3),
@@ -943,7 +942,6 @@ mod tests {
             name: "x".into(),
             kind: FileKind::Link,
             allocated: 100,
-            apparent: 300,
             counted_in: Some(NodeId::ROOT),
             freed: Some(0),
         });

@@ -49,7 +49,6 @@ fn oracle(root: &Path) -> Size {
         if metadata.is_dir() {
             total.add(Size {
                 allocated: metadata.blocks() * 512,
-                apparent: metadata.size(),
                 files: 0,
             });
             for entry in fs::read_dir(&path).unwrap() {
@@ -60,7 +59,6 @@ fn oracle(root: &Path) -> Size {
         let first = metadata.nlink() == 1 || seen.insert((metadata.dev(), metadata.ino()));
         total.add(Size {
             allocated: if first { metadata.blocks() * 512 } else { 0 },
-            apparent: if first { metadata.size() } else { 0 },
             files: 1,
         });
     }
@@ -140,7 +138,6 @@ fn what_a_folder_takes_is_summed_at_every_level() {
     assert_eq!(total.total, oracle(root));
     assert!(!total.partial);
     assert_eq!(total.total.files, 4);
-    assert!(total.total.apparent >= 10 << 20);
     assert!(
         total.total.allocated < 1 << 20,
         "the sparse file takes little"
@@ -1348,7 +1345,6 @@ fn oracle_without(root: &Path, left_out: &[&str]) -> Size {
         let out = oracle(&root.join(name));
         Size {
             allocated: total.allocated - out.allocated,
-            apparent: total.apparent - out.apparent,
             files: total.files - out.files,
         }
     })

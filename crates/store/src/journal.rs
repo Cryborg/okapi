@@ -43,6 +43,8 @@ use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
 
+use crate::file;
+
 /// The command line's journal file.
 pub const CLI_FILE: &str = "okapi.log";
 /// The interface's journal file: its own, so that a rotation by the command
@@ -540,7 +542,7 @@ impl JournalFile {
         {
             return;
         }
-        let rotation = match self.still_opened(&opened.file) {
+        let rotation = match file::still_named(&opened.file, &self.path) {
             Ok(true) if grown => self.set_aside(&mut opened),
             Ok(true) => Rotation::None,
             Ok(false) => self.follow(&mut opened),
@@ -568,20 +570,6 @@ impl JournalFile {
     fn say_failure(&self, error: &io::Error) {
         if !self.failed.swap(true, Ordering::Relaxed) {
             (self.on_write_failure)(error);
-        }
-    }
-
-    /// Whether the journal's path still leads to `file`. Where files have
-    /// no known identity, it is taken to.
-    fn still_opened(&self, file: &File) -> io::Result<bool> {
-        if !okapi_platform::IDENTITY_SUPPORTED {
-            return Ok(true);
-        }
-        let opened = okapi_platform::file_identity(&file.metadata()?);
-        match fs::symlink_metadata(&self.path) {
-            Ok(metadata) => Ok(okapi_platform::file_identity(&metadata) == opened),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-            Err(error) => Err(error),
         }
     }
 

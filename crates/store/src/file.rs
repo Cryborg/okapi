@@ -15,6 +15,20 @@ use crate::StoreError;
 /// to a device, a log), never read whole.
 pub(crate) const MAX_FILE_SIZE: u64 = 1024 * 1024;
 
+/// Whether `path` still names `file` itself (never through a link). Taken
+/// to where files have no known identity.
+pub(crate) fn still_named(file: &File, path: &Path) -> io::Result<bool> {
+    if !okapi_platform::IDENTITY_SUPPORTED {
+        return Ok(true);
+    }
+    let opened = okapi_platform::file_identity(&file.metadata()?);
+    match fs::symlink_metadata(path) {
+        Ok(named) => Ok(opened.is_some() && okapi_platform::file_identity(&named) == opened),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
 /// The regular file at `path`, open for reading (a link followed); `None`
 /// when there is none.
 ///

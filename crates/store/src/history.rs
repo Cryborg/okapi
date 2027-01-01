@@ -606,7 +606,7 @@ impl History {
         for _ in 0..OPEN_ATTEMPTS {
             let file = okapi_platform::open_journal(&path).map_err(unwritable)?;
             let locked = lock_shared(&file, &path, &try_lock)?;
-            if rotation::still_named(&file, &path).map_err(unwritable)? {
+            if file::still_named(&file, &path).map_err(unwritable)? {
                 return Ok(Self { file, path, locked });
             }
             tracing::info!(path = %path.display(), "history set aside meanwhile: opened again");
@@ -863,7 +863,7 @@ impl History {
         // meanwhile: never written there, which the next setting aside
         // replaces (a moment between this look and the write remains).
         if !self.locked
-            && !rotation::still_named(&self.file, &self.path).map_err(|error| {
+            && !file::still_named(&self.file, &self.path).map_err(|error| {
                 StoreError::Unwritable {
                     path: self.path.clone(),
                     error,

@@ -24,6 +24,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use super::HISTORY_FILE;
+use crate::file;
 
 /// Beyond it, the history is set aside before the next cleaning.
 pub(super) const ROTATION_SIZE: u64 = 8 * 1024 * 1024;
@@ -139,21 +140,6 @@ pub(super) fn rotated_path(directory: &Path) -> PathBuf {
     directory.join(ROTATED_FILE)
 }
 
-/// Whether `path` still names `file` itself (never through a link). Taken
-/// to where files have no known identity: the history is never set aside
-/// there.
-pub(super) fn still_named(file: &File, path: &Path) -> io::Result<bool> {
-    if !okapi_platform::IDENTITY_SUPPORTED {
-        return Ok(true);
-    }
-    let opened = okapi_platform::file_identity(&file.metadata()?);
-    match fs::symlink_metadata(path) {
-        Ok(named) => Ok(opened.is_some() && okapi_platform::file_identity(&named) == opened),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error),
-    }
-}
-
 /// Sets the history of `directory` aside when it is larger than `limit`.
 pub(super) fn rotate_if_grown(directory: &Path, limit: u64) -> Rotation {
     let path = directory.join(HISTORY_FILE);
@@ -221,7 +207,7 @@ fn set_aside(current: &File, directory: &Path, limit: u64) -> Rotation {
         Err(error) => return failed("lock")(error),
     }
     // Another run may have set it aside between its opening and the lock.
-    match still_named(current, &path) {
+    match file::still_named(current, &path) {
         Ok(true) => {}
         Ok(false) => {
             return Rotation::Refused {
@@ -267,7 +253,7 @@ fn set_aside(current: &File, directory: &Path, limit: u64) -> Rotation {
             }
             Err(error) => return failed("lock set aside")(error),
         }
-        match still_named(previous, &rotated) {
+        match file::still_named(previous, &rotated) {
             Ok(true) => {}
             Ok(false) => {
                 return Rotation::Refused {

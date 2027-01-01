@@ -985,27 +985,47 @@ mod tests {
     }
 
     #[test]
-    fn the_linux_font_caches_are_never_preselected() {
-        let rules = RuleSet::embedded(Os::Linux).unwrap();
-        let fonts: Vec<(String, bool)> = rules
-            .system()
-            .clean_targets()
-            .iter()
-            .filter(|target| target.template_path().to_string().ends_with("/fontconfig"))
-            .map(|target| {
-                (
-                    target.template_path().to_string(),
-                    target.is_selected_by_default(),
-                )
-            })
-            .collect();
-        assert_eq!(
-            fonts,
-            [
-                ("${CACHE}/fontconfig".to_owned(), false),
-                ("/var/cache/fontconfig".to_owned(), false),
-            ]
-        );
+    fn the_font_and_icon_caches_are_never_preselected() {
+        for (os, caches) in [
+            (
+                Os::Linux,
+                ["${CACHE}/fontconfig", "/var/cache/fontconfig"].as_slice(),
+            ),
+            (
+                Os::MacOs,
+                &[
+                    "/Library/Caches/com.apple.ATS",
+                    "${CACHES}/com.apple.FontRegistry",
+                    "/Library/Caches/com.apple.iconservices.store",
+                ],
+            ),
+            (
+                Os::Windows,
+                &[
+                    "${LOCALAPPDATA}/Microsoft/Windows/Explorer",
+                    "${WINDIR}/ServiceProfiles/LocalService/AppData/Local/FontCache",
+                ],
+            ),
+        ] {
+            let rules = RuleSet::embedded(os).unwrap();
+            for cache in caches {
+                let preselected: Vec<bool> = rules
+                    .system()
+                    .clean_targets()
+                    .iter()
+                    .filter(|target| target.template_path().to_string() == *cache)
+                    .map(CleanTarget::is_selected_by_default)
+                    .collect();
+                assert_eq!(preselected, [false], "{os:?}: {cache}");
+            }
+            // An application's rule on Windows.
+            for app in rules.apps() {
+                assert!(
+                    app.id().as_str() != "fontconfig" || !app.is_selected_by_default(),
+                    "{os:?}: fontconfig"
+                );
+            }
+        }
     }
 
     #[test]

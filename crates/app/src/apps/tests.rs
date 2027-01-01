@@ -34,6 +34,7 @@ pub(crate) fn inert() -> AppsSeams {
         leftovers: super::leftovers::tests::inert(),
         old_versions: super::old_versions::tests::inert(),
         home: None,
+        distribution: Some("Ubuntu".to_owned()),
         zone: jiff::tz::TimeZone::UTC,
     }
 }
@@ -366,7 +367,6 @@ fn on_apps_in(
             }),
             uninstaller,
             sessions,
-            close_waits: SHORT_CLOSE_WAITS,
             record: Arc::new(move |entry| {
                 if !writable {
                     return Err(HistoryUnavailable::NoDirectory);
@@ -374,11 +374,7 @@ fn on_apps_in(
                 kept.lock().unwrap().push(entry.clone());
                 Ok(())
             }),
-            now: Timestamp::now,
-            leftovers: super::leftovers::tests::inert(),
-            old_versions: super::old_versions::tests::inert(),
-            home: None,
-            zone: jiff::tz::TimeZone::UTC,
+            ..inert()
         },
         ..seams_never_scanning()
     };
@@ -1300,6 +1296,77 @@ fn a_source_busy_or_silent_is_said_and_the_others_shown() {
         &window,
         "Les snaps ne sont pas lisibles : le service snapd ne répond pas."
     ));
+}
+
+/// On `distribution`, every text about the debs names them `name`.
+fn debs_are_named(distribution: Option<&str>, name: &str) {
+    let seams = crate::cleaner::Seams {
+        apps: AppsSeams {
+            read: Rc::new(|_, sink, _| {
+                for arrival in arrivals() {
+                    sink.send(arrival).unwrap();
+                }
+            }),
+            distribution: distribution.map(str::to_owned),
+            ..inert()
+        },
+        ..seams_never_scanning()
+    };
+    let crate::Screens { window, .. } =
+        crate::wide_window(seams, crate::dashboard::tests::inert(), Language::French);
+    button(&window, "Applications").invoke_accessible_default_action();
+    slint::platform::update_timers_and_animations();
+    read_once();
+    let said = |text: String| {
+        slint::platform::update_timers_and_animations();
+        assert!(shows(&window, &text), "{text}");
+    };
+    let files = format!("Fichiers, {name}, 500,0 ko, fait partie du système");
+    assert!(
+        ElementHandle::find_by_element_type_name(&window, "AppRow")
+            .filter_map(|row| row.accessible_label())
+            .any(|label| label == files.as_str()),
+        "{files}"
+    );
+    apps(&window).set_snaps(ui::SourceShown::Absent);
+    apps(&window).set_debs(ui::SourceShown::Busy);
+    said(format!(
+        "Les paquets {name} ne sont pas lisibles pour l'instant : une installation est en cours."
+    ));
+    said(format!("paquets {name} illisibles"));
+    apps(&window).set_debs(ui::SourceShown::Failed);
+    said(format!(
+        "Les paquets {name} n'ont pas pu être lus. Le détail est dans le journal."
+    ));
+    apps(&window).set_debs(ui::SourceShown::Reading);
+    said(format!("paquets {name} pas encore lus"));
+    button(&window, name).invoke_accessible_default_action();
+    assert_eq!(apps(&window).get_filter(), ui::AppsFilter::Deb);
+    apps(&window).set_tab(ui::AppsTab::Leftovers);
+    let leftovers = window.global::<ui::Leftovers>();
+    leftovers.set_residual(1);
+    said(format!(
+        "Réglages système laissés par un paquet {name} désinstallé"
+    ));
+    leftovers.set_residual(3);
+    said(format!(
+        "Réglages système laissés par 3 paquets {name} désinstallés"
+    ));
+}
+
+#[test]
+fn the_debs_are_named_after_ubuntu() {
+    debs_are_named(Some("Ubuntu"), "Ubuntu");
+}
+
+#[test]
+fn the_debs_are_named_after_debian() {
+    debs_are_named(Some("Debian"), "Debian");
+}
+
+#[test]
+fn the_debs_of_an_unknown_distribution_have_a_neutral_name() {
+    debs_are_named(None, "Deb");
 }
 
 /// The check of GIMP fails `why`: said, and the list read again or not.

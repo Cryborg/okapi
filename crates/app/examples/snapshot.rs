@@ -2082,6 +2082,7 @@ fn apps(app: &ui::AppWindow, detail: bool, asking: bool, language: Language) {
     apps.set_descending(true);
     apps.set_app_count(12);
     apps.set_minutes_ago(1);
+    apps.set_distribution("Ubuntu".into());
     apps.set_debs(ui::SourceShown::Read);
     apps.set_snaps(ui::SourceShown::Read);
     apps.set_rest_packages(2026);

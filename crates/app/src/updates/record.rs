@@ -5,8 +5,8 @@
 //! reads back.
 
 use okapi_store::{PackageSource, UpdateEntry, UpdatedPackage};
-use okapi_tools::updates::SnapUpdate;
-use okapi_tools::updates::install::{End, Ended, Why};
+use okapi_tools::updates::install::{End, Ended, ReadAgain, Why, system_read_again};
+use okapi_tools::updates::{SnapUpdate, SystemUpdate};
 
 use super::install::{Outcome, Target, waits};
 use crate::ui;
@@ -105,15 +105,20 @@ const fn reason_place(reason: Reason) -> usize {
 }
 
 /// Whether each update of the installation of `target` went: told by
-/// `told`, the outcome shown, and `snaps_read`, the list of snaps read
-/// again (`None`: not read). `Some(true)`: it went; `Some(false)`: it did
-/// not; `None`: not known. The system's all together, as PackageKit
-/// installs them all or none until dpkg runs; once dpkg ran and stopped, or
-/// the daemon fell silent, what went is not known. Snaps one by one by the
-/// list read again, as the outcome counts them, one still listed after
-/// snapd fell silent not known (it may finish it yet); not read again, they
-/// are known only done.
-fn went(target: &Target, told: &Outcome, snaps_read: Option<&[SnapUpdate]>) -> Vec<Option<bool>> {
+/// `told`, the outcome shown, and the lists read again (`None`: not read).
+/// `Some(true)`: it went; `Some(false)`: it did not; `None`: not known. The
+/// system's one by one by its list once PackageKit is done, else all
+/// together, as it installs them all or none until dpkg runs; once dpkg ran
+/// and stopped, or the daemon fell silent, what went is not known. Snaps
+/// one by one by the list read again, as the outcome counts them, one still
+/// listed after snapd fell silent not known (it may finish it yet); not read
+/// again, they are known only done.
+fn went(
+    target: &Target,
+    told: &Outcome,
+    system_read: Option<&[SystemUpdate]>,
+    snaps_read: Option<&[SnapUpdate]>,
+) -> Vec<Option<bool>> {
     let silent = told.why == Some(Why::Unanswered);
     let all = match told.end {
         ui::InstallEnd::Done => Some(true),
@@ -122,7 +127,14 @@ fn went(target: &Target, told: &Outcome, snaps_read: Option<&[SnapUpdate]>) -> V
         ui::InstallEnd::Cancelled | ui::InstallEnd::Failed => Some(false),
     };
     match target {
-        Target::System(asked) => vec![all; asked.len()],
+        Target::System(asked) => match system_read {
+            Some(read) if told.end == ui::InstallEnd::Done => system_read_again(asked, read)
+                .into_iter()
+                .map(ReadAgain::installed)
+                .map(Some)
+                .collect(),
+            _ => vec![all; asked.len()],
+        },
         Target::Snaps(asked) => asked
             .iter()
             .map(|snap| match snaps_read {
@@ -136,14 +148,15 @@ fn went(target: &Target, told: &Outcome, snaps_read: Option<&[SnapUpdate]>) -> V
 }
 
 /// The line of the installation of `target` that ended as `ended`, at
-/// `time`, whose outcome shown is `told`; `snaps_read` is the list of snaps
-/// read again (`None`: not read). Done when every update asked went. A
-/// reason is said once for all on the line when none went, else by each
-/// update that did not.
+/// `time`, whose outcome shown is `told`; `system_read` and `snaps_read` are
+/// the lists read again (`None`: not read). Done when every update asked
+/// went. A reason is said once for all on the line when none went, else by
+/// each update that did not.
 pub(super) fn entry(
     target: &Target,
     ended: &Ended,
     told: &Outcome,
+    system_read: Option<&[SystemUpdate]>,
     snaps_read: Option<&[SnapUpdate]>,
     time: i64,
 ) -> UpdateEntry {
@@ -170,10 +183,15 @@ pub(super) fn entry(
                 .collect(),
         ),
     };
-    let went = went(target, told, snaps_read);
+    let went = went(target, told, system_read, snaps_read);
     let done = !went.is_empty() && went.iter().all(|went| *went == Some(true));
-    // Ended done by its daemon yet some wait still: they say so.
-    let cause = Reason::of_end(ended.end).unwrap_or(Reason::Waiting);
+    // Ended done by its daemon yet some wait still, or the list not read
+    // again: they say so.
+    let cause = Reason::of_end(ended.end).unwrap_or(if went.contains(&None) {
+        Reason::Unknown
+    } else {
+        Reason::Waiting
+    });
     let line_reason = (!done && !went.contains(&Some(true))).then_some(cause);
     let packages = asked
         .into_iter()
@@ -203,7 +221,7 @@ pub(super) fn entry(
 
 #[cfg(test)]
 mod tests {
-    use okapi_tools::updates::{Kind, SystemUpdate};
+    use okapi_tools::updates::Kind;
 
     use super::super::install::outcome;
     use super::*;
@@ -256,7 +274,7 @@ mod tests {
         snaps_read: Option<&[SnapUpdate]>,
     ) -> UpdateEntry {
         let told = outcome(target, ended, system_read, snaps_read);
-        let written = entry(target, ended, &told, snaps_read, TIME);
+        let written = entry(target, ended, &told, system_read, snaps_read, TIME);
         assert!(
             !written.done || told.end == ui::InstallEnd::Done,
             "{ended:?}: {told:?}"
@@ -317,6 +335,7 @@ mod tests {
         let read = [SystemUpdate {
             id: "bash;2.1;amd64;resolute-updates".to_owned(),
             version: "2.1".to_owned(),
+            installed: Some("2.0".to_owned()),
             ..system_update("bash")
         }];
         let written = line_of(&system(), &ended, Some(&read), None);
@@ -371,7 +390,8 @@ mod tests {
             // Fallen silent before dpkg: it may be finishing without Okapi.
             (Ended::before(End::Failed(Why::Unanswered)), "unanswered"),
         ] {
-            let written = line_of(&system(), &ended, None, None);
+            // None listed any more: unpacked, maybe not configured.
+            let written = line_of(&system(), &ended, Some(&[]), None);
             assert_eq!(line(&written), (false, Some(reason)), "{ended:?}");
             assert_eq!(each(&written), [(false, Some("unknown")); 3], "{ended:?}");
         }
@@ -491,7 +511,7 @@ mod tests {
     fn nothing_asked_is_never_said_done() {
         let ended = Ended::before(End::Done);
         let told = outcome(&Target::System(Vec::new()), &ended, None, None);
-        let written = entry(&Target::System(Vec::new()), &ended, &told, None, TIME);
+        let written = entry(&Target::System(Vec::new()), &ended, &told, None, None, TIME);
         assert!(!written.done);
     }
 

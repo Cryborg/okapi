@@ -1,6 +1,6 @@
 """Drives an application through the accessibility bus (AT-SPI), inside the test machine.
 
-Run over SSH as the account logged in to GNOME. Each command prints JSON on
+Run over SSH as the account logged in to the desktop. Each command prints JSON on
 standard output (`tree`: one node per line) and exits 0, or says why on
 standard error and exits 1. The waits happen here, against the live tree, not
 across SSH.
@@ -29,7 +29,6 @@ GLib.log_set_handler("dbind", GLib.LogLevelFlags.LEVEL_WARNING, lambda *_: None)
 
 POLL_SECONDS = 0.5
 DEFAULT_TIMEOUT_SECONDS = 30.0
-SHELL_APPLICATION = "gnome-shell"
 OKAPI_APPLICATION = "okapi"
 DESKTOP_OPEN_FILES = 65_536
 ACTIVATING_ACTIONS = ("click", "press", "activate", "toggle", "default")

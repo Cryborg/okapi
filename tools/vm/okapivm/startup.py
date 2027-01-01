@@ -144,7 +144,7 @@ def clipboard(bench: Bench) -> str:
 
 
 def reboot(bench: Bench) -> None:
-    """Restarts the machine, until GNOME is up again."""
+    """Restarts the machine, until the desktop is up again."""
     read_boot = "cat /proc/sys/kernel/random/boot_id"
     before = bench.root(read_boot)
     # The connection may end before its answer.

@@ -1,0 +1,87 @@
+"""What changes with the desktop a machine shows, on the host's side; what the
+machine itself needs of it is in `guest/provision.sh`."""
+
+from __future__ import annotations
+
+import json
+import shlex
+from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING, ClassVar
+
+if TYPE_CHECKING:
+    from .bench import Bench, Ui
+
+
+class Desktop(ABC):
+    """A desktop, as the bench starts it, waits for it and reads its dialogs."""
+
+    # As `guest/provision.sh` knows it, and as the logs say it.
+    name: ClassVar[str]
+    # Its systemd unit.
+    display_manager: ClassVar[str]
+    # The application whose name on the accessibility bus says that the desktop is up.
+    shell: ClassVar[str]
+    # The one that asks polkit's password.
+    password_dialog: ClassVar[str]
+
+    def opened(self, bench: Bench) -> None:
+        """What a session just opened still needs for a scenario to click in it."""
+
+    @abstractmethod
+    def origin(self, ui: Ui, screen: tuple[int, int]) -> tuple[int, int]:
+        """The pixel of the screen, of size `screen`, where the content of
+        `ui`'s window starts: AT-SPI places a node in its window, whose own
+        place Wayland keeps to itself."""
+
+
+class Gnome(Desktop):
+    name = "GNOME"
+    display_manager = "gdm"
+    shell = "gnome-shell"
+    password_dialog = "gnome-shell"
+
+    def opened(self, bench: Bench) -> None:
+        # Debian's GNOME opens a session on its overview, where a window is a thumbnail no click reaches.
+        bench.user(shlex.join(["busctl", "--user", "set-property", "org.gnome.Shell", "/org/gnome/Shell",
+                               "org.gnome.Shell", "OverviewActive", "b", "false"]))
+
+    def origin(self, ui: Ui, screen: tuple[int, int]) -> tuple[int, int]:
+        """GNOME Shell's nodes are placed on the screen; an application's window
+        is taken as maximized, its content then ending at the screen's bottom
+        right corner."""
+        if ui.application == self.shell:
+            return 0, 0
+        _, _, width, height = ui.window()["extents"]
+        return screen[0] - width, screen[1] - height
+
+
+class Plasma(Desktop):
+    name = "Plasma"
+    display_manager = "sddm"
+    shell = "plasmashell"
+    password_dialog = "polkit-kde-authentication-agent-1"
+
+    def origin(self, ui: Ui, screen: tuple[int, int]) -> tuple[int, int]:
+        """KWin tells where a window is, title bar included: its content ends at
+        the window's bottom right corner."""
+        window = ui.window()
+        _, _, width, height = window["extents"]
+        place = self._place(ui.bench, window["name"])
+        return place["x"] + place["width"] - width, place["y"] + place["height"] - height
+
+    @staticmethod
+    def _place(bench: Bench, title: str) -> dict[str, int]:
+        """The frame of the window titled `title`, found as KRunner finds it."""
+        def asked(*call: str) -> list:
+            answer = bench.user(shlex.join(["busctl", "--user", "--json=short", "call", "org.kde.KWin", *call]))
+            return json.loads(answer)["data"]
+
+        matches = asked("/WindowsRunner", "org.kde.krunner1", "Match", "s", title)[0]
+        # An action, then the window: `0_{5c5a...}`.
+        window = next(identifier.partition("_")[2] for identifier, shown, *_ in matches if shown == title)
+        found = asked("/KWin", "org.kde.KWin", "getWindowInfo", "s", window)[0]
+        return {key: round(found[key]["data"]) for key in ("x", "y", "width", "height")}
+
+
+GNOME = Gnome()
+PLASMA = Plasma()

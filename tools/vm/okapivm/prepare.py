@@ -104,7 +104,7 @@ def public_key(home: config.Home) -> str:
     return home.key.with_suffix(".pub").read_text(encoding="utf-8").strip()
 
 
-def user_data(accounts: config.Accounts, key: str) -> str:
+def user_data(accounts: config.Accounts, key: str, desktop: str) -> str:
     """cloud-init's configuration, as JSON (which YAML reads): no quoting to get wrong."""
     def account(entry: config.Account, groups: list[str]) -> dict[str, object]:
         return {
@@ -140,7 +140,8 @@ def user_data(accounts: config.Accounts, key: str) -> str:
                 "content": config.PROVISION_SOURCE.read_text(encoding="utf-8"),
             },
         ],
-        "runcmd": [[GUEST_PROVISION_SCRIPT, accounts.admin.name, accounts.other.name, config.PROVISIONED_MARKER, LOCALE]],
+        "runcmd": [[GUEST_PROVISION_SCRIPT, desktop, accounts.admin.name, accounts.other.name,
+                    config.PROVISIONED_MARKER, LOCALE]],
         "power_state": {"mode": "poweroff", "condition": True},
     }
     return "#cloud-config\n" + json.dumps(configuration, indent=2) + "\n"
@@ -176,7 +177,9 @@ def provision(home: config.Home, disk: Path, work: Path, serial_log: Path) -> No
     """Boots `disk` once with cloud-init's seed, until the machine powers itself off."""
     seed = work / "seed"
     seed.mkdir()
-    (seed / "user-data").write_text(user_data(config.read_accounts(), public_key(home)), encoding="utf-8")
+    (seed / "user-data").write_text(
+        user_data(config.read_accounts(), public_key(home), home.system.desktop.name), encoding="utf-8",
+    )
     (seed / "meta-data").write_text(
         json.dumps({"instance-id": f"okapi-vm-{int(time.time())}", "local-hostname": "okapi-vm"}) + "\n",
         encoding="utf-8",

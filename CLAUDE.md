@@ -20,12 +20,12 @@ Ce fichier ne porte que ce qui change le code qu'on écrit. Le « pourquoi » vi
 ## Architecture
 
 - `crates/rules` (`okapi-rules`) : types serde des règles de nettoyage, résolution des variables (`${CACHE}`...), validation, textes affichés des règles et langue de la session (`texts`). Pas d'E/S hors lecture.
-- `crates/platform` (`okapi-platform`) : traits par domaine (chemins, élévation, démarrage, services, réseau...), un module par OS sous `#[cfg(target_os)]`.
+- `crates/platform` (`okapi-platform`) : ce que l'OS fournit, un module par domaine (dossiers, corbeille, élévation, relevés du système...), sans trait ; le code propre à un OS est sous `#[cfg(target_os)]`.
 - `crates/engine` (`okapi-engine`) : scan, cache des résultats par ID, nettoyage sûr, reçus. Progression par channel, annulation par jeton.
 - `crates/store` (`okapi-store`) : réglages, disposition du tableau de bord, historique (journal des suppressions compris), résumé de la dernière analyse, relevés de l'espace disque, état de l'interface (repli de la barre latérale, ses groupes fermés, alertes de disque masquées), cases décochées mémorisées, accord du nettoyage automatique, journal des traces de chaque binaire (`journal`, crochet de panique). Écriture atomique commune (`file.rs`) : un fichier n'est jamais réécrit à travers un lien.
 - `crates/tools` (`okapi-tools`) : un module par outil (doublons, gros fichiers, espace disque, applications...).
 - `crates/helper` (`okapi-helper`) : binaire privilégié lancé via pkexec (`packaging/linux/`), liste fermée d'opérations ; sa bibliothèque porte le protocole. Il n'écrit aucun fichier à lui (pas de fichier de traces) : ses traces partent en JSON sur sa sortie d'erreur, que l'interface (`crates/app/src/elevation.rs`, le seul lanceur) lit au fil de l'eau et verse à son journal.
-- `crates/cli` (`okapi`) et `crates/app` (`okapi-app`, Slint) : coquilles fines au-dessus d'`engine` et `tools`.
+- `crates/cli` (`okapi`) et `crates/app` (`okapi-app`, Slint) : coquilles fines, le CLI au-dessus d'`engine`, l'interface au-dessus d'`engine` et `tools`.
 - `engine`, `tools`, `store` et `rules` ne dépendent jamais de Slint ni de `app`.
 
 ## Conventions
@@ -35,7 +35,7 @@ Ce fichier ne porte que ce qui change le code qu'on écrit. Le « pourquoi » vi
 - Aucune chaîne affichée en dur, aucun nombre magique : traductions (`@tr()` côté Slint) et constantes nommées.
 - KISS : la solution la plus simple qui marche, pas d'abstraction spéculative, imiter l'existant plutôt que créer un mécanisme parallèle.
 - DRY : chaque connaissance (règle métier, constante, chemin, format) a une seule source. Deux codes qui se ressemblent par hasard ne sont pas une duplication.
-- SOLID : une responsabilité par module et par type ; `engine` et `tools` dépendent des traits d'`okapi-platform`, jamais d'une implémentation d'OS, ce qui les rend testables avec des doublures.
+- SOLID : une responsabilité par module et par type ; `engine` et `tools` prennent à `okapi-platform` ce qui dépend de l'OS (sauf les modules Linux de `tools`, D-14), et ce qu'un test remplace par une doublure se passe en paramètre (fonction, racine, trait de l'outil).
 - Erreurs typées (`thiserror`) dans les bibliothèques, `anyhow` seulement dans les binaires. Pas d'`unwrap`/`expect` hors tests, pas d'erreur avalée.
 - Observabilité soignée : Franck teste, Claude étudie les traces. `tracing` dans les bibliothèques (une portée par opération, des champs structurés : chemin, raison, code d'erreur système, comptes, durées), jamais une erreur ou un refus sans trace ; les binaires écrivent le journal dans un fichier sous `~/.local/state/okapi/` (`tracing-subscriber`).
 - Les lints de `[workspace.lints]` (clippy pedantic, `unsafe_code` interdit...) sont la norme : on ne les affaiblit jamais globalement. Une exception est locale et justifiée : `#[expect(lint, reason = "...")]`.

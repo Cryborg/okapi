@@ -544,7 +544,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | DEM-007 | Écriture refusée : bandeau, interrupteur laissé allumé | `chmod a-w ~/.config/autostart` | `startup_programs` | oui |
 | DEM-008 | Un snap qui déclare `autostart` : listé, coupé, puis remis, et snapd suit | snap d'essai sur `core24` (réseau) | `startup_snap` | oui |
 | DEM-009 | Le snap mis à jour une fois coupé reste coupé | version 2.0 installée par-dessus | `startup_snap` | oui |
-| DEM-010 | « Lancés avec l'ordinateur » ne montre aucun service d'Ubuntu, et un service ajouté y est avec son paquet et sa mémoire | seuls les paquets ajoutés par le banc, puis `mysql-server` installé | `startup_services` | oui |
+| DEM-010 | « Lancés avec l'ordinateur » ne montre aucun service d'origine du système, et un service ajouté y est avec son paquet et sa mémoire | seuls les paquets ajoutés par le banc, puis une base de données installée (MySQL, MariaDB sur Debian) | `startup_services` | oui |
 | DEM-011 | La commande copiée le coupe : la ligne le dit au retour de la fenêtre, il ne tourne plus après un redémarrage, ni après la réinstallation du paquet | `wl-paste`, commande lancée depuis un terminal ouvert par-dessus, `reboot` | `startup_services` | oui |
 | DEM-012 | L'autre commande le remet : il tourne après un redémarrage | `reboot` | `startup_services` | oui |
 | DEM-013 | Un service qu'une socket du même nom peut relancer (Docker) est coupé et remis avec elle, par une seule commande | `reboot`, `systemctl is-active` des deux | `startup_services` | oui |

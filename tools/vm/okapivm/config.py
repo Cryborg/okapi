@@ -50,9 +50,11 @@ class System:
     # How `uname -r` ends, and the package that brings the newest kernel.
     kernel_flavour: str = "-generic"
     kernel_metapackage: str = "linux-virtual"
-    # A database server of its archive, and the service it installs.
+    # A database server of its archive, and the service it installs, with its socket if it has one.
     database_package: str = "mysql-server"
-    database_unit: str = "mysql.service"
+    database_units: tuple[str, ...] = ("mysql.service",)
+    # Packages with a service that its image or the bench adds to a desktop, here and not on every system.
+    bench_packages: frozenset[str] = frozenset()
     # The host's build of Okapi runs there: the host's glibc or a newer one.
     runs_host_build: bool = False
     # The portal draws the folder chooser itself; elsewhere Files draws it.
@@ -110,7 +112,8 @@ SYSTEMS = {
             kernel_flavour="-amd64",
             kernel_metapackage="linux-image-amd64",
             database_package="mariadb-server",
-            database_unit="mariadb.service",
+            database_units=("mariadb.service", "mariadb.socket"),
+            bench_packages=frozenset({"cloud-init", "nfs-common", "unattended-upgrades"}),
             stamps_each_download=False,
             lacks=frozenset({SNAP_TAG, BOOT_PARTITION_TAG, SMART_SIMULATION_TAG}),
         ),

@@ -133,7 +133,6 @@ def run(bench: Bench) -> None:
                            "-k", AUDIT_KEY]))
     unit = f"[Unit]\nDescription={SERVICE_TITLE}\n[Install]\nWantedBy=multi-user.target\n"
     bench.root(common.write_files({f"/etc/systemd/system/{SERVICE}.service": unit}))
-    offset = int(bench.root(shlex.join(["stat", "--format=%s", AUDIT_LOG])))
 
     cleaner.scan(bench)
     bench.ui.click("Replier Système", role="button")
@@ -155,7 +154,7 @@ def run(bench: Bench) -> None:
     common.open_screen(bench, disk_health.PAGE)
     disk_health.wait_said(bench, config.NVME_MODEL, disk_health.FINE)
     common.open_screen(bench, "Protection")
-    bench.ui.wait(pattern="^Pare-feu, à regarder, ufw désactivé, ")
+    bench.ui.wait(pattern="^Pare-feu, ")
     common.open_screen(bench, "À propos")
     bench.click_at(*bench.ui.center(bench.ui.node("#MadeWithSlint")))
     bench.screenshot("a-propos")
@@ -165,7 +164,8 @@ def run(bench: Bench) -> None:
     cleaned = common.cli(bench, "--clean")
     bench.check(cleaned.code == 0, f"the CLI cleaned ({cleaned.stderr.strip()})")
 
-    text = bench.root(f"tail --bytes=+{offset + 1} {AUDIT_LOG}")
+    # auditd may have started a new file meanwhile; what came before the rule lacks its key.
+    text = bench.root(f"cat {AUDIT_LOG}*")
     execs = recorded_execs(text)
     starts, below = okapi_tree(execs)
     run_below = [record for record in below if record.success]

@@ -332,6 +332,24 @@ export global Cleaner {
 
 // The words and icons of a category, and the words of a size.
 export global Words {
+    // What a move to the trash leaves to do, after `head`.
+    pure public function freed-when-emptied-after(head: string) -> string {
+        @tr("{}. {}", head, self.freed-when-emptied())
+    }
+
+    pure public function freed-when-emptied() -> string {
+        @tr("La place est libérée quand la corbeille est vidée.")
+    }
+
+    // Why the system's packages can not be changed now.
+    pure public function install-busy() -> string {
+        @tr("Une autre installation est en cours. Réessayez dans un moment.")
+    }
+
+    pure public function install-interrupted() -> string {
+        @tr("Une installation précédente a été interrompue. Elle doit être terminée avant toute autre : lancez « sudo dpkg --configure -a » dans un terminal.")
+    }
+
     pure public function category(kind: CategoryKind) -> string {
         if kind == CategoryKind.system {
             return @tr("Système");

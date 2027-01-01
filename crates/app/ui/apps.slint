@@ -996,8 +996,7 @@ component LeftoversView inherits VerticalLayout {
         text: Leftovers.trash-failed ? @tr("Rien n'a été mis à la corbeille. Le détail est dans le journal.")
             : Leftovers.trash-interrupted ? @tr("La mise à la corbeille s'est interrompue : regardez la corbeille pour savoir ce qui y est. Le détail est dans le journal.")
             : Leftovers.kept == 0 && Leftovers.unchecked == 0
-            ? (Leftovers.trashed == 1 ? @tr("Un dossier mis à la corbeille : {}.", Words.size(Leftovers.trashed-size))
-                : @tr("{} dossiers mis à la corbeille : {}.", Leftovers.trashed, Words.size(Leftovers.trashed-size)))
+            ? @tr("Un dossier mis à la corbeille : {}." | "{n} dossiers mis à la corbeille : {}." % Leftovers.trashed, Words.size(Leftovers.trashed-size))
             : Leftovers.unchecked == 0
             ? @tr("Mis à la corbeille : {} ({}). Laissés en place : {}. Le détail est dans le journal.",
                 Leftovers.trashed, Words.size(Leftovers.trashed-size), Leftovers.kept)
@@ -1015,8 +1014,7 @@ component LeftoversView inherits VerticalLayout {
     }
     if Leftovers.withheld > 0: Banner {
         warning: true;
-        text: Leftovers.withheld == 1 ? @tr("Un dossier n'est pas proposé par sécurité : un montage ou des fichiers d'un autre utilisateur, ou une lecture impossible. Le détail est dans le journal.")
-            : @tr("{} dossiers ne sont pas proposés par sécurité : un montage ou des fichiers d'un autre utilisateur, ou une lecture impossible. Le détail est dans le journal.", Leftovers.withheld);
+        text: @tr("Un dossier n'est pas proposé par sécurité : un montage ou des fichiers d'un autre utilisateur, ou une lecture impossible. Le détail est dans le journal." | "{n} dossiers ne sont pas proposés par sécurité : un montage ou des fichiers d'un autre utilisateur, ou une lecture impossible. Le détail est dans le journal." % Leftovers.withheld);
     }
     if Leftovers.copies-unread: Banner {
         warning: true;
@@ -1092,8 +1090,7 @@ component LeftoversView inherits VerticalLayout {
                         accessible-role: text;
                         // What is checked, never a phrase beside the button.
                         text: Leftovers.checked-count == 0 ? ""
-                            : Leftovers.checked-count == 1 ? @tr("Un dossier coché : {}.", Words.size(Leftovers.checked-size))
-                            : @tr("{} dossiers cochés : {}.", Leftovers.checked-count, Words.size(Leftovers.checked-size));
+                            : @tr("Un dossier coché : {}." | "{n} dossiers cochés : {}." % Leftovers.checked-count, Words.size(Leftovers.checked-size));
                         vertical-alignment: center;
                     }
                     ActionButton {
@@ -1147,8 +1144,7 @@ component LeftoversView inherits VerticalLayout {
             padding: Theme.spacing-l;
             spacing: Theme.spacing-xs;
             Text {
-                text: Leftovers.residual == 1 ? @tr("Réglages système laissés par un paquet {} désinstallé", AppWords.debs())
-                    : @tr("Réglages système laissés par {} paquets {} désinstallés", Leftovers.residual, AppWords.debs());
+                text: @tr("Réglages système laissés par un paquet {} désinstallé" | "Réglages système laissés par {n} paquets {} désinstallés" % Leftovers.residual, AppWords.debs());
                 color: Theme.text;
                 font-weight: Theme.weight-semibold;
                 wrap: word-wrap;
@@ -1187,8 +1183,7 @@ component LeftoversConfirm inherits ModalFrame {
         Leftovers.cancel();
     }
     question := Text {
-        text: Leftovers.checked-count == 1 ? @tr("Mettre un dossier à la corbeille ?")
-            : @tr("Mettre {} dossiers à la corbeille ?", Leftovers.checked-count);
+        text: @tr("Mettre un dossier à la corbeille ?" | "Mettre {n} dossiers à la corbeille ?" % Leftovers.checked-count);
         accessible-role: none;
         color: Theme.text;
         font-size: Theme.font-title;
@@ -1196,8 +1191,7 @@ component LeftoversConfirm inherits ModalFrame {
         wrap: word-wrap;
     }
     Detail {
-        text: Leftovers.checked-count == 1 ? @tr("{}. Vous pourrez le restaurer depuis la corbeille.", Words.size(Leftovers.checked-size))
-            : @tr("{}. Vous pourrez les restaurer depuis la corbeille.", Words.size(Leftovers.checked-size));
+        text: @tr("{}. Vous pourrez le restaurer depuis la corbeille." | "{}. Vous pourrez les restaurer depuis la corbeille." % Leftovers.checked-count, Words.size(Leftovers.checked-size));
         wrap: word-wrap;
     }
     HorizontalLayout {

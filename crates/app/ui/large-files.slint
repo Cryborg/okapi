@@ -864,7 +864,7 @@ component BigConfirmation inherits ModalFrame {
         font-weight: Theme.weight-semibold;
     }
     Detail {
-        text: @tr("{}. La place ne sera libérée qu'en vidant la corbeille.", Words.size(LargeFiles.chosen-size));
+        text: Words.freed-when-emptied-after(Words.size(LargeFiles.chosen-size));
         color: Theme.text;
     }
     Rectangle {
@@ -1112,7 +1112,7 @@ component BigResult inherits VerticalLayout {
                 HorizontalLayout {
                     spacing: Theme.spacing-s;
                     Detail {
-                        text: @tr("Choisi");
+                        text: @tr("Choisi :");
                         vertical-alignment: center;
                     }
                     Text {
@@ -1188,7 +1188,7 @@ component BigReceipt inherits VerticalLayout {
             }
         }
         if LargeFiles.moved-files > 0: Banner {
-            text: @tr("La place sera libérée quand vous viderez la corbeille.");
+            text: Words.freed-when-emptied();
         }
         if LargeFiles.kept.length > 0: KeptCard {
             kept: LargeFiles.kept;

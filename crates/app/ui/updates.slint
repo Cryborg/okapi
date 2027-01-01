@@ -14,7 +14,7 @@ export global UpdatesWords {
     // Why a source could not be read.
     pure public function failure(failure: SourceFailure) -> string {
         if failure == SourceFailure.busy {
-            return @tr("Une autre installation est en cours. Réessayez dans un moment.");
+            return Words.install-busy();
         }
         if failure == SourceFailure.offline {
             return @tr("La recherche n'a pas pu joindre Internet.");
@@ -30,10 +30,8 @@ export global UpdatesWords {
 
     // "47 mises à jour, dont 5 de sécurité".
     pure public function count(count: int, security: int) -> string {
-        if count == 1 {
-            return security == 1 ? @tr("1 mise à jour, de sécurité") : @tr("1 mise à jour");
-        }
-        security > 0 ? @tr("{} mises à jour, dont {} de sécurité", count, security) : @tr("{} mises à jour", count)
+        security > 0 ? @tr("{n} mise à jour, de sécurité" | "{n} mises à jour, dont {} de sécurité" % count, security)
+            : @tr("{n} mise à jour" | "{n} mises à jour" % count)
     }
 
     // When the list was read: « il y a 2 min ».
@@ -55,16 +53,13 @@ export global UpdatesWords {
         let snaps = Updates.snaps-state == SourceState.read ? Updates.snap-lines.length : 0;
         let system = Updates.system-state == SourceState.read ? Updates.system-count : 0;
         if Updates.system-state == SourceState.failed && snaps > 0 {
-            return snaps == 1 ? @tr("1 mise à jour d'appli, le système n'a pas pu être vérifié")
-                : @tr("{} mises à jour d'applis, le système n'a pas pu être vérifié", snaps);
+            return @tr("{n} mise à jour d'appli, le système n'a pas pu être vérifié" | "{n} mises à jour d'applis, le système n'a pas pu être vérifié" % snaps);
         }
         if Updates.snaps-state == SourceState.failed && system > 0 {
-            return system == 1 ? @tr("1 mise à jour du système, les applis n'ont pas pu être vérifiées")
-                : @tr("{} mises à jour du système, les applis n'ont pas pu être vérifiées", system);
+            return @tr("{n} mise à jour du système, les applis n'ont pas pu être vérifiées" | "{n} mises à jour du système, les applis n'ont pas pu être vérifiées" % system);
         }
         if Updates.system-state == SourceState.absent && snaps > 0 {
-            return snaps == 1 ? @tr("1 mise à jour d'appli, les paquets du système ne sont pas vérifiés")
-                : @tr("{} mises à jour d'applis, les paquets du système ne sont pas vérifiés", snaps);
+            return @tr("{n} mise à jour d'appli, les paquets du système ne sont pas vérifiés" | "{n} mises à jour d'applis, les paquets du système ne sont pas vérifiés" % snaps);
         }
         system + snaps > 0 ? UpdatesWords.count(system + snaps, Updates.system-security) : ""
     }
@@ -165,10 +160,10 @@ export global UpdatesWords {
     // Why the updates were not installed.
     pure public function install-why(why: InstallWhy) -> string {
         if why == InstallWhy.busy {
-            return @tr("Une autre installation est en cours. Réessayez quand elle aura fini.");
+            return Words.install-busy();
         }
         if why == InstallWhy.interrupted {
-            return @tr("Une installation précédente a été interrompue. Elle doit être terminée avant toute autre : lancez « sudo dpkg --configure -a » dans un terminal.");
+            return Words.install-interrupted();
         }
         if why == InstallWhy.offline {
             return @tr("Des paquets n'ont pas pu être téléchargés : vérifiez la connexion à Internet.");
@@ -215,16 +210,14 @@ export global UpdatesWords {
             return @tr("Aucune mise à jour installée");
         }
         if Updates.result-end == InstallEnd.failed {
-            return installed == 1 ? @tr("1 installée, {} en échec", Updates.result-left)
-                : @tr("{} installées, {} en échec", installed, Updates.result-left);
+            return @tr("{n} installée, {} en échec" | "{n} installées, {} en échec" % installed, Updates.result-left);
         }
-        installed == 1 ? @tr("1 mise à jour installée") : @tr("{} mises à jour installées", installed)
+        @tr("{n} mise à jour installée" | "{n} mises à jour installées" % installed)
     }
 
     // The names still waiting, the first ones, then how many more.
     pure public function left-names() -> string {
-        Updates.result-left-more == 1 ? @tr("{} et 1 autre", Updates.result-left-names)
-            : Updates.result-left-more > 1 ? @tr("{} et {} autres", Updates.result-left-names, Updates.result-left-more)
+        Updates.result-left-more > 0 ? @tr("{} et {n} autre" | "{} et {n} autres" % Updates.result-left-more, Updates.result-left-names)
             : Updates.result-left-names
     }
 
@@ -575,8 +568,7 @@ component Removals inherits ModalFrame {
         Updates.cancel-update();
     }
     title := Text {
-        text: Updates.removed-count == 1 ? @tr("Cette mise à jour retire 1 paquet")
-            : @tr("Cette mise à jour retire {} paquets", Updates.removed-count);
+        text: @tr("Cette mise à jour retire {n} paquet" | "Cette mise à jour retire {n} paquets" % Updates.removed-count);
         accessible-role: none;
         color: Theme.text;
         font-size: Theme.font-title;
@@ -626,11 +618,10 @@ component Removals inherits ModalFrame {
         }
     }
     if Updates.removed-more > 0: Detail {
-        text: Updates.removed-more == 1 ? @tr("Et 1 autre.") : @tr("Et {} autres.", Updates.removed-more);
+        text: @tr("Et {n} autre." | "Et {n} autres." % Updates.removed-more);
     }
     if Updates.added > 0: Detail {
-        text: Updates.added == 1 ? @tr("Elle installe aussi 1 nouveau paquet.")
-            : @tr("Elle installe aussi {} nouveaux paquets.", Updates.added);
+        text: @tr("Elle installe aussi {n} nouveau paquet." | "Elle installe aussi {n} nouveaux paquets." % Updates.added);
     }
     Detail {
         text: @tr("Ensuite, le système vous demandera peut-être votre mot de passe dans sa propre fenêtre.");
@@ -903,7 +894,7 @@ export component UpdatesPage inherits VerticalLayout {
                             min-height: Theme.control-height;
                             width: self.preferred-width;
                             expanded: Updates.reboot-expanded;
-                            label: Updates.reboot-packages.length == 1 ? @tr("1 paquet") : @tr("{} paquets", Updates.reboot-packages.length);
+                            label: @tr("{n} paquet" | "{n} paquets" % Updates.reboot-packages.length);
                             toggled => {
                                 Updates.reboot-expanded = !Updates.reboot-expanded;
                             }
@@ -1043,8 +1034,7 @@ export component UpdatesPage inherits VerticalLayout {
                                         padding-left: Theme.updates-badge-width + Theme.spacing-m;
                                         alignment: start;
                                         ActionButton {
-                                            text: Updates.system-more == 1 ? @tr("Afficher l'autre")
-                                                : @tr("Afficher les {} autres", Updates.system-more);
+                                            text: @tr("Afficher l'autre" | "Afficher les {n} autres" % Updates.system-more);
                                             kind: ButtonKind.ghost;
                                             cross-axis-self-alignment: center;
                                             clicked => {

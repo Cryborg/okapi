@@ -785,7 +785,7 @@ fn a_receipt_where_nothing_went_says_so() {
     assert!(shows(&window, "Rien n'a été mis à la corbeille"));
     assert!(!shows(
         &window,
-        "La place sera libérée quand vous viderez la corbeille. D'ici là, vous pouvez y reprendre n'importe quel fichier."
+        "La place est libérée quand la corbeille est vidée."
     ));
     let kept: Vec<ui::KeptShown> = duplicates(&window).get_kept().iter().collect();
     assert_eq!(kept.len(), 1);

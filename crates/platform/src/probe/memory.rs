@@ -21,6 +21,19 @@ pub struct MemoryStatus {
     pub swap_free: u64,
 }
 
+impl MemoryStatus {
+    /// What is not available to applications.
+    #[must_use]
+    pub const fn used(&self) -> u64 {
+        self.total.saturating_sub(self.available)
+    }
+
+    #[must_use]
+    pub const fn swap_used(&self) -> u64 {
+        self.swap_total.saturating_sub(self.swap_free)
+    }
+}
+
 /// The memory of the machine.
 ///
 /// # Errors

@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 
 use okapi_engine::{
     AUTOMATIC_MIN_AGE_DAYS, CustomFolder, CustomFolderRefusal, DEFAULT_MIN_AGE_MINUTES,
-    ExclusionError, Exclusions,
+    ExclusionError, Exclusions, lowercase,
 };
 use okapi_rules::{Language, Os, RuleSet};
 use okapi_store::{Replaced, Settings, Theme};
@@ -1232,9 +1232,7 @@ fn expanded(typed: &str, home: Option<&Path>) -> String {
 /// `/Data` is another.
 fn same(list: ui::PathList, one: &str, other: &str) -> bool {
     match list {
-        ui::PathList::Exclusions => {
-            Path::new(&one.to_lowercase()) == Path::new(&other.to_lowercase())
-        }
+        ui::PathList::Exclusions => Path::new(&lowercase(one)) == Path::new(&lowercase(other)),
         ui::PathList::Folders | ui::PathList::References => Path::new(one) == Path::new(other),
     }
 }

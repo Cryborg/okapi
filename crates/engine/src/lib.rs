@@ -35,6 +35,7 @@ pub use options::{
     AUTOMATIC_MIN_AGE, AUTOMATIC_MIN_AGE_DAYS, DEFAULT_MIN_AGE, DEFAULT_MIN_AGE_MINUTES,
     ExclusionError, Exclusions, ScanOptions, duration_of_minutes, settings_min_age,
 };
+pub use paths::lowercase;
 pub use preconditions::{Stop, StopKind};
 pub use protection::{ProtectedRoots, UnreadableVariable};
 pub use report::{

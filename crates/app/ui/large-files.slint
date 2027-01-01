@@ -776,7 +776,7 @@ component BigPanel inherits Card {
             text: @tr("Montrer dans le dossier");
             icon: @image-url("../assets/icons/folder-open.svg");
             wrapped: true;
-            enabled: !LargeFiles.opening;
+            busy: LargeFiles.opening;
             clicked => {
                 LargeFiles.open(root.at);
             }
@@ -1109,7 +1109,6 @@ component BigResult inherits VerticalLayout {
             alignment: start;
             VerticalLayout {
                 alignment: center;
-                spacing: Theme.spacing-xxs;
                 HorizontalLayout {
                     spacing: Theme.spacing-s;
                     Detail {
@@ -1129,20 +1128,22 @@ component BigResult inherits VerticalLayout {
                         vertical-alignment: center;
                     }
                 }
-                Detail {
-                    // Empty, it keeps its room: the footer never moves.
-                    text: LargeFiles.trashing ? @tr("Mise à la corbeille…") : "";
-                    accessible-live-region: polite;
-                    overflow: elide;
-                }
             }
+        }
+        // The wheel in the button, said aloud.
+        Rectangle {
+            width: 0;
+            accessible-role: AccessibleRole.text;
+            accessible-label: LargeFiles.trashing ? @tr("Mise à la corbeille…") : "";
+            accessible-live-region: polite;
         }
         ActionButton {
             text: @tr("Mettre à la corbeille");
             icon: @image-url("../assets/icons/trash-2.svg");
             kind: ButtonKind.primary;
             large: true;
-            enabled: LargeFiles.chosen-files > 0 && !LargeFiles.frozen;
+            busy: LargeFiles.trashing;
+            enabled: LargeFiles.chosen-files > 0 && !LargeFiles.confirming;
             cross-axis-self-alignment: center;
             clicked => {
                 LargeFiles.trash();

@@ -667,7 +667,7 @@ component Panel inherits Card {
                 text: @tr("Ouvrir dans le gestionnaire de fichiers");
                 icon: @image-url("../assets/icons/external-link.svg");
                 wrapped: true;
-                enabled: !DiskUsage.opening;
+                busy: DiskUsage.opening;
                 clicked => {
                     DiskUsage.open-chosen();
                 }

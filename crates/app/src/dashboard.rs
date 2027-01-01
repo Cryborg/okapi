@@ -1602,8 +1602,8 @@ fn memory(
             };
         }
     };
-    let used = status.total.saturating_sub(status.available);
-    let swap_used = status.swap_total.saturating_sub(status.swap_free);
+    let used = status.used();
+    let swap_used = status.swap_used();
     let applications_state = match reading(applications) {
         Ok(applications) => {
             show(

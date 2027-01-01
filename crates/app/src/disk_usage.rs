@@ -29,7 +29,7 @@ use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
 
 use crate::dates::MINUTES_EVERY;
 use crate::file_manager::{Calls, Open, OpenRequest, open_in_file_manager};
-use crate::shown::{grouped, shown, size};
+use crate::shown::{grouped, part, shown, size};
 use crate::ui;
 use crate::visits::Visits;
 use rows::{Arranged, Held, Key, Line, LineKind, LineState, Navigation, Order};
@@ -1366,7 +1366,7 @@ impl DiskUsageScreen {
             size: size(line.allocated),
             has_size: sized || counted,
             bar: if sized {
-                rows::bar(line.allocated, largest)
+                part(line.allocated, largest)
             } else {
                 0.0
             },
@@ -1483,12 +1483,12 @@ impl DiskUsageScreen {
             if let Some(volume) = &volume {
                 let taken = volume.total.saturating_sub(volume.available);
                 disk.set_determinate(volume.adds_up);
-                disk.set_done(rows::bar(seen, taken));
+                disk.set_done(part(seen, taken));
                 disk.set_volume_bar(tells_unexplained(volume.told, phase));
                 let unexplained = rows::unexplained(taken, seen);
-                disk.set_seen_part(rows::bar(seen, volume.total));
-                disk.set_unexplained_part(rows::bar(unexplained, volume.total));
-                disk.set_free_part(rows::bar(volume.available, volume.total));
+                disk.set_seen_part(part(seen, volume.total));
+                disk.set_unexplained_part(part(unexplained, volume.total));
+                disk.set_free_part(part(volume.available, volume.total));
                 disk.set_unexplained(size(unexplained));
                 disk.set_free(size(volume.available));
                 disk.set_total(size(volume.total));
@@ -2034,7 +2034,7 @@ fn others_row(arranged: &Arranged, total: u64, expanded: bool) -> ui::DiskLine {
         name: SharedString::new(),
         size: size(size_of),
         has_size: true,
-        bar: rows::bar(size_of, arranged.largest()),
+        bar: part(size_of, arranged.largest()),
         percent: shown(rows::share(size_of, total)),
         below_one: false,
         indented: false,

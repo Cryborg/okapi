@@ -6,7 +6,7 @@
 use okapi_tools::apps::measure::Measured;
 use okapi_tools::apps::{App, AppKey, AppSize, Source};
 
-use crate::shown::size;
+use crate::shown::{part, size};
 use crate::sorting::{self, Column, Sorting};
 use crate::ui;
 
@@ -192,15 +192,6 @@ pub(crate) fn line(
     uninstalling: bool,
 ) -> ui::AppLine {
     let app_bytes = entry.app_bytes();
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "a bar's length: a part of a byte is never seen"
-    )]
-    let bar = if largest == 0 {
-        0.0
-    } else {
-        entry.total() as f32 / largest as f32
-    };
     ui::AppLine {
         name: entry.app.name.as_str().into(),
         source: source(entry.app.source),
@@ -214,7 +205,7 @@ pub(crate) fn line(
         old_size: size(entry.app.old_bytes),
         system: entry.app.system,
         uninstalling,
-        bar,
+        bar: part(entry.total(), largest),
     }
 }
 

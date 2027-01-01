@@ -362,24 +362,6 @@ pub(crate) fn share(part: u64, whole: u64) -> u32 {
     u32::try_from(percents.min(u128::from(PERCENT))).unwrap_or(0)
 }
 
-/// How much of a bar `part` fills, against the largest line `largest`.
-pub(crate) fn bar(part: u64, largest: u64) -> f32 {
-    if largest == 0 {
-        return 0.0;
-    }
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "a bar's length needs no more than a float's precision"
-    )]
-    let fraction = part as f64 / largest as f64;
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "a fraction between 0 and 1 fits a float"
-    )]
-    let fraction = fraction.clamp(0.0, 1.0) as f32;
-    fraction
-}
-
 /// What the volume holds that the analysis did not see, its own reserve
 /// included (`taken`: its total less what is available): never below 0
 /// (files written while it read).
@@ -971,7 +953,7 @@ mod tests {
     }
 
     #[test]
-    fn shares_are_cut_and_bars_follow_the_largest() {
+    fn shares_are_cut() {
         assert_eq!(share(1, 3), 33);
         assert_eq!(share(2, 3), 66);
         assert_eq!(share(1, 200), 0, "under one percent never reads 1 %");
@@ -980,9 +962,6 @@ mod tests {
         assert_eq!(share(300, 200), 100, "a folder grown between two readings");
         assert!(!is_small(1000, 100_000), "one percent is no longer small");
         assert!(is_small(999, 100_000));
-        assert!((bar(50, 200) - 0.25).abs() < f32::EPSILON);
-        assert!((bar(300, 200) - 1.0).abs() < f32::EPSILON);
-        assert!(bar(5, 0).abs() < f32::EPSILON);
     }
 
     fn mount(device: u32, point: &str, class: MountClass) -> Mount {

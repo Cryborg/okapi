@@ -684,7 +684,6 @@ impl CleanerScreen {
             let opened = (
                 entries,
                 bytes,
-                !admin.is_empty(),
                 confirming.docker.is_some(),
                 results.checks_any(Preselection::CacheReset),
                 results.checks_any(Preselection::GoneForGood),
@@ -692,14 +691,13 @@ impl CleanerScreen {
             state.confirming = Some(confirming);
             opened
         };
-        let (entries, bytes, admin, docker, cache_reset, trash) = opened;
+        let (entries, bytes, docker, cache_reset, trash) = opened;
         self.settle();
         self.with_window(|window, _| {
             let cleaner = window.global::<ui::Cleaner>();
             cleaner.set_understood(false);
             cleaner.set_confirm_entries(shown(entries));
             cleaner.set_confirm_size(size(bytes));
-            cleaner.set_confirm_admin(admin);
             cleaner.set_confirm_docker(docker);
             cleaner.set_confirm_cache_reset(cache_reset);
             cleaner.set_confirm_trash(trash);

@@ -674,7 +674,7 @@ export component OldVersionsConfirm inherits ModalFrame {
                 wrap: word-wrap;
             }
             if OldVersions.has-later: Detail {
-                text: @tr("Rendu par snapd dans les 30 jours, ou par la ligne « Cache de Snap » du Nettoyeur : {}.", Words.size(OldVersions.checked-later));
+                text: @tr("Libéré dans les 30 jours : {}.", Words.size(OldVersions.checked-later));
                 wrap: word-wrap;
             }
             if OldVersions.has-about: Detail {

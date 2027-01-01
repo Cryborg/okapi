@@ -273,16 +273,10 @@ component Start inherits VerticalLayout {
             padding-bottom: Theme.spacing-xs;
             spacing: Theme.spacing-xl;
             alignment: start;
-            VerticalLayout {
-                spacing: Theme.spacing-xs;
-                TitleLine {
-                    text: @tr("Espace disque");
-                    loading: DiskUsage.volumes-state == DiskVolumes.reading;
-                    loading-text: @tr("Lecture des disques…");
-                }
-                Detail {
-                    text: @tr("Cet écran ne supprime rien.");
-                }
+            TitleLine {
+                text: @tr("Espace disque");
+                loading: DiskUsage.volumes-state == DiskVolumes.reading;
+                loading-text: @tr("Lecture des disques…");
             }
             if DiskUsage.start-refused == DiskRefusal.folder: Banner {
                 text: @tr("Ce dossier n'a pas pu être ouvert : rien n'a été analysé.");

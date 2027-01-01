@@ -604,9 +604,6 @@ component Uninstall inherits ModalFrame {
         text: Apps.purge ? @tr("Ses données partent tout de suite, pour tous les comptes et celles du système, sans copie gardée.")
             : @tr("Une copie de ses données (de tous les comptes et du système) est gardée 31 jours par le système.");
     }
-    if Apps.step == UninstallStep.confirm: Detail {
-        text: Apps.target-source == AppSource.flatpak ? @tr("Votre mot de passe peut vous être demandé.") : @tr("Votre mot de passe vous sera demandé.");
-    }
     if Apps.step == UninstallStep.refused: Detail {
         text: @tr("La désinstaller retirerait aussi des paquets dont le système a besoin. Rien n'a été modifié.");
     }

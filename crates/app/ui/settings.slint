@@ -5,7 +5,7 @@ import { ScrollView } from "std-widgets.slint";
 import { Theme, Screen } from "theme.slint";
 import {
     ActionButton, Badge, Banner, ButtonKind, Card, Detail, FocusRing, Icon, IconButton, Line,
-    ModalFrame, ScrolledList, Segmented, SilentDetail, SilentLine, SwitchTrack, Title,
+    ModalFrame, ScrolledList, Segmented, SilentLine, SwitchTrack, Title,
 } from "widgets.slint";
 import {
     EntryError, LanguageChoice, PathKind, PathList, PathRow, Preferences, SaveRefusal, SettingsState,
@@ -492,24 +492,15 @@ component General inherits Card {
             min-height: Theme.settings-two-line-row;
             name: @tr("Nettoyage automatique");
             description: @tr("Okapi nettoie chaque semaine ce qui n'a pas changé depuis {} jours.", Preferences.automatic-days);
-            HorizontalLayout {
-                spacing: Theme.spacing-m;
-                SilentDetail {
-                    text: Preferences.automatic-cleaning ? @tr("Activé") : @tr("Désactivé");
-                    // The switch says it.
-                    vertical-alignment: center;
-                    wrap: no-wrap;
-                }
-                Switch {
-                    label: @tr("Nettoyage automatique");
-                    on: Preferences.automatic-cleaning;
-                    enabled: Preferences.automatic-known;
-                    toggled => {
-                        if Preferences.automatic-cleaning {
-                            Preferences.set-automatic-cleaning(false);
-                        } else {
-                            root.ask-automatic();
-                        }
+            Switch {
+                label: @tr("Nettoyage automatique");
+                on: Preferences.automatic-cleaning;
+                enabled: Preferences.automatic-known;
+                toggled => {
+                    if Preferences.automatic-cleaning {
+                        Preferences.set-automatic-cleaning(false);
+                    } else {
+                        root.ask-automatic();
                     }
                 }
             }
@@ -520,21 +511,12 @@ component General inherits Card {
             description: Preferences.state-directory == ""
                 ? @tr("Aucun historique n'est tenu : ni XDG_STATE_HOME ni HOME ne sont utilisables.")
                 : @tr("Garde la liste des chemins retirés à chaque nettoyage.");
-            HorizontalLayout {
-                spacing: Theme.spacing-m;
-                SilentDetail {
-                    text: Preferences.deletion-log ? @tr("Activé") : @tr("Désactivé");
-                    // The switch says it.
-                    vertical-alignment: center;
-                    wrap: no-wrap;
-                }
-                Switch {
-                    label: @tr("Journal des suppressions");
-                    on: Preferences.deletion-log;
-                    enabled: root.enabled;
-                    toggled => {
-                        Preferences.toggle-deletion-log();
-                    }
+            Switch {
+                label: @tr("Journal des suppressions");
+                on: Preferences.deletion-log;
+                enabled: root.enabled;
+                toggled => {
+                    Preferences.toggle-deletion-log();
                 }
             }
         }
@@ -542,21 +524,12 @@ component General inherits Card {
         SettingRow {
             name: @tr("Opérations administrateur");
             description: @tr("Le Nettoyeur propose aussi ce qui demande les droits administrateur.");
-            HorizontalLayout {
-                spacing: Theme.spacing-m;
-                SilentDetail {
-                    text: Preferences.admin-operations ? @tr("Activé") : @tr("Désactivé");
-                    // The switch says it.
-                    vertical-alignment: center;
-                    wrap: no-wrap;
-                }
-                Switch {
-                    label: @tr("Opérations administrateur");
-                    on: Preferences.admin-operations;
-                    enabled: root.enabled;
-                    toggled => {
-                        Preferences.toggle-admin-operations();
-                    }
+            Switch {
+                label: @tr("Opérations administrateur");
+                on: Preferences.admin-operations;
+                enabled: root.enabled;
+                toggled => {
+                    Preferences.toggle-admin-operations();
                 }
             }
         }

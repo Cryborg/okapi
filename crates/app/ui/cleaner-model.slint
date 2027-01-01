@@ -254,9 +254,6 @@ export global Cleaner {
     // The checkbox of the confirmation: Rust deletes nothing without it.
     in-out property <bool> understood;
     in property <Size> confirm-size;
-    // Groups that need the administrator are confirmed: the system may ask
-    // for the password.
-    in property <bool> confirm-admin;
     // Docker's prune is confirmed: what it removes is known only after.
     in property <bool> confirm-docker;
     // A cache reset is confirmed: what uses it starts slower next time.

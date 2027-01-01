@@ -3,7 +3,7 @@
 Its size and count are those selected, its box « J'ai compris » unchecked at
 each opening, « Supprimer définitivement » inert without it; « Annuler » and
 Escape remove nothing; a sentence is added for the trash, the caches
-recreated, Docker and the password; a double click on « Nettoyer » does not
+recreated and Docker; a double click on « Nettoyer » does not
 go through the confirmation.
 """
 
@@ -15,7 +15,7 @@ import time
 from okapivm import cleaner, common
 from okapivm.bench import Bench
 
-TAGS = ["cleaner", "admin"]
+TAGS = ["cleaner"]
 
 # Beyond the 30 days the trash rule asks of each entry, its change time included.
 AGING_SECONDS = 31 * 24 * 60 * 60
@@ -44,10 +44,8 @@ SENTENCES = {
     GPU_CACHE: ("Les caches retirés seront recréés : ce qui s'en sert démarrera un peu plus lentement la "
                 "prochaine fois."),
     DOCKER: "Docker élaguera son cache de construction : ce qui part n'est connu qu'après.",
-    cleaner.CRASH_REPORTS: "Le système peut vous demander votre mot de passe.",
 }
-PLACES = {TRASH: ["Système"], cleaner.CRASH_REPORTS: ["Système"], GPU_CACHE: ["Navigateurs", CHROME],
-          DOCKER: ["Applications"]}
+PLACES = {TRASH: ["Système"], GPU_CACHE: ["Navigateurs", CHROME], DOCKER: ["Applications"]}
 # What crates/app/src/cleaner.rs traces for a click within the settle delay.
 IGNORED = "second click of a double click ignored"
 DELETION_ASKED = "deletion"
@@ -110,8 +108,6 @@ def cancelled(bench: Bench, kept: common.Files) -> None:
 
 
 def sentences(bench: Bench) -> None:
-    bench.allow_elevation_without_password()
-    cleaner.obtain_rights(bench)
     checked = {}
     for group, (category, *browsers) in PLACES.items():
         cleaner.show(bench, category, *browsers)
@@ -122,7 +118,7 @@ def sentences(bench: Bench) -> None:
     said = {group: bool(bench.ui.find(sentence)) for group, sentence in SENTENCES.items()}
     cancel(bench)
     bench.check(all(said[group] == checked[group] for group in SENTENCES) and all(said.values()),
-                f"CLN-023: a sentence for the trash, the caches recreated, Docker and the password "
+                f"CLN-023: a sentence for the trash, the caches recreated and Docker "
                 f"(checked {checked}, said {said})")
 
 

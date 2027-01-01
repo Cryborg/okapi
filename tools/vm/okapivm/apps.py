@@ -28,7 +28,6 @@ REFRESH = "Actualiser"
 READ = re.compile(r"^Applis : (\d+), lues (à l'instant|il y a (\d+) min)$")
 READ_PATTERN = r"^Applis : \d+, lues "
 ALL = "Toutes"
-UBUNTU = "Ubuntu"
 SNAP = "Snap"
 FLATPAK = "Flatpak"
 CLOSE_DETAIL = "Fermer le détail"
@@ -138,6 +137,11 @@ def show_only(bench: Bench, name: str, source: str = ALL) -> None:
     draws only its rows in view."""
     choose_source(bench, source)
     search(bench, name)
+
+
+def debs(bench: Bench) -> str:
+    """How Okapi names the source of the debs: the distribution."""
+    return bench.machine.home.system.distribution
 
 
 def choose_source(bench: Bench, source: str) -> None:

@@ -49,6 +49,8 @@ class System:
     # The file of APT's sources that names the distribution's own repositories.
     apt_sources: str
     desktop: Desktop = GNOME
+    # What Okapi calls it, as the source of its packages: `NAME` of its `os-release`, short.
+    distribution: str = "Ubuntu"
     # The image is an ISO whose live session installs the system: see `live.py`.
     is_live: bool = False
     # How `uname -r` ends, and the package that brings the newest kernel.
@@ -116,6 +118,7 @@ SYSTEMS = {
             apt_sources="debian.sources",
             kernel_flavour="-amd64",
             kernel_metapackage="linux-image-amd64",
+            distribution="Debian",
             database_package="mariadb-server",
             database_units=("mariadb.service", "mariadb.socket"),
             bench_packages=frozenset({"cloud-init", "nfs-common", "unattended-upgrades"}),
@@ -130,6 +133,7 @@ SYSTEMS = {
             digest="sha256",
             apt_sources="official-package-repositories.sources",
             desktop=CINNAMON,
+            distribution="Linux Mint",
             is_live=True,
             kernel_metapackage="linux-generic",
             runs_host_build=True,

@@ -75,7 +75,7 @@ def moved(bench: Bench, asked: list[str], keepers: list[str], digests: dict[str,
     bench.check(bool(bench.ui.wait(details)), f"DBL-010: the group's details say « {details} »")
     mark = len(common.journal(bench))
     bench.ui.click(files.TRASH_BUTTON, role="button")
-    total = f"Fichiers : {len(asked)} (6,0 Mo). La place ne sera libérée qu'en vidant la corbeille."
+    total = f"Fichiers : {len(asked)} (6,0 Mo). La place est libérée quand la corbeille est vidée."
     said = [bench.ui.wait(text) for text in ("Mettre à la corbeille ?", total, KEPT_IN_EACH_GROUP)]
     bench.screenshot("confirmation")
     bench.check(all(said), f"DBL-010: the confirmation says « Mettre à la corbeille ? », « {total} »")

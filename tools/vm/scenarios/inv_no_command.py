@@ -149,7 +149,8 @@ def run(bench: Bench) -> None:
     cleaner.clean(bench)
     bench.screenshot("recu")
     common.open_screen(bench, startup.PAGE)
-    bench.ui.wait(pattern=f"^{SERVICE_TITLE}, ")
+    bench.ui.wait(startup.SERVICES, role="list-box")
+    bench.ui.reveal(pattern=f"^{SERVICE_TITLE}, ", role="list-item", within=startup.SERVICES)
     command = startup.copied_command(bench, SERVICE_TITLE)
     bench.check(command == f"sudo systemctl enable {SERVICE}.service",
                 f"INV-403: a service's command is put in the clipboard ({command!r})")

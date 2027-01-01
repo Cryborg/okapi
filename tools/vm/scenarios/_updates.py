@@ -4,6 +4,7 @@ local APT suite offers, and what the journal says of the updates read."""
 from __future__ import annotations
 
 import time
+from datetime import datetime
 
 from okapivm import common, config
 from okapivm.bench import Bench
@@ -18,13 +19,24 @@ SEARCH_TIMEOUT_SECONDS = 120
 POLL_SECONDS = 0.5
 
 
+def release_dates(bench: Bench, kind: str) -> list[int]:
+    """A date of each of the lists' release files, by `stat`'s letter: `Z`, when
+    the archive last answered (APT sets the file's mode again), `Y`, when it was published."""
+    return [int(date) for date in bench.root(f"stat --format=%{kind} {common.APT_LISTS}/*Release").split()]
+
+
 def lists_date(bench: Bench) -> int:
-    """When APT's lists were downloaded: the date of the system's stamp, or
-    without one, when the archive that answered longest ago did."""
+    """The date Okapi owes APT's lists: the system's stamp, or without one when
+    the archive that answered longest ago did, never after the newest was published."""
     stamp = bench.machine.home.system.apt_stamp
     if stamp:
         return int(bench.root(f"stat --format=%Y {APT_STAMPS}/{stamp}"))
-    return min(map(int, bench.root(f"stat --format=%Z {common.APT_LISTS}/*Release").split()))
+    return min(*release_dates(bench, "Z"), max(release_dates(bench, "Y")))
+
+
+def read_date(read: dict) -> int:
+    """The date Okapi gave the lists, in its trace of the updates `read`."""
+    return int(datetime.fromisoformat(read.get("listed_at", "").removeprefix("Some(").removesuffix(")")).timestamp())
 
 
 def prepare(bench: Bench, *installed: common.Package) -> None:

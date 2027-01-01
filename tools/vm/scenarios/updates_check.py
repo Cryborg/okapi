@@ -125,16 +125,25 @@ def widget(bench: Bench) -> None:
                 "ACC-018: « Voir les mises à jour » opens the updates page")
 
 
+def downloaded_at(bench: Bench) -> int:
+    """When the lists were last downloaded, which their own date does not say where APT leaves no stamp."""
+    if bench.machine.home.system.apt_stamp:
+        return updates.lists_date(bench)
+    return min(updates.release_dates(bench, "Z"))
+
+
 def search(bench: Bench) -> None:
     """MAJ-001."""
-    stamp = updates.lists_date(bench)
+    before = downloaded_at(bench)
     bench.advance_clock(60)
     read = updates.search_now(bench, pattern=r"^\d+ mises à jour, dont 1 de sécurité, recherché à l'instant$")
     bench.screenshot("recherche")
-    refreshed = updates.lists_date(bench)
+    after = downloaded_at(bench)
     bench.check(read.get("refresh") == "Done"
-                and (refreshed > stamp or bench.machine.home.system.apt_stamp == config.DAILY_STAMP),
-                f"MAJ-001: « Rechercher maintenant » downloads the lists again ({read}, stamp {stamp} → {refreshed})")
+                and (after > before or bench.machine.home.system.apt_stamp == config.DAILY_STAMP),
+                f"MAJ-001: « Rechercher maintenant » downloads the lists again ({read}, {before} → {after})")
+    dated = updates.lists_date(bench)
+    bench.check(updates.read_date(read) == dated, f"MAJ-001: the lists are dated as the system says ({read}, {dated})")
     bench.check(read.get("updates") == len(given(bench)) and read.get("security") == 1
                 and read.get("blocked") == int(HELD in given(bench)),
                 f"MAJ-001: the search finds the {len(given(bench))} updates of the suites ({read})")

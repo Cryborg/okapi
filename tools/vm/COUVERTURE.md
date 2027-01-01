@@ -83,7 +83,7 @@ Le banc de `bdae0b3` ne sait que cliquer, attendre, lancer des commandes et avan
 |---|---|---|---|---|
 | CLN-001 | Cartes « Système », « Applications », « Navigateurs », « Jeux » cochées, « Caches GPU » décochée ; « Mes dossiers » absente sans dossier choisi | page Nettoyeur → états des cases | `cleaner_categories` | oui |
 | CLN-002 | « Mes dossiers » apparaît décochée, en dernier, dès qu'un dossier est choisi | `settings.json` avec `customFolders` → carte présente, décochée | `cleaner_categories` | oui |
-| CLN-003 | « Analyser » désactivé sans catégorie : « Aucune catégorie sélectionnée » | tout décocher → bouton désactivé | `cleaner_categories` | oui |
+| CLN-003 | « Analyser » désactivé sans catégorie | tout décocher → bouton désactivé | `cleaner_categories` | oui |
 | CLN-004 | Ligne « Toujours épargnés : fichiers modifiés depuis moins de {} min. Exclusions : {}. » suit les réglages | âge 120, deux exclusions → texte | `cleaner_categories` | oui |
 | CLN-005 | Analyse limitée aux catégories cochées | planter dans Système et Jeux ; ne cocher que Jeux → seuls des groupes Jeux | `cleaner_categories` | oui |
 | CLN-006 | Progression : « Analyse en cours », « Catégories terminées : n sur m », lignes « En attente / En cours / Terminé », « Trouvé jusqu'ici » | gros `~/.cache` (100 000 fichiers vieillis) → états vus | `cleaner_scan` | oui |
@@ -103,7 +103,7 @@ Le banc de `bdae0b3` ne sait que cliquer, attendre, lancer des commandes et avan
 | CLN-020 | « Retour » revient au choix ; « Nouvelle analyse » relance | clics | `cleaner_results` | oui |
 | CLN-021 | Confirmation « Supprimer définitivement ? » : taille et nombre justes, case « J'ai compris que c'est définitif » décochée à chaque ouverture, « Supprimer définitivement » désactivé sans elle | ouvrir, fermer par « Annuler », rouvrir → case décochée ; bouton `enabled` faux | `cleaner_confirm` | oui |
 | CLN-022 | « Annuler » et Échap de la confirmation : rien supprimé | fichiers plantés toujours là | `cleaner_confirm` | oui (BIB-01) |
-| CLN-023 | Phrases ajoutées selon le cas : corbeille, caches recréés, Docker, mot de passe | cocher « Corbeille » → « Ce qui part de la corbeille ne pourra plus être restauré. » | `cleaner_confirm` | oui |
+| CLN-023 | Phrases ajoutées selon le cas : corbeille, caches recréés, Docker | cocher « Corbeille » → « Ce qui part de la corbeille ne pourra plus être restauré. » | `cleaner_confirm` | oui |
 | CLN-024 | Un double-clic sur « Nettoyer » ne traverse pas la modale (délai `settle`) | double-clic rapide puis clic à l'endroit du bouton danger → modale toujours ouverte, rien supprimé | `cleaner_confirm` | partiel : demande BIB-02 au bon tempo |
 | CLN-025 | Nettoyage en cours : étapes « Vérification de chaque élément », « Suppression des éléments vérifiés », « Enregistrement dans l'historique », « Libéré jusqu'ici » | gros nettoyage → états | `cleaner_clean` | oui |
 | CLN-026 | « Annuler le nettoyage » : « Nettoyage annulé », ce qui n'était pas retiré reste, historique écrit | annuler au milieu de 50 000 fichiers → reçu « Nettoyage annulé », fichiers restants comptés égaux à « Gardées » | `cleaner_clean` | oui |

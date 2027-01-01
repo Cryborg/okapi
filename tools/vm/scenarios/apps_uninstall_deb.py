@@ -136,7 +136,7 @@ def another_installation(bench: Bench) -> None:
     common.hold_lock(bench, DPKG_LOCK, LOCK_UNIT, LOCK_SECONDS)
     apps.confirm(bench)
     waiting = "Une autre installation est en cours : Okapi attend son tour."
-    busy = "Une autre installation est en cours : réessayez dans un moment."
+    busy = "Une autre installation est en cours. Réessayez dans un moment."
     seen = bench.ui.wait(pattern=f"^({waiting}|{busy})$", timeout=60)[0]["name"]
     bench.check(installed(bench, LOCKED) == [LOCKED.name], f"APP-010: dpkg's lock held: « {seen} », nothing removed")
     bench.screenshot("verrou")

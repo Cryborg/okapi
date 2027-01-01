@@ -1121,7 +1121,7 @@ fn the_desktop_entry_and_its_scripts_carry_the_application_id() {
 }
 
 /// Texts the same in both languages.
-const SAME_IN_ENGLISH: [&str; 36] = [
+const SAME_IN_ENGLISH: [&str; 37] = [
     "SSD",
     "Image",
     "Images",
@@ -1158,6 +1158,7 @@ const SAME_IN_ENGLISH: [&str; 36] = [
     "Protection",
     "port {}",
     "ports {}",
+    "{} copies",
 ];
 
 #[test]

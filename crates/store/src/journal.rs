@@ -1,33 +1,15 @@
 //! The journal: every run's traces, one JSON line per event, in a file of
 //! `$XDG_STATE_HOME/okapi/`, which the developer reads back after a test. It
 //! holds paths (those analysed, removed, put in the trash), the exclusions and
-//! the applications: it is kept a few weeks only. Each
-//! binary names its own file: a rotation by one never moves the file another
-//! is writing to. A journal grown too large is set aside as `<name>.1`, at
-//! launch and during a run, between two lines: a run left open for days
-//! keeps two journals at most (a rotation that failed is tried again once the
-//! journal grew as much again). At each launch, every journal of Okapi (each
-//! binary's, and the one it set aside) not written for [`KEPT_FOR`] is
-//! removed, then the journal is set aside if none is: the one set aside goes
-//! [`KEPT_FOR`] after its last line, and the journal is set aside at the next
-//! launch, so nothing much older than twice [`KEPT_FOR`] is kept at a launch
-//! (more between launches, in a run left open longer, and in the first
-//! journal set aside this way, which holds what came before). Only the date
-//! of the last write is read: a file's birth is not known everywhere. Two
-//! runs of one binary write whole lines, to a file opened for appending, but
-//! each counts only its own. Before a line, once it wrote a megabyte or a
-//! minute went by since it last looked, and before setting the journal
-//! aside, a run looks whether the journal's path still leads to its file,
-//! and follows it otherwise (another run set it aside or removed it, or a
-//! person removed it, or its directory). Lines are lost: what a run writes,
-//! until its next look, to a journal no longer named (removed, or set aside
-//! twice by another run); where files have no known identity (outside Unix
-//! for now) it cannot look, and two runs set each other's journal aside; two
-//! runs that cross the limit together, or start together on a journal too
-//! large or with none set aside, may both set it aside, the previous journal
-//! then lost; a launch that removes an old journal set aside just after
-//! another run set a new one aside removes the new one. What a launch removed
-//! is not traced when no journal can be opened.
+//! the applications: it is kept a few weeks only.
+//!
+//! Each binary names its own file. Grown too large, at launch or during a
+//! run, it is set aside as `<name>.1`, in place of the one set aside before.
+//! A launch removes every journal not written for [`KEPT_FOR`], then sets its
+//! own aside if none is, so that its oldest lines go in their turn: at a
+//! launch about twice [`KEPT_FOR`] is kept, more in a run left open longer.
+//! Only the date of the last write is read: a file's birth is not known
+//! everywhere.
 
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -492,6 +474,13 @@ fn trace_aside(rotation: &Rotation) {
 
 /// The journal file, set aside when it grows too large. Its first failure is
 /// said, once.
+///
+/// Runs of one binary share it without a lock: each counts only its own
+/// lines, and looks now and then ([`LOOK_EVERY`], [`LOOK_AFTER`]) whether the
+/// path still leads to its file. Accepted: lines written before that look to
+/// a journal removed meanwhile are lost, and two runs that set it aside at
+/// once lose the previous one. Where files have no known identity (outside
+/// Unix for now), a run cannot look, and may set another's journal aside.
 struct JournalFile {
     directory: PathBuf,
     path: PathBuf,

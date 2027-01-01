@@ -43,8 +43,6 @@ pub fn last_change(metadata: &Metadata) -> Option<SystemTime> {
     Some(later_of(modified, changed))
 }
 
-/// The instant `seconds` after the clock's origin (before it when negative),
-/// plus `nanoseconds`, as the system writes file dates.
 /// The last change of an object, content or inode: the later of its content
 /// date and its status change date.
 #[cfg(unix)]
@@ -52,6 +50,8 @@ pub(crate) fn later_of(modified: SystemTime, changed: SystemTime) -> SystemTime 
     modified.max(changed)
 }
 
+/// The instant `seconds` after the clock's origin (before it when negative),
+/// plus `nanoseconds`, as the system writes file dates.
 #[cfg(unix)]
 pub(crate) fn instant(seconds: i64, nanoseconds: u32) -> Option<SystemTime> {
     let whole = std::time::Duration::from_secs(seconds.unsigned_abs());

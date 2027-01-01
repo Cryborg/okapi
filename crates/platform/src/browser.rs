@@ -528,7 +528,6 @@ mod linux {
             panic!("the shell never opened {}", file.display());
         }
 
-        /// A temporary user-data directory, canonical, with a file in it.
         /// For the tests of a process a lock names: outside the system's
         /// first pid namespace, no number is taken for a process.
         fn in_the_systems_pid_namespace() {
@@ -538,6 +537,7 @@ mod linux {
             );
         }
 
+        /// A temporary user-data directory, canonical, with a file in it.
         fn user_data() -> (tempfile::TempDir, PathBuf, PathBuf) {
             let directory = tempfile::tempdir().unwrap();
             let user_data = directory.path().canonicalize().unwrap();

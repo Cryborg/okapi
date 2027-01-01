@@ -21,9 +21,6 @@ fn said_once() -> Vec<SharedString> {
         .collect()
 }
 
-/// Invariant 4: the window frame `sctk-adwaita` draws on Wayland runs
-/// dbus-send, gsettings and fc-match. Slint's winit backend is patched
-/// not to bring it (`vendor/`); a Slint taken from crates.io again would.
 #[test]
 fn a_key_held_to_leave_the_window_is_no_use_of_the_keyboard() {
     use winit::keyboard::{Key, NamedKey};
@@ -32,6 +29,9 @@ fn a_key_held_to_leave_the_window_is_no_use_of_the_keyboard() {
     assert!(!is_modifier(&Key::Character("a".into())));
 }
 
+/// Invariant 4: the window frame `sctk-adwaita` draws on Wayland runs
+/// dbus-send, gsettings and fc-match. Slint's winit backend is patched
+/// not to bring it (`vendor/`); a Slint taken from crates.io again would.
 #[test]
 fn the_window_frame_that_runs_commands_is_never_built() {
     let lock = include_str!("../../../Cargo.lock");

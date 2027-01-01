@@ -1006,7 +1006,7 @@ impl DashboardScreen {
                 }
             }
             changed |= state.banners.save_failed != before;
-            // Cut off, nothing comes any more; the clock still turns.
+            // Cut off, the channel is not read again; the layout's last write still is.
             while !state.lost {
                 match state.seams.samples.try_recv() {
                     Ok(sample) if state.reading == Reading::Monitor => state.monitor.take(sample),

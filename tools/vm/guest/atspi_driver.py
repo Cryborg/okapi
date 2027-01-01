@@ -124,13 +124,17 @@ def raise_open_files_limits() -> None:
 
 
 def application(name: str) -> Atspi.Accessible | None:
-    for candidate in applications():
-        if name.lower() in (candidate.get_name() or "").lower():
-            # The proxies cache what they read and nothing here listens to
-            # the change events: without this, a wait sees a frozen tree.
-            candidate.clear_cache()
-            return candidate
-    return None
+    """The application of that very name, else the first whose name holds it:
+    `cinnamon` comes after `cinnamon-launcher` on the bus."""
+    wanted = name.lower()
+    named = [((candidate.get_name() or "").lower(), candidate) for candidate in applications()]
+    found = next((candidate for known, candidate in named if known == wanted), None) or next(
+        (candidate for known, candidate in named if wanted in known), None)
+    if found is not None:
+        # The proxies cache what they read and nothing here listens to
+        # the change events: without this, a wait sees a frozen tree.
+        found.clear_cache()
+    return found
 
 
 def walk(node: Atspi.Accessible, *, showing_only: bool, depth: int = 0):
@@ -246,13 +250,14 @@ def click(app_name: str, query: Query, index: int | None, timeout: float, settle
     return {"node": entry, "action": action}
 
 
-def extents(node: Atspi.Accessible) -> list[int]:
-    """`[x, y, width, height]` in the window's content. Wayland tells no one
-    where a window is: asked for screen coordinates, AT-SPI gives these."""
+def extents(node: Atspi.Accessible, origin: Atspi.CoordType) -> list[int]:
+    """`[x, y, width, height]` from `origin`, the window's content or the screen.
+    Wayland tells no one where a window is: asked for the screen, AT-SPI gives
+    the place in the window again. X11 does."""
     component = node.get_component_iface()
     if component is None:
         raise DriverError(f"{described(node)} has no place on screen")
-    rectangle = Atspi.Component.get_extents(component, Atspi.CoordType.WINDOW)
+    rectangle = Atspi.Component.get_extents(component, origin)
     return [rectangle.x, rectangle.y, rectangle.width, rectangle.height]
 
 
@@ -275,7 +280,8 @@ def run(arguments: argparse.Namespace) -> object:
         return click(arguments.app, query, arguments.index, arguments.timeout, arguments.settle)
     node, entry = chosen(wait_for(arguments.app, query, arguments.timeout), arguments.index, query)
     if arguments.command == "node":
-        return {**entry, "extents": extents(node)}
+        return {**entry, "extents": extents(node, Atspi.CoordType.WINDOW),
+                "on_screen": extents(node, Atspi.CoordType.SCREEN)}
     raise DriverError(f"unknown command {arguments.command}")
 
 

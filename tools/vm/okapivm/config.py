@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from .desktop import GNOME, PLASMA, Desktop
+from .desktop import CINNAMON, GNOME, PLASMA, Desktop
 
 WORKSPACE = Path(__file__).resolve().parents[3]
 BENCH = WORKSPACE / "tools" / "vm"
@@ -15,6 +15,7 @@ SCENARIOS = BENCH / "scenarios"
 GUEST_DRIVER = BENCH / "guest" / "atspi_driver.py"
 GUEST_FAKE_BROWSER = BENCH / "guest" / "fake_browser.py"
 PROVISION_SOURCE = BENCH / "guest" / "provision.sh"
+MINT_INSTALL_SOURCE = BENCH / "guest" / "mint_install.py"
 WINDOWS_GUEST = BENCH / "guest" / "windows"
 ACCOUNTS_FILE = BENCH / "test-accounts.env"
 INSTALL_HELPER_SCRIPT = WORKSPACE / "packaging" / "linux" / "install-helper.sh"
@@ -22,13 +23,13 @@ POLICY_SOURCE = WORKSPACE / "packaging" / "linux" / "io.github.cryborg.okapi.pol
 DESKTOP_ENTRY_SOURCE = WORKSPACE / "packaging" / "linux" / "io.github.cryborg.Okapi.desktop"
 ICON_SOURCE = WORKSPACE / "crates" / "app" / "assets" / "okapi-icon.svg"
 
-# What a scenario's tag asks of the system: snapd, which Debian leaves out.
+# What a scenario's tag asks of the system: snapd, which Debian leaves out and Mint forbids.
 SNAP_TAG = "snap"
 
 
 @dataclass(frozen=True)
 class System:
-    """A system the bench makes machines of, from its dated cloud image."""
+    """A system the bench makes machines of, from its dated cloud image or its live ISO."""
 
     name: str
     # The directory that publishes the image and its checksums.
@@ -40,6 +41,8 @@ class System:
     # The file of APT's sources that names the distribution's own repositories.
     apt_sources: str
     desktop: Desktop = GNOME
+    # The image is an ISO whose live session installs the system: see `live.py`.
+    is_live: bool = False
     # The host's build of Okapi runs there: the host's glibc or a newer one.
     runs_host_build: bool = False
     # The portal draws the folder chooser itself; elsewhere Files draws it.
@@ -87,6 +90,18 @@ SYSTEMS = {
             sums_name="SHA512SUMS",
             digest="sha512",
             apt_sources="debian.sources",
+            lacks=frozenset({SNAP_TAG}),
+        ),
+        System(
+            name="mint-27",
+            image_url="https://mirrors.edge.kernel.org/linuxmint/stable/27",
+            image_name="linuxmint-27-cinnamon-64bit.iso",
+            sums_name="sha256sum.txt",
+            digest="sha256",
+            apt_sources="official-package-repositories.sources",
+            desktop=CINNAMON,
+            is_live=True,
+            runs_host_build=True,
             lacks=frozenset({SNAP_TAG}),
         ),
     )

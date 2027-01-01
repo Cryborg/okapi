@@ -14,8 +14,13 @@ import { AppData, AppDetail, AppLine, AppOrigin, AppSource, AppSpace, Apps, Apps
 import { OldVersionsConfirm, OldVersionsView } from "old-versions.slint";
 
 export global AppWords {
+    // Where the debs come from: the distribution, by its name.
+    pure public function debs() -> string {
+        Apps.distribution == "" ? @tr("Deb") : Apps.distribution
+    }
+
     pure public function source(source: AppSource) -> string {
-        source == AppSource.deb ? @tr("Ubuntu") : source == AppSource.snap ? @tr("Snap") : @tr("Flatpak")
+        source == AppSource.deb ? self.debs() : source == AppSource.snap ? @tr("Snap") : @tr("Flatpak")
     }
 
     pure public function app-size(space: AppSpace, size: Size) -> string {
@@ -335,9 +340,9 @@ component Rest inherits Rectangle {
                 }
                 Detail {
                     property <string> debs: Apps.debs == SourceShown.read ? @tr("paquets : {} ({})", Apps.rest-packages, Words.size(Apps.rest-packages-size))
-                        : Apps.debs == SourceShown.reading ? @tr("paquets Ubuntu pas encore lus")
+                        : Apps.debs == SourceShown.reading ? @tr("paquets {} pas encore lus", AppWords.debs())
                         : Apps.debs == SourceShown.absent ? ""
-                        : @tr("paquets Ubuntu illisibles");
+                        : @tr("paquets {} illisibles", AppWords.debs());
                     property <string> snaps: Apps.snaps == SourceShown.read ? @tr("composants snap : {} ({})", Apps.rest-snaps, Words.size(Apps.rest-snaps-size))
                         : Apps.snaps == SourceShown.reading ? @tr("composants snap pas encore lus")
                         : Apps.snaps == SourceShown.absent ? ""
@@ -1142,8 +1147,8 @@ component LeftoversView inherits VerticalLayout {
             padding: Theme.spacing-l;
             spacing: Theme.spacing-xs;
             Text {
-                text: Leftovers.residual == 1 ? @tr("Réglages système laissés par un paquet Ubuntu désinstallé")
-                    : @tr("Réglages système laissés par {} paquets Ubuntu désinstallés", Leftovers.residual);
+                text: Leftovers.residual == 1 ? @tr("Réglages système laissés par un paquet {} désinstallé", AppWords.debs())
+                    : @tr("Réglages système laissés par {} paquets {} désinstallés", Leftovers.residual, AppWords.debs());
                 color: Theme.text;
                 font-weight: Theme.weight-semibold;
                 wrap: word-wrap;
@@ -1490,11 +1495,11 @@ export component AppsPage inherits Rectangle {
                     spacing: Theme.spacing-l;
                     if Apps.debs == SourceShown.busy: Banner {
                         warning: true;
-                        text: @tr("Les paquets Ubuntu ne sont pas lisibles pour l'instant : une installation est en cours.");
+                        text: @tr("Les paquets {} ne sont pas lisibles pour l'instant : une installation est en cours.", AppWords.debs());
                     }
                     if Apps.debs == SourceShown.failed: Banner {
                         warning: true;
-                        text: @tr("Les paquets Ubuntu n'ont pas pu être lus. Le détail est dans le journal.");
+                        text: @tr("Les paquets {} n'ont pas pu être lus. Le détail est dans le journal.", AppWords.debs());
                     }
                     if Apps.snaps == SourceShown.failed: Banner {
                         warning: true;
@@ -1533,7 +1538,7 @@ export component AppsPage inherits Rectangle {
                                     filter: AppsFilter.all;
                                 }
                                 Segment {
-                                    text: @tr("Ubuntu");
+                                    text: AppWords.debs();
                                     filter: AppsFilter.deb;
                                 }
                                 Segment {

@@ -1782,7 +1782,7 @@ mod tests {
         "snap",
         "{}, version {}",
         "{}, ",
-        "Ubuntu",
+        "Deb",
         "Snap",
         "Flatpak",
         "Source",

@@ -1718,3 +1718,9 @@ fn a_field_to_add_a_path_is_never_squeezed_by_what_the_screen_says() {
         }
     }
 }
+
+#[test]
+fn two_exclusions_are_the_same_as_the_engine_ignores_case() {
+    // A final sigma, which lowering a whole string writes differently.
+    assert!(same(ui::PathList::Exclusions, "/data/ΟΔΟΣ", "/data/οδοσ"));
+}

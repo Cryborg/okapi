@@ -178,7 +178,7 @@ pub(crate) fn is_system_temporary(path: &Path) -> bool {
 /// `text` in lower case, one character at a time: `str::to_lowercase` writes a
 /// final sigma differently at the end of a word, so a name and its suffix
 /// would no longer compare.
-pub(crate) fn lowercase(text: &str) -> String {
+pub fn lowercase(text: &str) -> String {
     text.chars().flat_map(char::to_lowercase).collect()
 }
 

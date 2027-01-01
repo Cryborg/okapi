@@ -244,7 +244,7 @@ fn the_leftovers_are_found_with_the_list_their_badge_shown_before_the_tab_opens(
     let sandbox = sandbox();
     let mut seen = SeenApps::default();
     seen.remember([SeenApp {
-        source: "snap".to_owned(),
+        source: okapi_store::PackageSource::Snap,
         id: "spotify".to_owned(),
         shown: "Spotify".to_owned(),
         names: vec!["spotify".to_owned()],
@@ -442,7 +442,7 @@ fn the_applications_of_a_whole_reading_are_remembered() {
         .iter()
         .find(|card| card.id == "org.gnome.Builder")
         .unwrap();
-    assert_eq!(builder.source, "flatpak");
+    assert_eq!(builder.source, okapi_store::PackageSource::Flatpak);
     assert!(builder.names.contains(&"Builder".to_owned()), "{builder:?}");
 }
 
@@ -853,7 +853,7 @@ fn snapd_s_copies_are_shown_named_never_under_nothing_found() {
     // the snap by lost.
     let mut seen = SeenApps::default();
     seen.remember([SeenApp {
-        source: "snap".to_owned(),
+        source: okapi_store::PackageSource::Snap,
         id: "firefox".to_owned(),
         shown: "Firefox".to_owned(),
         names: vec!["firefox".to_owned()],

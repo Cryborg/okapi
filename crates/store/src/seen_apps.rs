@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{StoreError, file};
+use crate::{PackageSource, StoreError, file};
 
 const SEEN_FILE: &str = "seen-apps.json";
 /// The format this Okapi reads.
@@ -24,8 +24,7 @@ const ENVELOPE_ROOM: usize = 1024;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct SeenApp {
-    /// `deb`, `snap` or `flatpak`.
-    pub source: String,
+    pub source: PackageSource,
     /// Its identifier in its source.
     pub id: String,
     /// As the menu showed it.
@@ -70,7 +69,7 @@ impl SeenApps {
 
     /// The card of the application `id` of `source`, if it was seen.
     #[must_use]
-    pub fn find(&self, source: &str, id: &str) -> Option<&SeenApp> {
+    pub fn find(&self, source: PackageSource, id: &str) -> Option<&SeenApp> {
         self.apps
             .iter()
             .find(|app| app.source == source && app.id == id)
@@ -188,7 +187,7 @@ mod tests {
 
     fn app(id: &str, names: &[&str], day: i64) -> SeenApp {
         SeenApp {
-            source: "snap".to_owned(),
+            source: PackageSource::Snap,
             id: id.to_owned(),
             shown: id.to_uppercase(),
             names: names.iter().map(|name| (*name).to_owned()).collect(),
@@ -205,11 +204,15 @@ mod tests {
         assert!(seen.remember([app("spotify", &["spotify", "spotify-client"], 12)]));
         assert!(!seen.remember([app("spotify", &["Spotify"], 11)]));
         assert_eq!(seen.apps().len(), 1);
-        let card = seen.find("snap", "spotify").unwrap();
+        let card = seen.find(PackageSource::Snap, "spotify").unwrap();
         assert_eq!(card.names, ["spotify", "Spotify", "spotify-client"]);
         assert_eq!(card.day, 12);
         assert_eq!(card.shown, "SPOTIFY");
-        assert_eq!(seen.find("flatpak", "spotify"), None, "by its source too");
+        assert_eq!(
+            seen.find(PackageSource::Flatpak, "spotify"),
+            None,
+            "by its source too"
+        );
     }
 
     #[test]
@@ -220,7 +223,7 @@ mod tests {
         names.insert(0, &long);
         let mut seen = SeenApps::default();
         seen.remember([app("x", &names, 1)]);
-        let card = seen.find("snap", "x").unwrap();
+        let card = seen.find(PackageSource::Snap, "x").unwrap();
         assert_eq!(card.names.len(), MOST_NAMES);
         assert!(!card.names.contains(&long));
     }
@@ -234,7 +237,7 @@ mod tests {
         let mut seen = SeenApps::default();
         seen.remember((0..6_000).map(|index| {
             SeenApp {
-                source: "flatpak".to_owned(),
+                source: PackageSource::Flatpak,
                 id: format!("{index:0>120}"),
                 shown: longest.clone(),
                 names: (0..MOST_NAMES)
@@ -251,11 +254,12 @@ mod tests {
         let back = SeenApps::load(directory.path()).unwrap();
         assert!(back.apps().len() < 6_000);
         assert!(
-            back.find("flatpak", &format!("{:0>120}", 5_999)).is_some(),
+            back.find(PackageSource::Flatpak, &format!("{:0>120}", 5_999))
+                .is_some(),
             "the most recent kept"
         );
         assert_eq!(
-            back.find("flatpak", &format!("{:0>120}", 0)),
+            back.find(PackageSource::Flatpak, &format!("{:0>120}", 0)),
             None,
             "the oldest gone"
         );

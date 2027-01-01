@@ -24,7 +24,7 @@ use okapi_tools::apps::leftovers::{
 use okapi_tools::apps::snapshots::{Copies, CopyId, CopyReport, Forgot};
 use slint::{ComponentHandle as _, ModelRc, VecModel};
 
-use super::{AppsScreen, check_state, source_key, toggle_all};
+use super::{AppsScreen, check_state, kept_source, toggle_all};
 use crate::cleaner::Problem;
 use crate::shown::{from_home, shown, size};
 use crate::ui;
@@ -622,7 +622,7 @@ impl AppsScreen {
 /// The name a snap or flatpak `name` of `source` is shown by: the one Okapi
 /// saw it installed with, else its own; and whether Okapi saw it.
 pub(super) fn shown_name(seen: &SeenApps, source: Source, name: &str) -> (String, bool) {
-    let card = seen.find(source_key(source), name);
+    let card = seen.find(kept_source(source), name);
     let shown = card
         .map(|card| card.shown.as_str())
         .filter(|shown| !shown.is_empty())

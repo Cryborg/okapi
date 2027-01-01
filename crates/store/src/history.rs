@@ -478,7 +478,7 @@ impl UninstallPart {
     }
 }
 
-/// Who removed an application, or updated packages.
+/// Where an application or a package comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PackageSource {

@@ -111,12 +111,12 @@ fn toggle_all(ranks: BTreeSet<usize>, checked: &mut BTreeSet<usize>) {
     }
 }
 
-/// How the applications seen name `source`: written and read by this key.
-const fn source_key(source: Source) -> &'static str {
+/// `source`, as the store names it.
+const fn kept_source(source: Source) -> PackageSource {
     match source {
-        Source::Deb => "deb",
-        Source::Snap => "snap",
-        Source::Flatpak => "flatpak",
+        Source::Deb => PackageSource::Deb,
+        Source::Snap => PackageSource::Snap,
+        Source::Flatpak => PackageSource::Flatpak,
     }
 }
 
@@ -126,7 +126,6 @@ const SECONDS_PER_DAY: i64 = 86_400;
 /// What Okapi keeps of `app`, seen installed on `day`: the names a folder it
 /// left may bear.
 fn seen_app(app: &okapi_tools::apps::App, day: i64) -> okapi_store::SeenApp {
-    let source = source_key(app.source);
     // A flatpak's id ends with the application's own name (`org.gimp.GIMP`).
     let last = (app.source == Source::Flatpak)
         .then(|| app.id.rsplit('.').next().map(str::to_owned))
@@ -137,7 +136,7 @@ fn seen_app(app: &okapi_tools::apps::App, day: i64) -> okapi_store::SeenApp {
         .chain(app.aliases.iter().cloned())
         .collect();
     okapi_store::SeenApp {
-        source: source.to_owned(),
+        source: kept_source(app.source),
         id: app.id.clone(),
         shown: app.name.clone(),
         names,
@@ -1326,11 +1325,7 @@ impl AppsScreen {
             );
             let entry = UninstallEntry {
                 time: now.as_second(),
-                source: match target.source() {
-                    Source::Deb => PackageSource::Deb,
-                    Source::Snap => PackageSource::Snap,
-                    Source::Flatpak => PackageSource::Flatpak,
-                },
+                source: kept_source(target.source()),
                 name: operation.name.clone(),
                 // What went is known once removed: `went` writes it.
                 packages: Vec::new(),

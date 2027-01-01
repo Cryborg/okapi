@@ -45,8 +45,8 @@ pub use mounts::{Device, Mount, MountClass, MountList, media_folder, mounts};
 pub use processes::{Process, ProcessList, lineage_cgroups, processes};
 pub use space::{Space, space};
 pub use system::{
-    CpuTimes, DesktopSession, cpu_times, desktop_session, distribution, distribution_id,
-    distribution_name, kernel_release, load_average, uptime,
+    CpuTimes, DesktopSession, cpu_times, desktop_session, distribution, distribution_name,
+    kernel_release, load_average, uptime,
 };
 pub use units::{SCOPE_SUFFIX, desktop_id, scope_snap};
 

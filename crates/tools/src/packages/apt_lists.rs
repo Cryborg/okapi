@@ -10,7 +10,7 @@ use std::path::Path;
 pub const LISTS: &str = "/var/lib/apt/lists";
 /// How the names of an archive's `Release` file end, after what all the
 /// names of its files start with.
-const RELEASES: [&str; 2] = ["InRelease", "Release"];
+pub(super) const RELEASES: [&str; 2] = ["InRelease", "Release"];
 const PACKAGES: &str = "_Packages";
 /// How the name of a list kept compressed goes on (`_Packages.lz4`,
 /// `Acquire::GzipIndexes`).

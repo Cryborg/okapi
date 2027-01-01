@@ -672,7 +672,7 @@ impl Worker {
         let readers = &self.readers;
         let language = self.language;
         let names = &mut self.names;
-        let reading = read(&mut |identifier| {
+        read(&mut |identifier| {
             names.name(identifier, now, |identifier| {
                 (readers.application_name)(identifier, language)
                     .inspect_err(|error| {
@@ -683,9 +683,7 @@ impl Worker {
                     .ok()
                     .flatten()
             })
-        });
-        self.names.end_reading();
-        reading
+        })
     }
 
     fn read_processor(&mut self) -> Result<ProcessorReading, Unavailable> {

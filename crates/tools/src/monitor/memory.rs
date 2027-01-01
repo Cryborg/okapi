@@ -12,8 +12,6 @@ const TOP_APPLICATIONS: usize = 10;
 /// An application without a `.desktop` file is looked for again after this,
 /// in case one was installed since.
 const DESKTOP_RECHECK: Duration = Duration::from_mins(10);
-/// A name not met for this many readings is forgotten.
-const FORGET_AFTER: u64 = 10;
 
 /// The name of an application, as the interface shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -169,14 +167,12 @@ pub(crate) fn uses(
 #[derive(Debug, Default)]
 pub(crate) struct DesktopNames {
     entries: HashMap<String, Entry>,
-    reading: u64,
 }
 
 #[derive(Debug)]
 struct Entry {
     name: Option<String>,
     looked_up: Instant,
-    seen: u64,
 }
 
 impl DesktopNames {
@@ -189,11 +185,9 @@ impl DesktopNames {
         now: Instant,
         lookup: impl FnOnce(&str) -> Option<String>,
     ) -> Option<String> {
-        let reading = self.reading;
-        if let Some(entry) = self.entries.get_mut(identifier)
+        if let Some(entry) = self.entries.get(identifier)
             && (entry.name.is_some() || now.duration_since(entry.looked_up) < DESKTOP_RECHECK)
         {
-            entry.seen = reading;
             return entry.name.clone();
         }
         let name = lookup(identifier);
@@ -202,18 +196,9 @@ impl DesktopNames {
             Entry {
                 name: name.clone(),
                 looked_up: now,
-                seen: reading,
             },
         );
         name
-    }
-
-    /// Ends a reading: names not met for [`FORGET_AFTER`] readings go.
-    pub(crate) fn end_reading(&mut self) {
-        let reading = self.reading;
-        self.entries
-            .retain(|_, entry| entry.seen + FORGET_AFTER > reading);
-        self.reading += 1;
     }
 }
 
@@ -419,34 +404,5 @@ mod tests {
         assert_eq!(lookups.get(), 2);
         names.name("org.example.Tool", start + DESKTOP_RECHECK, lookup);
         assert_eq!(lookups.get(), 3, "an absence is looked up again");
-    }
-
-    #[test]
-    fn a_name_long_unmet_is_forgotten_and_one_met_kept() {
-        let start = Instant::now();
-        let mut names = DesktopNames::default();
-        let lookups = Cell::new(0);
-        let lookup = |identifier: &str| {
-            lookups.set(lookups.get() + 1);
-            desktop(identifier)
-        };
-        names.name("firefox_firefox", start, lookup);
-        names.name("google-chrome", start, lookup);
-        // Chrome met at every reading; Firefox in the first one only, then
-        // kept one reading short of the limit...
-        for _ in 0..FORGET_AFTER {
-            names.name("google-chrome", start, lookup);
-            names.end_reading();
-        }
-        names.name("firefox_firefox", start, lookup);
-        assert_eq!(lookups.get(), 2, "not yet forgotten");
-        for _ in 0..=FORGET_AFTER {
-            names.name("google-chrome", start, lookup);
-            names.end_reading();
-        }
-        names.name("google-chrome", start, lookup);
-        assert_eq!(lookups.get(), 2, "met all along: kept");
-        names.name("firefox_firefox", start, lookup);
-        assert_eq!(lookups.get(), 3, "unmet too long: looked up again");
     }
 }

@@ -24,7 +24,7 @@ use super::install::{Outcome, Target, outcome, retriable, why_shown};
 
 use super::*;
 use crate::cleaner::Seams;
-use crate::cleaner::tests::{button, seams_never_scanning, shows};
+use crate::cleaner::tests::{button, press, seams_never_scanning, shows};
 
 /// How long a test waits for a search: a fault fails, it never hangs.
 const WAIT: Duration = Duration::from_secs(20);
@@ -2907,4 +2907,37 @@ fn checking_again_during_an_installation_leaves_the_updates_to_it() {
     go.send(()).unwrap();
     installed(&window);
     assert_eq!(updates_card(&window), "Mises à jour, bon, À jour");
+}
+
+#[test]
+fn the_page_scrolls_with_the_keyboard() {
+    use slint::platform::Key;
+
+    let fake = Arc::new(Fake {
+        system: eight,
+        ..Fake::default()
+    });
+    let window = on_updates(&fake);
+    read(&window);
+    // Too low for the page.
+    window
+        .window()
+        .set_size(slint::PhysicalSize::new(1280, 300));
+    slint::platform::update_timers_and_animations();
+    let top = || {
+        button(&window, "Rechercher maintenant")
+            .absolute_position()
+            .y
+    };
+    let before = top();
+    // The page comes after every stop of the sidebar.
+    for _ in 0..40 {
+        press(&window, Key::Tab);
+        press(&window, Key::PageDown);
+        slint::platform::update_timers_and_animations();
+        if top() < before {
+            return;
+        }
+    }
+    panic!("the page never scrolled");
 }

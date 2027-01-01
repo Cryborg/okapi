@@ -59,14 +59,6 @@ export global OldWords {
             : kind == OldCardKind.snaps ? @image-url("../assets/icons/history.svg")
             : @image-url("../assets/icons/package.svg")
     }
-
-    pure public function interrupted() -> string {
-        @tr("Une installation précédente a été interrompue. Elle doit être terminée avant toute autre : lancez « sudo dpkg --configure -a » dans un terminal.")
-    }
-
-    pure public function busy() -> string {
-        @tr("Une autre installation est en cours. Réessayez dans un moment.")
-    }
 }
 
 // One old version, ticked by a click, Space or Return.
@@ -372,8 +364,8 @@ export component OldVersionsView inherits VerticalLayout {
     spacing: Theme.spacing-l;
     if OldVersions.debs != OldDebs.read: Banner {
         warning: true;
-        text: OldVersions.debs == OldDebs.interrupted ? OldWords.interrupted()
-            : OldVersions.debs == OldDebs.busy ? OldWords.busy()
+        text: OldVersions.debs == OldDebs.interrupted ? Words.install-interrupted()
+            : OldVersions.debs == OldDebs.busy ? Words.install-busy()
             : @tr("Les paquets devenus inutiles n'ont pas pu être cherchés. Le détail est dans le journal.");
     }
     if OldVersions.snaps-unread: Banner {
@@ -391,7 +383,7 @@ export component OldVersionsView inherits VerticalLayout {
     if OldVersions.outcome != OldOutcome.none: Banner {
         warning: OldVersions.outcome != OldOutcome.done || OldVersions.unrecorded || OldVersions.unpruned || OldVersions.also-removed != "";
         text: (OldVersions.outcome == OldOutcome.done
-                ? (OldVersions.removed == 1 ? @tr("Un élément retiré.") : @tr("{} éléments retirés.", OldVersions.removed))
+                ? @tr("Un élément retiré." | "{n} éléments retirés." % OldVersions.removed)
             : OldVersions.outcome == OldOutcome.partly ? @tr("Retirés : {}. Gardés : {}. Le détail est dans le journal.", OldVersions.removed, OldVersions.kept)
             : OldVersions.outcome == OldOutcome.refused ? @tr("Rien n'a été retiré : les droits n'ont pas été donnés.")
             : OldVersions.outcome == OldOutcome.interrupted ? @tr("Le retrait s'est interrompu : la liste relue montre ce qui reste. Le détail est dans le journal.")
@@ -606,11 +598,10 @@ export component OldVersionsConfirm inherits ModalFrame {
     property <bool> titled: root.ready || OldVersions.ask == OldAsk.refused || OldVersions.ask == OldAsk.unfinished;
     property <string> said: OldVersions.ask == OldAsk.refused ? @tr("Le système retirerait aussi des paquets utiles.")
         : OldVersions.ask == OldAsk.unfinished ? @tr("Une installation est restée inachevée.")
-        : OldVersions.ask == OldAsk.interrupted ? OldWords.interrupted()
-        : OldVersions.ask == OldAsk.busy ? OldWords.busy()
+        : OldVersions.ask == OldAsk.interrupted ? Words.install-interrupted()
+        : OldVersions.ask == OldAsk.busy ? Words.install-busy()
         : OldVersions.ask == OldAsk.failed ? @tr("Les paquets n'ont pas pu être vérifiés. Rien n'a été modifié. Le détail est dans le journal.")
-        : OldVersions.going.length == 1 ? @tr("Retirer un élément ?")
-        : @tr("Retirer {} éléments ?", OldVersions.going.length);
+        : @tr("Retirer un élément ?" | "Retirer {n} éléments ?" % OldVersions.going.length);
     label: root.checking ? @tr("Vérification…") : root.said;
     escaped => {
         OldVersions.cancel();

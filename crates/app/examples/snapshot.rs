@@ -2467,12 +2467,7 @@ fn apps_old_asked(app: &ui::AppWindow, window: &MinimalSoftwareWindow, screen: &
         // `changed` handlers run on the next turns of the event loop.
         slint::platform::update_timers_and_animations();
         slint::platform::update_timers_and_animations();
-        window.draw_if_needed(|renderer| {
-            let size = window.size();
-            let mut pixels =
-                vec![PremultipliedRgbaColor::default(); (size.width * size.height) as usize];
-            renderer.render(&mut pixels, size.width as usize);
-        });
+        draw(window);
     }
     window.request_redraw();
 }
@@ -4108,7 +4103,7 @@ fn main() {
         "results-by-hand" => results_of(&app, language, &[ui::RowNote::ByHand]),
         "results-kinds" => results_kinds(&app, language),
         "results-app-outdated" => results_app_outdated(&app, language),
-        "browser" => browser(&app, language),
+        "browser" | "browser-closing" => browser(&app, language),
         "confirm" | "confirm-risks" => confirmation(&app, screen == "confirm-risks", language),
         "receipt" => receipt(&app),
         "choosing" => choosing(&app),
@@ -4195,6 +4190,17 @@ fn once_shown(
         }
         slint::platform::update_timers_and_animations();
     }
+    if screen == "browser-closing" {
+        // Asked first, as in the interface: the dialog grows while open.
+        app.global::<ui::Cleaner>()
+            .set_browser_step(ui::BrowserStep::Closing);
+        // What the dialog gained is laid out once drawn, and the dialog
+        // grows on a turn of the event loop after.
+        draw(window);
+        slint::platform::update_timers_and_animations();
+        slint::platform::update_timers_and_animations();
+        window.request_redraw();
+    }
     if screen == "disk-result-keys" {
         // Ended, the keyboard on the name cut short.
         disk(app, ui::DiskStep::Result, language);
@@ -4254,6 +4260,17 @@ fn once_shown(
         slint::platform::update_timers_and_animations();
         slint::platform::update_timers_and_animations();
     }
+}
+
+/// A frame of `window`, thrown away: what the interface only lays out once
+/// drawn is then laid out.
+fn draw(window: &MinimalSoftwareWindow) {
+    window.draw_if_needed(|renderer| {
+        let size = window.size();
+        let mut pixels =
+            vec![PremultipliedRgbaColor::default(); (size.width * size.height) as usize];
+        renderer.render(&mut pixels, size.width as usize);
+    });
 }
 
 /// Draws `window`, of `width` by `height` pixels, into the PNG file `out`.

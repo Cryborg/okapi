@@ -266,7 +266,7 @@ global ProtectionWords {
     }
 
     pure public function ports(line: AccessLine) -> string {
-        line.port-count == 1 ? @tr("port {}", line.ports) : @tr("ports {}", line.ports)
+        @tr("port {}" | "ports {}" % line.port-count, line.ports)
     }
 
     pure public function reach(from-network: bool) -> string {

@@ -437,7 +437,7 @@ component DownloadsConfirmation inherits ModalFrame {
         font-weight: Theme.weight-semibold;
     }
     Detail {
-        text: @tr("{}. La place est libérée quand la corbeille est vidée.", Words.size(Downloads.chosen-size));
+        text: Words.freed-when-emptied-after(Words.size(Downloads.chosen-size));
         color: Theme.text;
     }
     Rectangle {
@@ -855,7 +855,7 @@ component DownloadsReceipt inherits VerticalLayout {
                 }
                 Detail {
                     text: Downloads.moved == 0 ? DashboardWords.moment-first(Downloads.trashed-at)
-                        : @tr("{}. La place est libérée quand la corbeille est vidée.", DashboardWords.moment-first(Downloads.trashed-at));
+                        : Words.freed-when-emptied-after(DashboardWords.moment-first(Downloads.trashed-at));
                 }
             }
         }

@@ -21,7 +21,7 @@ use okapi_engine::{
 use okapi_rules::{CleanupAction, Language, Os, RuleSet, TemplateVariables};
 use okapi_store::{LastAnalysis, Settings};
 use okapi_tools::docker::Access;
-use slint::{ComponentHandle as _, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle as _, Model as _, ModelRc, SharedString, VecModel};
 
 use okapi_helper::{Operation, Reply};
 
@@ -525,6 +525,18 @@ impl ScanView {
     pub fn progress(&self) -> f32 {
         ratio(self.roots_done, self.total, self.planned)
     }
+}
+
+/// No line of the results.
+const NO_ROW: i32 = -1;
+
+/// The first line after `from`, going by `step`, whose box takes the
+/// keyboard: neither folded away nor out of reach.
+fn row_beside(rows: &VecModel<ui::ResultRow>, from: i32, step: i32) -> i32 {
+    std::iter::successors(from.checked_add(step), |row| row.checked_add(step))
+        .map_while(|row| Some((row, rows.row_data(usize::try_from(row).ok()?)?)))
+        .find(|(_, line)| !line.hidden && line.enabled)
+        .map_or(NO_ROW, |(row, _)| row)
 }
 
 /// `done` of `total`, from 0 to 1; nothing to do is done once `planned`.
@@ -1167,6 +1179,8 @@ impl CleanerScreen {
             }
         };
         cleaner.on_toggle(on_row(Self::toggle));
+        let results = Rc::clone(&screen.0.borrow().result_model);
+        cleaner.on_result_beside(move |from, step| row_beside(&results, from, step));
         cleaner.on_analyze(on(Self::analyze));
         cleaner.on_cancel(on(Self::cancel));
         cleaner.on_choose_again(on(Self::back_to_choosing));

@@ -997,7 +997,7 @@ component DuplicateConfirmation inherits ModalFrame {
         font-weight: Theme.weight-semibold;
     }
     Detail {
-        text: @tr("Fichiers : {} ({}). La place ne sera libérée qu'en vidant la corbeille.", Duplicates.chosen-files, Words.size(Duplicates.chosen-size));
+        text: Words.freed-when-emptied-after(@tr("Fichiers : {} ({})", Duplicates.chosen-files, Words.size(Duplicates.chosen-size)));
         color: Theme.text;
     }
     Detail {
@@ -1163,7 +1163,7 @@ component DuplicateResult inherits VerticalLayout {
                 HorizontalLayout {
                     spacing: Theme.spacing-s;
                     Detail {
-                        text: @tr("Choisi");
+                        text: @tr("Choisi :");
                         vertical-alignment: center;
                     }
                     Text {
@@ -1238,7 +1238,7 @@ component DuplicateReceipt inherits VerticalLayout {
             }
         }
         if Duplicates.moved-files > 0: Banner {
-            text: @tr("La place sera libérée quand vous viderez la corbeille.");
+            text: Words.freed-when-emptied();
         }
         if Duplicates.kept.length > 0: KeptCard {
             kept: Duplicates.kept;

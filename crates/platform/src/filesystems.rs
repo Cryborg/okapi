@@ -37,8 +37,7 @@ pub fn filesystem_may_alias(filesystem: &str) -> bool {
 }
 
 /// Whether the filesystem `filesystem` is reached over the network.
-#[must_use]
-pub fn filesystem_is_network(filesystem: &str) -> bool {
+pub(crate) fn filesystem_is_network(filesystem: &str) -> bool {
     NETWORK_FILESYSTEMS.contains(&filesystem)
 }
 

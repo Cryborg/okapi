@@ -11,7 +11,7 @@ from __future__ import annotations
 import shlex
 
 from okapivm import apps, common, config
-from okapivm.bench import GUEST_PACKAGE, WAYLAND_DISPLAY, Bench
+from okapivm.bench import GUEST_PACKAGE, Bench
 
 from scenarios import cleaner_admin
 
@@ -60,7 +60,7 @@ def removed_by_okapi(bench: Bench, installed: list[str]) -> None:
     """From its own Applications page, started in a scope as GNOME starts it."""
     bench.set_elevation(common.Elevation.WITHOUT_PASSWORD, config.UNINSTALL_ACTIONS)
     scope = common.scope_unit(config.DESKTOP_ENTRY_SOURCE.stem)
-    common.open_in_scope(bench, scope, [f"{config.GUEST_BINARIES}/okapi-app"], {"WAYLAND_DISPLAY": WAYLAND_DISPLAY})
+    common.open_in_scope(bench, scope, [f"{config.GUEST_BINARIES}/okapi-app"], bench.desktop.display)
     bench.ui.wait(role="frame", timeout=60)
     apps.open_page(bench)
     apps.uninstall(bench, SHOWN_NAME)

@@ -7,12 +7,15 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from .desktop import CINNAMON, GNOME, PLASMA, Desktop
+
 WORKSPACE = Path(__file__).resolve().parents[3]
 BENCH = WORKSPACE / "tools" / "vm"
 SCENARIOS = BENCH / "scenarios"
 GUEST_DRIVER = BENCH / "guest" / "atspi_driver.py"
 GUEST_FAKE_BROWSER = BENCH / "guest" / "fake_browser.py"
 PROVISION_SOURCE = BENCH / "guest" / "provision.sh"
+MINT_INSTALL_SOURCE = BENCH / "guest" / "mint_install.py"
 WINDOWS_GUEST = BENCH / "guest" / "windows"
 ACCOUNTS_FILE = BENCH / "test-accounts.env"
 INSTALL_HELPER_SCRIPT = WORKSPACE / "packaging" / "linux" / "install-helper.sh"
@@ -20,7 +23,7 @@ POLICY_SOURCE = WORKSPACE / "packaging" / "linux" / "io.github.cryborg.okapi.pol
 DESKTOP_ENTRY_SOURCE = WORKSPACE / "packaging" / "linux" / "io.github.cryborg.Okapi.desktop"
 ICON_SOURCE = WORKSPACE / "crates" / "app" / "assets" / "okapi-icon.svg"
 
-# What a scenario's tag asks of the system: snapd, which Debian leaves out.
+# What a scenario's tag asks of the system: snapd, which Debian leaves out and Mint forbids.
 SNAP_TAG = "snap"
 # `/boot` on a partition of its own, which can be filled without the system's.
 BOOT_PARTITION_TAG = "boot-partition"
@@ -30,7 +33,7 @@ SMART_SIMULATION_TAG = "smart-simulation"
 
 @dataclass(frozen=True)
 class System:
-    """A system the bench makes machines of, from its dated cloud image."""
+    """A system the bench makes machines of, from its dated cloud image or its live ISO."""
 
     name: str
     # The directory that publishes the image and its checksums.
@@ -41,12 +44,15 @@ class System:
     digest: str
     # The file of APT's sources that names the distribution's own repositories.
     apt_sources: str
+    desktop: Desktop = GNOME
+    # The image is an ISO whose live session installs the system: see `live.py`.
+    is_live: bool = False
     # How `uname -r` ends, and the package that brings the newest kernel.
-    kernel_flavour: str
-    kernel_metapackage: str
+    kernel_flavour: str = "-generic"
+    kernel_metapackage: str = "linux-virtual"
     # A database server of its archive, and the service it installs.
-    database_package: str
-    database_unit: str
+    database_package: str = "mysql-server"
+    database_unit: str = "mysql.service"
     # The host's build of Okapi runs there: the host's glibc or a newer one.
     runs_host_build: bool = False
     # The portal draws the folder chooser itself; elsewhere Files draws it.
@@ -69,10 +75,17 @@ SYSTEMS = {
             sums_name="SHA256SUMS",
             digest="sha256",
             apt_sources="ubuntu.sources",
-            kernel_flavour="-generic",
-            kernel_metapackage="linux-virtual",
-            database_package="mysql-server",
-            database_unit="mysql.service",
+            runs_host_build=True,
+            gives_held_updates=True,
+        ),
+        System(
+            name="kubuntu-26.04",
+            image_url="https://cloud-images.ubuntu.com/releases/resolute/release-20261108",
+            image_name="ubuntu-26.04-server-cloudimg-amd64.img",
+            sums_name="SHA256SUMS",
+            digest="sha256",
+            apt_sources="ubuntu.sources",
+            desktop=PLASMA,
             runs_host_build=True,
             gives_held_updates=True,
         ),
@@ -83,10 +96,6 @@ SYSTEMS = {
             sums_name="SHA256SUMS",
             digest="sha256",
             apt_sources="ubuntu.sources",
-            kernel_flavour="-generic",
-            kernel_metapackage="linux-virtual",
-            database_package="mysql-server",
-            database_unit="mysql.service",
             portal_draws_chooser=True,
             lacks=frozenset({SMART_SIMULATION_TAG}),
         ),
@@ -104,6 +113,18 @@ SYSTEMS = {
             database_unit="mariadb.service",
             stamps_each_download=False,
             lacks=frozenset({SNAP_TAG, BOOT_PARTITION_TAG, SMART_SIMULATION_TAG}),
+        ),
+        System(
+            name="mint-27",
+            image_url="https://mirrors.edge.kernel.org/linuxmint/stable/27",
+            image_name="linuxmint-27-cinnamon-64bit.iso",
+            sums_name="sha256sum.txt",
+            digest="sha256",
+            apt_sources="official-package-repositories.sources",
+            desktop=CINNAMON,
+            is_live=True,
+            runs_host_build=True,
+            lacks=frozenset({SNAP_TAG}),
         ),
     )
 }

@@ -450,7 +450,7 @@ impl ScanView {
                     row.planned = roots.get(&row.category).copied().unwrap_or_default();
                 }
             }
-            Progress::Walking { path, issues, .. } => {
+            Progress::Walking { path, issues } => {
                 self.path = Some(path);
                 self.issues = issues;
             }
@@ -2456,8 +2456,6 @@ pub mod tests {
         );
         view.apply(Progress::Walking {
             path: PathBuf::from("/data/x"),
-            entries_seen: 1024,
-            found_bytes: 1,
             issues: 2,
         });
         assert_eq!(view.path.as_deref(), Some(std::path::Path::new("/data/x")));
@@ -3363,8 +3361,6 @@ pub mod tests {
             },
             Progress::Walking {
                 path: PathBuf::from("/okapi-test/walked"),
-                entries_seen: 1024,
-                found_bytes: 0,
                 issues: 0,
             },
             Progress::RootDone {

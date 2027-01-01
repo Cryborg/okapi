@@ -3,7 +3,7 @@
 //! it goes, and so is another copy of its group, not asked for, which must
 //! still be there unchanged (invariant 7).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::path::Path;
 
@@ -160,12 +160,6 @@ pub(crate) fn trash_dated(
     if user.is_none() {
         tracing::warn!("the user is unknown: no copy surely keeps another");
     }
-    let mut asked_in_group: BTreeMap<usize, usize> = BTreeMap::new();
-    for id in &ids {
-        if let Some(group) = report.group_of(*id) {
-            *asked_in_group.entry(group).or_default() += 1;
-        }
-    }
     let mover = Mover {
         report,
         asked: &asked,
@@ -183,10 +177,7 @@ pub(crate) fn trash_dated(
                     result: TrashResult::Kept(KeepReason::UnknownCopy),
                 },
                 Some((group, copy)) => {
-                    let whole = report
-                        .group_of(id)
-                        .and_then(|index| asked_in_group.get(&index))
-                        .is_some_and(|&count| count >= group.copies().len());
+                    let whole = group.copies().iter().all(|copy| asked.contains(&copy.id()));
                     let result = if !supported {
                         TrashResult::Kept(KeepReason::UnsupportedSystem)
                     } else if whole {

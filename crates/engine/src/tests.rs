@@ -316,7 +316,7 @@ fn a_settled_directory_is_one_entry_and_a_busy_one_is_opened() {
         .find(|item| item.kind() == EntryKind::Directory)
         .unwrap();
     assert_eq!(settled.size(), 30);
-    assert_eq!(report.stats().recent(), 1);
+    assert_eq!(report.stats().recent, 1);
 }
 
 #[test]
@@ -356,7 +356,7 @@ fn an_empty_directory_is_judged_by_its_own_date() {
     let rule = target_at(&root);
     let report = Run::new(&fixture, vec![RuleEntry::Target(&rule)]).scan();
     assert_eq!(offered_paths(&report), [old]);
-    assert_eq!(report.stats().recent(), 1);
+    assert_eq!(report.stats().recent, 1);
 }
 
 #[test]
@@ -430,8 +430,8 @@ fn links_sockets_and_their_parents_are_held_back() {
             fixture.path("data/with-link/old"),
         ]
     );
-    assert_eq!(report.stats().links(), 3);
-    assert_eq!(report.stats().special_files(), 1);
+    assert_eq!(report.stats().links, 3);
+    assert_eq!(report.stats().special_files, 1);
 }
 
 #[cfg(unix)]
@@ -474,7 +474,7 @@ fn child_subdirectories_are_reached_without_following_links() {
     ));
     let report = Run::new(&fixture, vec![RuleEntry::Target(&rule)]).scan();
     assert_eq!(offered_paths(&report), [fixture.path("apps/one/cache/old")]);
-    assert_eq!(report.stats().links(), 2);
+    assert_eq!(report.stats().links, 2);
 }
 
 #[test]
@@ -503,7 +503,7 @@ fn exclusions_hold_entries_and_roots_back() {
     run.options = fixture.options(exclusions);
     let report = run.scan();
     assert_eq!(offered_paths(&report), [fixture.path("data/mixed/old")]);
-    assert_eq!(report.stats().excluded(), 2);
+    assert_eq!(report.stats().excluded, 2);
     assert!(
         report.issues().iter().any(
             |issue| matches!(issue, ScanIssue::Excluded { path, .. } if *path == excluded_root)
@@ -527,7 +527,7 @@ fn a_protected_name_keeps_its_directory_open() {
         offered_paths(&report),
         [fixture.path("logs/archive/old.txt")]
     );
-    assert_eq!(report.stats().protected_names(), 1);
+    assert_eq!(report.stats().protected_names, 1);
 }
 
 #[test]
@@ -576,7 +576,7 @@ fn the_system_temporary_directory_is_walked_around_the_users_under_pam_tmpdir() 
     let report = run.scan();
     assert_eq!(offered_paths(&report), std::slice::from_ref(&old));
     assert_eq!(
-        report.stats().reserved_directories(),
+        report.stats().reserved_directories,
         1,
         "/tmp/user, walked around"
     );
@@ -691,7 +691,7 @@ fn a_variable_directory_met_below_a_root_is_never_entered() {
     run.variables = fixture.variables(&[(Variable::Home, "home/guest")]);
     let report = run.scan();
     assert_eq!(offered_paths(&report), [fixture.path("data/free")]);
-    assert_eq!(report.stats().reserved_directories(), 1);
+    assert_eq!(report.stats().reserved_directories, 1);
 }
 
 /// The modification date that marks a directory as mounted from elsewhere,
@@ -721,7 +721,7 @@ fn nothing_on_another_filesystem_is_entered() {
     run.readers.identity = other_device_when_marked;
     let report = run.scan();
     assert_eq!(offered_paths(&report), [fixture.path("data/top")]);
-    assert_eq!(report.stats().other_filesystems(), 1);
+    assert_eq!(report.stats().other_filesystems, 1);
 }
 
 #[test]
@@ -754,7 +754,7 @@ fn another_scan_root_below_a_root_keeps_its_own_entries() {
     assert_eq!(outer_group.items()[0].path(), fixture.path("logs/other"));
     assert_eq!(outer_group.items().len(), 1);
     assert_eq!(inner_group.items()[0].path(), fixture.path("logs/app/old"));
-    assert_eq!(report.stats().reserved_directories(), 1);
+    assert_eq!(report.stats().reserved_directories, 1);
 }
 
 #[test]
@@ -861,7 +861,7 @@ fn a_root_that_keeps_hard_linked_files_offers_only_files_of_one_name() {
         ]
     );
     assert_eq!(report.total_size(), 3 + 7 + 13 + 17);
-    assert_eq!(report.stats().hard_linked(), 2);
+    assert_eq!(report.stats().hard_linked, 2);
 
     let plain = target_at(&root);
     let report = Run::new(&fixture, vec![RuleEntry::Target(&plain)]).scan();
@@ -875,7 +875,7 @@ fn a_root_that_keeps_hard_linked_files_offers_only_files_of_one_name() {
         ],
         "any other root offers them"
     );
-    assert_eq!(report.stats().hard_linked(), 0);
+    assert_eq!(report.stats().hard_linked, 0);
 }
 
 #[test]
@@ -1453,7 +1453,7 @@ fn single_files_are_checked_like_roots() {
     let report = run.scan();
     assert_eq!(offered_paths(&report), std::slice::from_ref(&old));
     assert_eq!(report.groups()[0].items()[0].root(), old);
-    assert_eq!(report.stats().recent(), 1);
+    assert_eq!(report.stats().recent, 1);
     assert!(
         report
             .issues()
@@ -1592,8 +1592,8 @@ fn a_held_back_directory_keeps_its_parent_open() {
         );
         assert!(offered.contains(&parent.join("old")), "{name}");
     }
-    assert_eq!(report.stats().other_filesystems(), 1);
-    assert_eq!(report.stats().reserved_directories(), 2);
+    assert_eq!(report.stats().other_filesystems, 1);
+    assert_eq!(report.stats().reserved_directories, 2);
 }
 
 #[test]
@@ -1612,7 +1612,7 @@ fn an_ancestor_of_a_variable_met_below_a_root_is_never_entered() {
     run.variables = fixture.variables(&[(Variable::Home, "real-home/guest")]);
     let report = run.scan();
     assert_eq!(offered_paths(&report), Vec::<PathBuf>::new());
-    assert_eq!(report.stats().reserved_directories(), 1);
+    assert_eq!(report.stats().reserved_directories, 1);
 }
 
 #[test]
@@ -1630,7 +1630,7 @@ fn a_recently_changed_directory_offers_its_old_entries_but_not_itself() {
             (fixture.path("data/extracting/old-2"), EntryKind::File),
         ]
     );
-    assert_eq!(report.stats().recent(), 1);
+    assert_eq!(report.stats().recent, 1);
 }
 
 #[test]
@@ -1645,7 +1645,7 @@ fn a_file_on_another_filesystem_is_held_back() {
     run.readers.identity = other_device_when_marked;
     let report = run.scan();
     assert_eq!(offered_paths(&report), [fixture.path("data/local")]);
-    assert_eq!(report.stats().other_filesystems(), 1);
+    assert_eq!(report.stats().other_filesystems, 1);
 }
 
 #[test]
@@ -1747,7 +1747,7 @@ fn unreadable_entries_and_roots_are_reported() {
         fs::set_permissions(fixture.path(locked), fs::Permissions::from_mode(0o755)).unwrap();
     }
     assert_eq!(offered_paths(&report), [fixture.path("data/parent/old")]);
-    assert_eq!(report.stats().unreadable(), 2);
+    assert_eq!(report.stats().unreadable, 2);
     let mut unreadable: Vec<(PathBuf, String)> = report
         .issues()
         .iter()
@@ -2044,7 +2044,7 @@ fn single_file_targets_report_exactly_what_held_them_back() {
         .unwrap();
     let report = run.scan();
     assert_eq!(offered_paths(&report), Vec::<PathBuf>::new());
-    assert_eq!(report.stats().protected_names(), 1);
+    assert_eq!(report.stats().protected_names, 1);
     assert!(matches!(
         report.issues(),
         [ScanIssue::UnsafeRoot {
@@ -2216,8 +2216,8 @@ fn a_bind_mounted_directory_or_file_keeps_its_parent_and_is_never_entered() {
             [old],
             "{bound}: neither its parent whole nor anything below it"
         );
-        assert_eq!(report.stats().other_filesystems(), 1, "{bound}");
-        assert_eq!(report.stats().unreadable(), 0, "{bound}");
+        assert_eq!(report.stats().other_filesystems, 1, "{bound}");
+        assert_eq!(report.stats().unreadable, 0, "{bound}");
         assert_eq!(report.issues(), &[], "{bound}");
     }
 }
@@ -2235,8 +2235,8 @@ fn a_mount_status_that_cannot_be_read_holds_back_and_is_counted_once() {
     run.readers.mount_root = mount_status_refused_when_marked;
     let report = run.scan();
     assert_eq!(offered_paths(&report), [old]);
-    assert_eq!(report.stats().unreadable(), 1);
-    assert_eq!(report.stats().other_filesystems(), 0);
+    assert_eq!(report.stats().unreadable, 1);
+    assert_eq!(report.stats().other_filesystems, 0);
     assert_eq!(report.issues(), &[], "counted, not reported twice");
 }
 
@@ -2253,8 +2253,8 @@ fn an_entry_gone_before_its_mount_status_is_read_is_not_counted() {
     run.readers.mount_root = gone_when_marked;
     let report = run.scan();
     assert_eq!(offered_paths(&report), [old], "nor its parent, whole");
-    assert_eq!(report.stats().unreadable(), 0);
-    assert_eq!(report.stats().other_filesystems(), 0);
+    assert_eq!(report.stats().unreadable, 0);
+    assert_eq!(report.stats().other_filesystems, 0);
 }
 
 #[test]
@@ -2281,7 +2281,7 @@ fn a_scan_root_that_is_a_mount_is_still_walked() {
     run.readers.mount_root = mount_root_when_marked;
     let report = run.scan();
     assert_eq!(offered_paths(&report), [old]);
-    assert_eq!(report.stats().other_filesystems(), 0);
+    assert_eq!(report.stats().other_filesystems, 0);
 }
 
 /// An expansion `apps/*/cache/data`, with an old file below `local` and
@@ -2310,7 +2310,7 @@ fn an_expansion_never_goes_through_a_bind_mount() {
             [fixture.path("apps/local/cache/data/old")],
             "{marked}"
         );
-        assert_eq!(report.stats().other_filesystems(), 1, "{marked}");
+        assert_eq!(report.stats().other_filesystems, 1, "{marked}");
         assert_eq!(report.issues(), &[], "{marked}");
     }
 }
@@ -2383,7 +2383,7 @@ fn a_bound_file_target_still_joins_the_rule_that_offers_the_same_file() {
             2,
             "one group, both rules"
         );
-        assert_eq!(report.stats().other_filesystems(), 1);
+        assert_eq!(report.stats().other_filesystems, 1);
     }
 }
 
@@ -2485,7 +2485,7 @@ fn an_expansion_base_that_is_a_mount_is_still_expanded() {
             fixture.path("apps/local/cache/data/old")
         ]
     );
-    assert_eq!(report.stats().other_filesystems(), 0);
+    assert_eq!(report.stats().other_filesystems, 0);
 }
 
 #[test]
@@ -2501,13 +2501,13 @@ fn an_expansion_reports_a_mount_status_it_cannot_read_and_skips_one_gone() {
         report.issues(),
         [ScanIssue::UnreadableRoot { path, .. }] if *path == fixture.path("apps/bound/cache")
     ));
-    assert_eq!(report.stats().other_filesystems(), 0);
+    assert_eq!(report.stats().other_filesystems, 0);
 
     run.readers.mount_root = gone_when_marked;
     let report = run.scan();
     assert_eq!(offered_paths(&report), std::slice::from_ref(&local));
     assert_eq!(report.issues(), &[]);
-    assert_eq!(report.stats().other_filesystems(), 0);
+    assert_eq!(report.stats().other_filesystems, 0);
 
     run.readers.mount_root = mount_root_unknown;
     assert_eq!(
@@ -2540,8 +2540,8 @@ fn an_expansion_leaves_another_device_without_reading_its_mount_status() {
     run.readers.mount_root = mount_status_refused_when_mounted;
     let report = run.scan();
     assert_eq!(report.issues(), &[], "its status was never asked for");
-    assert_eq!(report.stats().unreadable(), 0);
-    assert_eq!(report.stats().other_filesystems(), 1);
+    assert_eq!(report.stats().unreadable, 0);
+    assert_eq!(report.stats().other_filesystems, 1);
     assert_eq!(
         offered_paths(&report),
         [fixture.path("apps/local/cache/data/old")]
@@ -2563,7 +2563,7 @@ fn a_file_target_that_is_a_mount_root_is_not_offered() {
     let report = run.scan();
     assert_eq!(report.groups(), &[]);
     assert_eq!(report.issues(), &[]);
-    assert_eq!(report.stats().other_filesystems(), 1);
+    assert_eq!(report.stats().other_filesystems, 1);
 
     run.readers.mount_root = mount_status_refused_when_marked;
     let report = run.scan();
@@ -2572,13 +2572,13 @@ fn a_file_target_that_is_a_mount_root_is_not_offered() {
         report.issues(),
         [ScanIssue::UnreadableRoot { path, .. }] if *path == bound
     ));
-    assert_eq!(report.stats().other_filesystems(), 0);
+    assert_eq!(report.stats().other_filesystems, 0);
 
     run.readers.mount_root = gone_when_marked;
     let report = run.scan();
     assert_eq!(report.groups(), &[]);
     assert_eq!(report.issues(), &[]);
-    assert_eq!(report.stats().other_filesystems(), 0);
+    assert_eq!(report.stats().other_filesystems, 0);
 
     run.readers.mount_root = mount_root_unknown;
     assert_eq!(
@@ -2609,7 +2609,7 @@ fn an_expanded_subdirectory_on_another_filesystem_is_skipped() {
         offered_paths(&report),
         [fixture.path("apps/local/cache/old")]
     );
-    assert_eq!(report.stats().other_filesystems(), 1);
+    assert_eq!(report.stats().other_filesystems, 1);
 }
 
 #[test]
@@ -2661,7 +2661,7 @@ fn a_recent_subdirectory_keeps_its_old_parents_open() {
             fixture.path("data/a/old")
         ]
     );
-    assert_eq!(report.stats().recent(), 1);
+    assert_eq!(report.stats().recent, 1);
 }
 
 #[test]
@@ -2697,7 +2697,7 @@ fn a_file_set_back_in_time_is_still_recent_for_the_real_reader() {
     run.readers = Readers::SYSTEM;
     let report = run.scan();
     assert_eq!(offered_paths(&report), Vec::<PathBuf>::new());
-    assert_eq!(report.stats().recent(), 1);
+    assert_eq!(report.stats().recent, 1);
 }
 
 #[test]
@@ -2774,7 +2774,7 @@ fn child_subdirectories_of_several_segments_skip_files_and_absences_quietly() {
         offered_paths(&report),
         [fixture.path("apps/one/var/cache/old")]
     );
-    assert_eq!(report.stats().unreadable(), 0);
+    assert_eq!(report.stats().unreadable, 0);
     assert_eq!(report.issues(), &[]);
 }
 
@@ -2797,7 +2797,6 @@ fn a_group_names_its_rules_and_their_section() {
     .scan();
     let group = &report.groups()[0];
     assert_eq!(group.label().as_str(), "Tool Cache");
-    assert_eq!(group.rule_group().unwrap().as_str(), "Developer Tools");
     assert!(matches!(
         group.origins(),
         [crate::report::Origin::App { file: AppFile::Gaming, id }] if id.as_str() == "tool"
@@ -2824,7 +2823,7 @@ fn a_file_target_below_a_directory_root_is_offered_once() {
     )
     .scan();
     assert_eq!(offered_paths(&report), [file]);
-    assert_eq!(report.stats().reserved_directories(), 1);
+    assert_eq!(report.stats().reserved_directories, 1);
 }
 
 thread_local! {
@@ -2873,8 +2872,8 @@ fn a_subdirectory_replaced_after_its_judgment_is_counted_and_not_entered() {
     READS_BEFORE_SWAP.with(|reads| reads.set(1));
     let report = run.scan();
     assert_eq!(offered_paths(&report), [fixture.path("data/kept")]);
-    assert_eq!(report.stats().replaced(), 1);
-    assert_eq!(report.stats().unreadable(), 0);
+    assert_eq!(report.stats().replaced, 1);
+    assert_eq!(report.stats().unreadable, 0);
 }
 
 #[test]
@@ -2969,7 +2968,7 @@ fn an_entry_whose_date_or_identity_is_unknown_is_held_back() {
         run.readers = readers;
         let report = run.scan();
         assert_eq!(offered_paths(&report), [fixture.path("data/parent/old")]);
-        assert_eq!(report.stats().unreadable(), 1);
+        assert_eq!(report.stats().unreadable, 1);
     }
 }
 
@@ -3179,7 +3178,7 @@ fn a_single_file_at_the_cutoff_is_offered_and_one_after_is_not() {
     let targets = [file(&at), file(&after)];
     let report = Run::new(&fixture, targets.iter().map(RuleEntry::File).collect()).scan();
     assert_eq!(offered_paths(&report), [at]);
-    assert_eq!(report.stats().recent(), 1);
+    assert_eq!(report.stats().recent, 1);
 }
 
 #[test]
@@ -3279,7 +3278,7 @@ fn a_system_target_keeps_what_is_younger_than_its_own_age() {
     ));
     let report = Run::new(&fixture, vec![RuleEntry::Target(&rule)]).scan();
     assert_eq!(offered_paths(&report), [fixture.path("temp/three-days")]);
-    assert_eq!(report.stats().recent(), 1);
+    assert_eq!(report.stats().recent, 1);
 }
 
 #[test]
@@ -3623,7 +3622,7 @@ fn another_users_entries_in_a_sticky_directory_are_held_back() {
     let rule = target_at(&root);
     let report = Run::new(&fixture, vec![RuleEntry::Target(&rule)]).scan();
     assert_eq!(offered_paths(&report), [fixture.path("tmp/mine")]);
-    assert_eq!(report.stats().not_owned(), 2, "theirs and their directory");
+    assert_eq!(report.stats().not_owned, 2, "theirs and their directory");
 }
 
 #[test]
@@ -3640,7 +3639,7 @@ fn without_a_sticky_bit_or_a_known_remover_nothing_more_is_held_back() {
     let rule = target_at(&root);
     let report = Run::new(&fixture, vec![RuleEntry::Target(&rule)]).scan();
     assert_eq!(offered_paths(&report), everything(&fixture));
-    assert_eq!(report.stats().not_owned(), 0);
+    assert_eq!(report.stats().not_owned, 0);
 
     let fixture = Fixture::new();
     let root = shared_temporary(&fixture, Some(STICKY_MARK));
@@ -3672,7 +3671,7 @@ fn only_the_directory_listed_counts() {
     let rule = target_at(&root);
     let report = Run::new(&fixture, vec![RuleEntry::Target(&rule)]).scan();
     assert_eq!(offered_paths(&report), [fixture.path("data/shared/mine")]);
-    assert_eq!(report.stats().not_owned(), 1);
+    assert_eq!(report.stats().not_owned, 1);
 
     // An ordinary directory of the remover's in a sticky root: what it holds
     // is the remover's to remove, another user's file included.
@@ -3715,7 +3714,7 @@ fn root_never_enters_a_tree_another_user_left_in_a_shared_root() {
         ],
         "every file, and root's directory; no other user's directory"
     );
-    assert_eq!(report.stats().not_owned(), 2, "their-dir and user-dir");
+    assert_eq!(report.stats().not_owned, 2, "their-dir and user-dir");
 }
 
 #[test]
@@ -3746,7 +3745,7 @@ fn root_enters_the_directories_of_the_roots_owner() {
             fixture.path("man/cat2/page"),
         ]
     );
-    assert_eq!(report.stats().not_owned(), 2);
+    assert_eq!(report.stats().not_owned, 2);
 }
 
 #[test]
@@ -3761,7 +3760,7 @@ fn root_enters_only_its_own_directories_below_a_root_of_unknown_owner() {
     let rule = admin_target_at(&root);
     let report = Run::new(&fixture, vec![RuleEntry::Target(&rule)]).scan();
     assert_eq!(offered_paths(&report), [fixture.path("crash/root-dir")]);
-    assert_eq!(report.stats().not_owned(), 1);
+    assert_eq!(report.stats().not_owned, 1);
 }
 
 #[test]
@@ -3846,8 +3845,8 @@ fn a_session_name_keeps_its_own_count_in_a_sticky_directory() {
     mark(&root, STICKY_MARK);
     let rule = target_at(&root);
     let report = Run::new(&fixture, vec![RuleEntry::Target(&rule)]).scan();
-    assert_eq!(report.stats().protected_names(), 1);
-    assert_eq!(report.stats().not_owned(), 0);
+    assert_eq!(report.stats().protected_names, 1);
+    assert_eq!(report.stats().not_owned, 0);
 }
 
 #[test]
@@ -3861,7 +3860,7 @@ fn an_unreadable_owner_holds_back_only_in_a_sticky_directory() {
     let rule = target_at(&root);
     let report = Run::new(&fixture, vec![RuleEntry::Target(&rule)]).scan();
     assert_eq!(offered_paths(&report), [fixture.path("tmp/mine")]);
-    assert_eq!(report.stats().not_owned(), 1);
+    assert_eq!(report.stats().not_owned, 1);
 
     // In an ordinary directory, an unreadable owner holds nothing back.
     let fixture = Fixture::new();

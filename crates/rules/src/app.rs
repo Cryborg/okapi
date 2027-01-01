@@ -393,7 +393,7 @@ impl AppCacheRule {
         &self.name
     }
 
-    /// The section that gathers related rules in the interface.
+    /// The section that gathers related rules in Kudu; Okapi shows none.
     #[must_use]
     pub const fn group(&self) -> Option<&Label> {
         self.group.as_ref()

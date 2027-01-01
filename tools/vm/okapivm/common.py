@@ -340,6 +340,10 @@ def cli(bench: Bench, *arguments: str, account: str | None = None,
     return outcome
 
 
+# What `okapi` exits with when nothing is to be cleaned (`crates/cli/src/exit.rs`).
+NOTHING_FOUND = 5
+
+
 def cli_json(bench: Bench, *arguments: str, account: str | None = None,
              environment: dict[str, str] | None = None, code: int = 0) -> dict:
     """`okapi --json` with `arguments`, its document read; another exit code than `code` fails."""

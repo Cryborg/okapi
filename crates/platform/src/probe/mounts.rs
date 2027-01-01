@@ -178,7 +178,7 @@ fn parse_line(line: &[u8]) -> Option<Mount> {
 fn classify(source: &str, mount_point: &std::path::Path, filesystem: &str) -> MountClass {
     if mount_point.starts_with(BOOT) {
         MountClass::Boot
-    } else if crate::filesystem_is_network(filesystem) {
+    } else if crate::filesystems::filesystem_is_network(filesystem) {
         MountClass::Network
     } else if filesystem == "zfs" && source.contains('@') {
         // A snapshot shows what its dataset already counts.

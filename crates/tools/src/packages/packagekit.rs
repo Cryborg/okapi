@@ -668,16 +668,10 @@ impl PackageKit {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
-        let call = update_call(true);
         self.run(
             "UpdatePackages",
-            &(call.flags, ids),
-            Asked {
-                wait: call.wait,
-                interactive: call.interactive,
-                cancel: None,
-                heard: None,
-            },
+            &(TRANSACTION_ONLY_TRUSTED | TRANSACTION_SIMULATE, ids),
+            Asked::reading(RESOLVE_WAIT),
             waiting,
         )
         .map(|said| said.packages)
@@ -708,13 +702,12 @@ impl PackageKit {
                 heard(updating);
             }
         };
-        let call = update_call(false);
         self.run(
             "UpdatePackages",
-            &(call.flags, ids),
+            &(TRANSACTION_ONLY_TRUSTED, ids),
             Asked {
-                wait: call.wait,
-                interactive: call.interactive,
+                wait: UPDATE_WAIT,
+                interactive: true,
                 cancel: Some((cancel, &cancellable)),
                 heard: Some(&progress),
             },
@@ -964,34 +957,6 @@ async fn watch_cancel(
             }
         }
         async_io::Timer::after(CANCEL_LOOK_EVERY).await;
-    }
-}
-
-/// How an update is asked: its flags, how long it may take, whether polkit
-/// may ask the user for the rights.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct UpdateCall {
-    flags: u64,
-    wait: Duration,
-    interactive: bool,
-}
-
-/// How an update is asked: only packages signed by a trusted key; a
-/// simulation changes nothing, from the cache, asking nobody; the real one
-/// may ask for the rights and take long.
-const fn update_call(simulated: bool) -> UpdateCall {
-    if simulated {
-        UpdateCall {
-            flags: TRANSACTION_ONLY_TRUSTED | TRANSACTION_SIMULATE,
-            wait: RESOLVE_WAIT,
-            interactive: false,
-        }
-    } else {
-        UpdateCall {
-            flags: TRANSACTION_ONLY_TRUSTED,
-            wait: UPDATE_WAIT,
-            interactive: true,
-        }
     }
 }
 

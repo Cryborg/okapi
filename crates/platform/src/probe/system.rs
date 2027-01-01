@@ -158,6 +158,26 @@ pub fn distribution() -> io::Result<Option<String>> {
     os_release("PRETTY_NAME")
 }
 
+/// The name of the distribution without its version (`Ubuntu`, `Debian`,
+/// `Linux Mint`), `None` when it does not tell one.
+///
+/// # Errors
+///
+/// As [`distribution`].
+#[cfg(target_os = "linux")]
+pub fn distribution_name() -> io::Result<Option<String>> {
+    Ok(os_release("NAME")?.map(short_name))
+}
+
+/// `name` as it is said: Debian writes `Debian GNU/Linux`.
+#[cfg(target_os = "linux")]
+fn short_name(name: String) -> String {
+    match name.strip_suffix(" GNU/Linux") {
+        Some(short) => short.to_owned(),
+        None => name,
+    }
+}
+
 /// The identifier of the distribution (`ubuntu`), `None` when it does not
 /// tell one.
 ///
@@ -188,6 +208,16 @@ fn os_release(key: &str) -> io::Result<Option<String>> {
 /// [`io::ErrorKind::Unsupported`].
 #[cfg(not(target_os = "linux"))]
 pub fn distribution() -> io::Result<Option<String>> {
+    super::unsupported()
+}
+
+/// The name of the distribution without its version: unknown here.
+///
+/// # Errors
+///
+/// [`io::ErrorKind::Unsupported`].
+#[cfg(not(target_os = "linux"))]
+pub fn distribution_name() -> io::Result<Option<String>> {
     super::unsupported()
 }
 
@@ -381,6 +411,32 @@ mod tests {
             Some("ubuntu")
         );
         assert_eq!(parse_os_release("PRETTY_NAME=\"\"", "PRETTY_NAME"), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_distribution_is_named_without_its_version() {
+        for (text, said) in [
+            (
+                "PRETTY_NAME=\"Ubuntu 26.04.1 LTS\"\nNAME=\"Ubuntu\"\n",
+                Some("Ubuntu"),
+            ),
+            (
+                "PRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\nNAME=\"Debian GNU/Linux\"\n",
+                Some("Debian"),
+            ),
+            (
+                "NAME=\"Linux Mint\"\nPRETTY_NAME=\"Linux Mint 22\"\n",
+                Some("Linux Mint"),
+            ),
+            ("PRETTY_NAME=\"Something 1\"\n", None),
+        ] {
+            assert_eq!(
+                parse_os_release(text, "NAME").map(short_name).as_deref(),
+                said,
+                "{text}"
+            );
+        }
     }
 
     #[cfg(target_os = "linux")]

@@ -14,7 +14,7 @@ import shlex
 import time
 
 from okapivm import common, startup
-from okapivm.bench import WAYLAND_DISPLAY, Bench, ScenarioFailure
+from okapivm.bench import Bench, ScenarioFailure
 
 TAGS = ["startup", "network"]
 
@@ -57,7 +57,8 @@ def open_page(bench: Bench) -> None:
 def run_in_terminal(bench: Bench, command: str) -> None:
     """A terminal over Okapi's window while `command` runs, then closed."""
     bench.user(shlex.join(["systemd-run", "--user", "--quiet",
-                           f"--setenv=WAYLAND_DISPLAY={WAYLAND_DISPLAY}", "gnome-terminal", "--wait"]))
+                           *(f"--setenv={name}={value}" for name, value in bench.desktop.display.items()),
+                           "gnome-terminal", "--wait"]))
     time.sleep(startup.SETTLE_SECONDS)
     bench.screenshot("terminal")
     bench.root(command)

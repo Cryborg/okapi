@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import config, coverage
+from .desktop import Desktop
 from .machine import Machine, MachineError
 
 SSH_READY_TIMEOUT_SECONDS = 300
@@ -21,21 +22,16 @@ DESKTOP_POLL_SECONDS = 2
 APP_READY_TIMEOUT_SECONDS = 60
 DRIVER_MARGIN_SECONDS = 30
 DEFAULT_UI_TIMEOUT_SECONDS = 30.0
-WAYLAND_DISPLAY = "wayland-0"
 GUEST_STAGING = "/tmp/okapi-vm"
 GUEST_PACKAGE = "/var/tmp/okapi-vm.deb"
 ROOT = "root"
 PROFILE_VARIABLE = "LLVM_PROFILE_FILE"
 OKAPI_APPLICATION = "okapi"
-SHELL_APPLICATION = "gnome-shell"
-SHELL_BUS = "org.gnome.Shell"
-SHELL_OBJECT = "/org/gnome/Shell"
 # The title of the interface's main window; a modal of its own is an untitled frame inside it.
 MAIN_WINDOW = "Okapi"
 APP_EXIT_TIMEOUT_SECONDS = 60
 APP_POLL_SECONDS = 0.5
 SESSION_READY_TIMEOUT_SECONDS = 120
-DISPLAY_MANAGER = "gdm"
 REVEAL_STEPS = 2
 REVEAL_TOP_STEPS = 50
 REVEAL_ATTEMPTS = 30
@@ -184,7 +180,7 @@ def install_binaries(machine: Machine, binaries: Path) -> None:
 
 @dataclass
 class Ui:
-    """An application's tree (Okapi's, or GNOME Shell's for its own dialogs),
+    """An application's tree (Okapi's, or that of the desktop's own dialogs),
     through the AT-SPI driver run in the logged-in session."""
 
     bench: Bench
@@ -241,17 +237,14 @@ class Ui:
             arguments += ["--index", str(index)]
         return self._driver("node", arguments, timeout)
 
+    def window(self) -> dict:
+        """The application's window; Okapi's is named, a modal of its own being a frame too."""
+        return self.node(MAIN_WINDOW if self.application == OKAPI_APPLICATION else None, role="frame")
+
     def center(self, node: dict) -> tuple[int, int]:
-        """The screen pixel at the middle of `node`. GNOME Shell's nodes are
-        placed on the screen; an application's in its window, whose place
-        Wayland keeps to itself: the window is taken as maximized, its content
-        then ending at the screen's bottom right corner."""
+        """The screen pixel at the middle of `node`."""
         x, y, width, height = node["extents"]
-        if self.application == SHELL_APPLICATION:
-            left, top = 0, 0
-        else:
-            _, _, window_width, window_height = self.node(MAIN_WINDOW, role="frame")["extents"]
-            left, top = config.SCREEN_WIDTH - window_width, config.SCREEN_HEIGHT - window_height
+        left, top = self.bench.desktop.origin(self, (config.SCREEN_WIDTH, config.SCREEN_HEIGHT))
         return left + x + width // 2, top + y + height // 2
 
     def set_text(self, name: str | None = None, text: str = "", *, role: str | None = None,
@@ -306,8 +299,12 @@ class Bench:
 
     def __post_init__(self) -> None:
         self.ui = Ui(self)
-        self.shell = Ui(self, SHELL_APPLICATION)
+        self.shell = Ui(self, self.desktop.password_dialog)
         self.click_settle = config.click_settle_seconds()
+
+    @property
+    def desktop(self) -> Desktop:
+        return self.machine.home.system.desktop
 
     def log(self, message: str) -> None:
         line = f"{time.strftime('%H:%M:%S')} {message}"
@@ -399,7 +396,7 @@ class Bench:
         self.log("polkit answers the helper's action by Okapi's policy alone")
 
     def allow_elevation_without_password(self) -> None:
-        """Without it, pkexec waits for GNOME's password dialog."""
+        """Without it, pkexec waits for the desktop's password dialog."""
         self.set_elevation(Elevation.WITHOUT_PASSWORD)
 
     def advance_clock(self, seconds: int) -> None:
@@ -409,11 +406,11 @@ class Bench:
         self.log(f"clock moved forward by {seconds} s")
 
     def launch_app(self, environment: dict[str, str] | None = None, *, window: bool = True) -> None:
-        """Starts the interface in the user's systemd, as GNOME starts an application,
+        """Starts the interface in the user's systemd, as a desktop starts an application,
         with `environment` added (`LANG`, `TMPDIR`...); waits for its window unless
         `window` is false. The unit stays once the interface ends, for `app_exit_code`."""
         self.stop_app()
-        variables = {"WAYLAND_DISPLAY": WAYLAND_DISPLAY, **self.okapi_environment(), **(environment or {})}
+        variables = {**self.desktop.display, **self.okapi_environment(), **(environment or {})}
         self.user(shlex.join([
             "systemd-run", "--user", "--quiet", f"--unit={config.APP_UNIT}", "--property=RemainAfterExit=yes",
             *(f"--setenv={name}={value}" for name, value in variables.items()),
@@ -440,22 +437,28 @@ class Bench:
                 raise ScenarioFailure(f"the interface still runs after {timeout:.0f} s")
             time.sleep(APP_POLL_SECONDS)
 
+    def clipboard(self) -> str:
+        """The text in the session's clipboard, empty when there is none."""
+        variables = [f"{name}={value}" for name, value in self.desktop.display.items()]
+        return self.user(shlex.join(["env", *variables, *self.desktop.paste]), check=False)
+
     def stop_app(self) -> None:
         for action in ("stop", "reset-failed"):
             self.user(shlex.join(["systemctl", "--user", action, config.APP_UNIT]), check=False)
 
     def restart_session(self, *, manager: bool = False) -> None:
-        """Restarts gdm, which ends the administrator account's session and logs
-        it in again: a group joined or a PAM module turned on since then applies.
-        gdm logs in automatically only when it starts: after a mere logout, it
-        waits on its greeter. With `manager`, the account's systemd ends too, as
-        after a real logout: the bench's own SSH and logind's delay else keep it
-        through the restart, with the units it had loaded."""
+        """Restarts the display manager, which ends the administrator account's
+        session and logs it in again: a group joined or a PAM module turned on
+        since then applies. It logs in automatically only when it starts: after
+        a mere logout, it waits on its greeter. With `manager`, the account's
+        systemd ends too, as after a real logout: the bench's own SSH and
+        logind's delay else keep it through the restart, with the units it had
+        loaded."""
         account = self.accounts.admin.name
         before = self.root(shlex.join(["loginctl", "show-user", account, "--property=Display", "--value"])).strip()
         if manager:
             self._end_user_manager(account)
-        self.root(shlex.join(["systemctl", "restart", DISPLAY_MANAGER]))
+        self.root(shlex.join(["systemctl", "restart", self.desktop.display_manager]))
         deadline = time.monotonic() + SESSION_READY_TIMEOUT_SECONDS
         while True:
             now = self.root(shlex.join(["loginctl", "show-user", account, "--property=Display", "--value"]),
@@ -463,14 +466,15 @@ class Bench:
             if now and now != before:
                 break
             if time.monotonic() > deadline:
-                raise MachineError(f"gdm did not log {account} in again after {SESSION_READY_TIMEOUT_SECONDS} s")
+                raise MachineError(f"{self.desktop.display_manager} did not log {account} in again "
+                                   f"after {SESSION_READY_TIMEOUT_SECONDS} s")
             time.sleep(DESKTOP_POLL_SECONDS)
         self.log(f"{account}'s session restarted ({before} → {now})")
         self.wait_for_desktop()
 
     def _end_user_manager(self, account: str) -> None:
         unit = f"user@{self.root(shlex.join(['id', '--user', account])).strip()}.service"
-        self.root(shlex.join(["systemctl", "stop", DISPLAY_MANAGER]))
+        self.root(shlex.join(["systemctl", "stop", self.desktop.display_manager]))
         self.root(shlex.join(["loginctl", "terminate-user", account]))
         deadline = time.monotonic() + SESSION_READY_TIMEOUT_SECONDS
         while self.root(shlex.join(["systemctl", "is-active", unit]), check=False).strip() not in ("inactive", "failed"):
@@ -484,17 +488,15 @@ class Bench:
         probe = driver_line(["applications"])
         while time.monotonic() < deadline:
             result = self.machine.ssh(self.accounts.admin.name, probe, check=False, timeout=DEFAULT_UI_TIMEOUT_SECONDS)
-            if result.returncode == 0 and "gnome-shell" in result.stdout:
-                self.log("GNOME is up, its accessibility bus answers")
-                # Debian's GNOME opens a session on its overview, where a window is a thumbnail no click reaches.
-                self.user(shlex.join(["busctl", "--user", "set-property", SHELL_BUS, SHELL_OBJECT, SHELL_BUS,
-                                      "OverviewActive", "b", "false"]))
+            if result.returncode == 0 and self.desktop.shell in result.stdout:
+                self.log(f"{self.desktop.name} is up, its accessibility bus answers")
+                self.desktop.opened(self)
                 return
             time.sleep(DESKTOP_POLL_SECONDS)
-        raise MachineError(f"GNOME not up after {DESKTOP_READY_TIMEOUT_SECONDS} s")
+        raise MachineError(f"{self.desktop.name} not up after {DESKTOP_READY_TIMEOUT_SECONDS} s")
 
     def ready(self, okapi: Path) -> None:
-        """Okapi installed in the machine, from the directory of its binaries or its package; GNOME up."""
+        """Okapi installed in the machine, from the directory of its binaries or its package; the desktop up."""
         self.machine.wait_for_ssh(SSH_READY_TIMEOUT_SECONDS)
         install_driver(self.machine)
         if okapi.is_dir():

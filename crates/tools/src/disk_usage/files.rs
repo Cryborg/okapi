@@ -27,8 +27,6 @@ pub struct FileEntry {
     pub kind: FileKind,
     /// On disk.
     pub allocated: u64,
-    /// As its length says.
-    pub apparent: u64,
     /// The directory where another of its names was counted (its path by
     /// [`UsageScan::path`]): it adds nothing here.
     pub counted_in: Option<NodeId>,
@@ -127,7 +125,6 @@ impl UsageScan {
                 name,
                 kind,
                 allocated: size.allocated,
-                apparent: size.apparent,
                 counted_in,
                 freed: self.freed_told().then_some(if status.links > 1 {
                     0

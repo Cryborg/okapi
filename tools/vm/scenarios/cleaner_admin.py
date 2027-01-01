@@ -45,6 +45,9 @@ def run(bench: Bench) -> None:
 
     common.check_gone(bench, account_files, admin_files)
     receipt = common.last_receipt(bench)
-    planted = len(account_files.paths) + len(admin_files.paths)
-    bench.check(receipt["removed"] >= planted and receipt["admin"]["done"],
-                f"ADM-001: the receipt counts the {planted} files and the administrator's part as done")
+    # The thumbnails go with their folder, as one entry.
+    entries = 1 + len(admin_files.paths)
+    planted = sum(files.size * len(files.paths) for files in (account_files, admin_files))
+    bench.check(receipt["removed"] >= entries and receipt["removedBytes"] >= planted and receipt["admin"]["done"],
+                f"ADM-001: the receipt counts the {entries} entries, their {planted} bytes "
+                "and the administrator's part as done")

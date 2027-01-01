@@ -31,8 +31,7 @@ pub use directory::{
 #[cfg(target_os = "linux")]
 pub use elevation::{HELPER_PATH, PKEXEC_PATH};
 pub use filesystems::{
-    filesystem_is_network, filesystem_is_sure, filesystem_may_alias, filesystem_of,
-    filesystem_undated, mount_of,
+    filesystem_is_sure, filesystem_may_alias, filesystem_of, filesystem_undated, mount_of,
 };
 pub use identity::{
     FileIdentity, IDENTITY_SUPPORTED, file_identity, last_change, link_count, ownership,
@@ -42,9 +41,10 @@ pub use probe::{
     DiskList, MemoryStatus, Mount, MountClass, MountList, Process, ProcessList, SCOPE_SUFFIX,
     Space, UnreadableDisk, application_name, confinement, cpu_times, desktop_entry,
     desktop_entry_lossy, desktop_entry_of, desktop_id, desktop_lines, desktop_session,
-    device_labels, disk_counters, disks_under, distribution, distribution_id, kernel_release,
-    lineage_cgroups, load_average, media_folder, memory, mounts, names_a_file, processes,
-    read_desktop_file, read_regular_capped, removable, rotational, scope_snap, space, uptime,
+    device_labels, disk_counters, disks_under, distribution, distribution_id, distribution_name,
+    kernel_release, lineage_cgroups, load_average, media_folder, memory, mounts, names_a_file,
+    processes, read_desktop_file, read_regular_capped, removable, rotational, scope_snap, space,
+    uptime,
 };
 #[cfg(target_os = "linux")]
 pub use probe::{ListeningSocket, Reach, listening_sockets, socket_owners};
@@ -58,8 +58,7 @@ pub use session::{
 pub use trash::{
     Deletion, Information, InformationRefusal, InformationRemoval, RestoreError, TRASH_FOLDER,
     Trash, TrashContents, TrashError, VolumeTrash, files_folder, home_trash, information_folder,
-    is_volume_trash_name, one_at_a_time, percent_decoded, read_deletion, read_information,
-    remove_information,
+    is_volume_trash_name, one_at_a_time, percent_decoded, read_deletion, remove_information,
 };
 #[cfg(target_os = "linux")]
 pub use user_dirs::guarded_personal_folders;

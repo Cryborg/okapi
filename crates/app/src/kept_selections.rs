@@ -31,8 +31,6 @@ pub struct KeptSelections {
     saver: Saver<Selections>,
     /// The last write did not keep the choices, or none can be done.
     lost: bool,
-    /// A write was asked for whose end is not known yet.
-    writing: bool,
 }
 
 impl std::fmt::Debug for KeptSelections {
@@ -75,7 +73,6 @@ impl KeptSelections {
             unchecked: selections.unchecked,
             saver,
             lost: false,
-            writing: false,
         })
     }
 
@@ -83,11 +80,7 @@ impl KeptSelections {
     /// after a write that failed (the store traced why), until one keeps
     /// them, nor once the thread is gone.
     pub fn all_kept(&mut self) -> bool {
-        let last = self.saver.last_write();
-        if last != LastWrite::Nothing {
-            self.writing = false;
-        }
-        match last {
+        match self.saver.last_write() {
             LastWrite::Nothing => {}
             LastWrite::Said(kept) => {
                 if !kept && !self.lost {
@@ -119,7 +112,6 @@ impl KeptSelections {
         // What earlier writes said is taken first: the end seen next is
         // then this one's (or a later one's).
         self.all_kept();
-        self.writing = true;
         if !self.saver.save(Selections {
             unchecked: self.unchecked.clone(),
         }) {
@@ -132,8 +124,8 @@ impl KeptSelections {
 
     /// Whether a write was asked for whose end [`Self::all_kept`] has not
     /// seen yet.
-    pub const fn writing(&self) -> bool {
-        self.writing
+    pub fn writing(&self) -> bool {
+        self.saver.writing()
     }
 
     /// Lets the last choice be written, and waits for it a little.

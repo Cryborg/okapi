@@ -87,6 +87,8 @@ pub struct AppsSeams {
     pub old_versions: old_versions::OldVersionSeams,
     /// The home folder, as a leftover's path is shown under it.
     pub home: Option<PathBuf>,
+    /// The distribution's name, said as the source of the debs.
+    pub distribution: Option<String>,
     /// Where a copy's date is said.
     pub zone: jiff::tz::TimeZone,
 }
@@ -167,6 +169,10 @@ impl AppsSeams {
             leftovers: leftovers::LeftoverSeams::system(),
             old_versions: old_versions::OldVersionSeams::system(),
             home,
+            distribution: okapi_platform::distribution_name()
+                .inspect_err(|error| tracing::warn!(%error, "distribution unknown"))
+                .ok()
+                .flatten(),
             zone: crate::dashboard::system_zone(),
         }
     }
@@ -550,6 +556,7 @@ impl AppsScreen {
         let apps = window.global::<ui::Apps>();
         apps.set_lines(ModelRc::from(Rc::clone(&state.line_model)));
         apps.set_going(ModelRc::from(Rc::clone(&state.going_model)));
+        apps.set_distribution(state.seams.distribution.clone().unwrap_or_default().into());
         apps.set_debs(ui::SourceShown::Reading);
         apps.set_snaps(ui::SourceShown::Reading);
         apps.set_flatpaks(ui::SourceShown::Reading);

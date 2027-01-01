@@ -66,7 +66,6 @@ BY_HAND = {
 }
 SENTINELS = "/usr/local/bin"
 RAN = "/var/tmp/okapi-vm-ran-{}"
-PASTE = "WAYLAND_DISPLAY=wayland-0 wl-paste --no-newline"
 ENABLED = "enabled"
 FINISH = "Terminer"
 
@@ -157,7 +156,7 @@ def by_hand(bench: Bench, shown: dict[str, dict]) -> None:
         cleaner.row(bench, group)
         fields |= {node.get("description", ""): node.get("text") for node in bench.ui.find(COMMAND_FIELD)}
         cleaner.press_for(bench, cleaner.COPY, group)
-        copied[group] = bench.user(PASTE, check=False)
+        copied[group] = bench.clipboard()
     bench.check(fields == {group: command for group, (command, _, _) in BY_HAND.items()},
                 f"RGL-018: « {COMMAND_FIELD} » holds `uv cache prune` and `pnpm store prune` ({fields})")
     bench.check(copied == {group: command for group, (command, _, _) in BY_HAND.items()},

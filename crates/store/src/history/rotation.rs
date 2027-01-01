@@ -6,15 +6,16 @@
 //! included) and the largest cleaning's lines, a cleaning's deletion log
 //! never cut;
 //! while setting aside is refused or in use, the history grows on, which is
-//! traced, the louder the further beyond the limit.
+//! traced.
 //!
-//! No line another run adds is ever lost: every run that writes holds a
+//! No line another run adds under its lock is ever lost: a run that writes holds a
 //! shared lock on its file for as long as it has it open, and checks once
 //! locked that the history's name still leads to it (else it opens it
 //! again); setting aside takes the exclusive lock of both files, so it never
-//! moves nor replaces a file someone writes to under its lock; a run the
-//! system refuses the lock looks again before it writes, and never writes
-//! to a file set aside (but for a moment between the look and the write).
+//! moves nor replaces a file someone writes to under its lock. A run the
+//! system refuses the lock writes without: setting aside is then refused it
+//! too, as a rule (else, as from another machine of a shared folder, the
+//! line goes to the file set aside, which is read as well).
 //! Where locks are not taken (outside Unix,
 //! `okapi_platform::try_lock_journal_shared`), nor the identity of files
 //! known, the history is never set aside.
@@ -28,10 +29,6 @@ use crate::file;
 
 /// Beyond it, the history is set aside before the next cleaning.
 pub(super) const ROTATION_SIZE: u64 = 8 * 1024 * 1024;
-
-/// How many times the limit a history kept from being set aside grows to
-/// before it is said louder.
-const FAR_BEYOND: u64 = 2;
 
 /// The history set aside.
 pub(super) const ROTATED_FILE: &str = "history.1.jsonl";
@@ -76,32 +73,12 @@ pub(super) enum Rotation {
 }
 
 impl Rotation {
-    /// Not set aside while far beyond what is kept: said louder, as the
-    /// history grows on.
-    fn far_beyond_kept(&self) -> bool {
-        let size = match self {
-            // Set aside by another run meanwhile: not grown on.
-            Self::NotGrown
-            | Self::Done { .. }
-            | Self::Refused {
-                why: Refusal::Moved,
-                ..
-            } => None,
-            Self::InUse { size, .. } | Self::Refused { size, .. } => Some(*size),
-            Self::Failed { size, .. } => *size,
-        };
-        size.is_some_and(|size| size > FAR_BEYOND.saturating_mul(ROTATION_SIZE))
-    }
-
     pub(super) fn trace(&self, directory: &Path) {
         let directory = directory.display();
         match self {
             Self::NotGrown => tracing::debug!(%directory, "history not grown: kept as it is"),
             Self::Done { size, replaced } => {
                 tracing::info!(%directory, size, ?replaced, "history set aside");
-            }
-            _ if self.far_beyond_kept() => {
-                tracing::error!(%directory, rotation = ?self, "history far beyond what is kept, not set aside");
             }
             // Expected: another run writes to it, or files have no known
             // identity here.
@@ -530,38 +507,6 @@ mod tests {
                 ..
             }
         ));
-    }
-
-    /// Kept from being set aside, the further beyond the limit, the louder.
-    #[test]
-    fn a_history_far_beyond_what_is_kept_is_said_louder() {
-        let at = |size| Rotation::InUse {
-            file: HISTORY_FILE,
-            size,
-        };
-        let far = FAR_BEYOND * ROTATION_SIZE;
-        assert!(!at(far).far_beyond_kept());
-        assert!(at(far + 1).far_beyond_kept());
-        let refused = Rotation::Refused {
-            why: Refusal::Unsupported,
-            size: far + 1,
-        };
-        assert!(refused.far_beyond_kept());
-        let failed = |size| Rotation::Failed {
-            step: "open set aside",
-            error: io::ErrorKind::PermissionDenied.into(),
-            size,
-        };
-        assert!(failed(Some(far + 1)).far_beyond_kept());
-        assert!(!failed(None).far_beyond_kept(), "size unknown");
-        assert!(
-            !Rotation::Done {
-                size: far + 1,
-                replaced: None
-            }
-            .far_beyond_kept(),
-            "set aside"
-        );
     }
 
     /// Both files read, each line once, their skipped lines summed.

@@ -55,14 +55,9 @@ pub enum Progress {
         roots: BTreeMap<Category, usize>,
         total: usize,
     },
-    /// A walk is under way: the entry it reached, the entries seen and the
-    /// size offered so far in the whole scan, and its issues so far.
-    Walking {
-        path: PathBuf,
-        entries_seen: u64,
-        found_bytes: u64,
-        issues: usize,
-    },
+    /// A walk is under way: the entry it reached, and the scan's issues so
+    /// far.
+    Walking { path: PathBuf, issues: usize },
     /// A root planned is done (walked, offered, or found unreadable): what it
     /// offers, and the scan's issues so far. The scan's total found is the
     /// sum over roots, never over categories (a root may count for two).

@@ -18,7 +18,6 @@ pub struct TargetDeletion {
     path: TemplatePath,
     child_subdirectory: Option<RelativePath>,
     min_age: Option<AgeDays>,
-    deep_recency_check: bool,
     cache_reset: bool,
     may_hold_user_data: bool,
     keep_hard_linked: bool,
@@ -42,13 +41,6 @@ impl TargetDeletion {
     #[must_use]
     pub const fn min_age(&self) -> Option<AgeDays> {
         self.min_age
-    }
-
-    /// Kudu's request for a closer age check of every descendant. It never
-    /// weakens invariant 2, which applies to every target.
-    #[must_use]
-    pub const fn deep_recency_check(&self) -> bool {
-        self.deep_recency_check
     }
 
     /// A performance cache: clearing it slows the next launch.
@@ -145,8 +137,6 @@ struct RawCleanTarget {
     child_subdir: Option<RelativePath>,
     min_age_days: Option<AgeDays>,
     #[serde(default)]
-    deep_recency_check: bool,
-    #[serde(default)]
     cache_reset: bool,
     #[serde(default)]
     may_hold_user_data: bool,
@@ -171,7 +161,6 @@ impl TryFrom<RawCleanTarget> for CleanTarget {
         let effect = match raw.cleanup_action {
             Some(_) if raw.child_subdir.is_some() => return Err(action_conflict("childSubdir")),
             Some(_) if raw.min_age_days.is_some() => return Err(action_conflict("minAgeDays")),
-            Some(_) if raw.deep_recency_check => return Err(action_conflict("deepRecencyCheck")),
             Some(_) if raw.cache_reset => return Err(action_conflict("cacheReset")),
             Some(_) if raw.may_hold_user_data => {
                 return Err(action_conflict("mayHoldUserData"));
@@ -207,7 +196,6 @@ impl TryFrom<RawCleanTarget> for CleanTarget {
                     path: raw.path,
                     child_subdirectory: raw.child_subdir,
                     min_age: raw.min_age_days,
-                    deep_recency_check: raw.deep_recency_check,
                     cache_reset: raw.cache_reset,
                     may_hold_user_data: raw.may_hold_user_data,
                     keep_hard_linked: raw.keep_hard_linked,
@@ -308,7 +296,6 @@ mod tests {
         assert!(!deletion.is_cache_reset());
         assert_eq!(deletion.child_subdirectory(), None);
         assert_eq!(deletion.min_age(), None);
-        assert!(!deletion.deep_recency_check());
         assert!(!deletion.keeps_hard_linked());
         assert!(!deletion.is_trash());
     }
@@ -334,7 +321,7 @@ mod tests {
     fn reads_every_optional_field_of_a_deletion() {
         let target = target(
             r#"{"path": "${HOME}/.var/app", "subcategory": "Flatpak", "needsAdmin": true,
-                "childSubdir": "common/.cache", "minAgeDays": 30, "deepRecencyCheck": true, "cacheReset": true,
+                "childSubdir": "common/.cache", "minAgeDays": 30, "cacheReset": true,
                 "keepHardLinked": true, "description": "App caches"}"#,
         )
         .unwrap();
@@ -352,7 +339,6 @@ mod tests {
             "common/.cache"
         );
         assert_eq!(deletion.min_age().map(AgeDays::days), Some(30));
-        assert!(deletion.deep_recency_check());
         assert!(deletion.is_cache_reset());
         assert!(deletion.keeps_hard_linked());
     }
@@ -384,7 +370,6 @@ mod tests {
         for (extra, second) in [
             (r#""childSubdir": "x""#, "childSubdir"),
             (r#""minAgeDays": 30"#, "minAgeDays"),
-            (r#""deepRecencyCheck": true"#, "deepRecencyCheck"),
             (r#""cacheReset": true"#, "cacheReset"),
             (r#""mayHoldUserData": true"#, "mayHoldUserData"),
             (r#""keepHardLinked": true"#, "keepHardLinked"),

@@ -941,10 +941,6 @@ impl LargeFilesScreen {
             tracing::warn!("a confirmation never asked refused");
             return;
         };
-        if self.0.borrow().moving.is_some() {
-            tracing::warn!("a confirmation while files move refused");
-            return;
-        }
         let Some(search) = self.0.borrow().shown() else {
             tracing::warn!("a confirmation without a result refused");
             return;
@@ -971,10 +967,6 @@ impl LargeFilesScreen {
             let totals = totals(&ranks, &state.lines, |rank| state.on_disk(rank));
             (ids, totals)
         };
-        if ids.is_empty() {
-            tracing::warn!("a confirmation naming no file of the report: nothing moved");
-            return;
-        }
         tracing::info!(
             files = ids.len(),
             bytes = totals.bytes,

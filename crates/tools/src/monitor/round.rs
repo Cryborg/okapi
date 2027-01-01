@@ -11,9 +11,6 @@ use super::volumes::{Candidate, Volume, VolumeSpace, aggregate};
 /// no read is launched: a read that never answers keeps its thread.
 pub(crate) const MAX_PENDING: usize = 16;
 
-/// The longest a round waits, whatever its timeout.
-const LONGEST_WAIT: Duration = Duration::from_hours(24);
-
 /// A read of space to launch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SpaceRequest {
@@ -92,10 +89,7 @@ impl VolumeRound {
         }
         let nothing_awaited = awaited.is_empty();
         self.current = Some(Current {
-            // A timeout too long to add waits as long as one can.
-            deadline: now
-                .checked_add(timeout)
-                .unwrap_or_else(|| now + LONGEST_WAIT),
+            deadline: now + timeout,
             candidates,
             awaited,
             answers: BTreeMap::new(),

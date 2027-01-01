@@ -39,7 +39,7 @@ pub use preconditions::{Stop, StopKind};
 pub use protection::{ProtectedRoots, UnreadableVariable};
 pub use report::{
     AppFile, BrowserLock, Category, EntryKind, ItemId, Limit, Origin, OriginKey, ScanGroup,
-    ScanIssue, ScanItem, ScanReport, ScanStats, UnsafeReason, checked_by_default, report_nonce,
+    ScanIssue, ScanItem, ScanReport, UnsafeReason, checked_by_default, report_nonce,
     unchecked_by_choice, volume_name,
 };
 pub use scan::{DefaultChoice, scan, scan_watched};

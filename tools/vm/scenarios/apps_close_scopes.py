@@ -137,7 +137,7 @@ def okapi_in_its_scope(bench: Bench) -> None:
     scope = common.scope_unit(TERMINAL.name, number=31)
     okapi = f"{config.GUEST_BINARIES}/okapi-app"
     command = f"{shlex.quote(TERMINAL.executable)} & exec {shlex.quote(okapi)}"
-    environment = {"WAYLAND_DISPLAY": "wayland-0", **bench.okapi_environment()}
+    environment = {**bench.desktop.display, **bench.okapi_environment()}
     common.open_in_scope(bench, scope, ["sh", "-c", command], environment)
     bench.ui.wait(role="frame", timeout=60)
     apps.open_page(bench)

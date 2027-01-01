@@ -31,8 +31,7 @@ pub use directory::{
 #[cfg(target_os = "linux")]
 pub use elevation::{HELPER_PATH, PKEXEC_PATH};
 pub use filesystems::{
-    filesystem_is_network, filesystem_is_sure, filesystem_may_alias, filesystem_of,
-    filesystem_undated, mount_of,
+    filesystem_is_sure, filesystem_may_alias, filesystem_of, filesystem_undated, mount_of,
 };
 pub use identity::{
     FileIdentity, IDENTITY_SUPPORTED, file_identity, last_change, link_count, ownership,
@@ -58,8 +57,7 @@ pub use session::{
 pub use trash::{
     Deletion, Information, InformationRefusal, InformationRemoval, RestoreError, TRASH_FOLDER,
     Trash, TrashContents, TrashError, VolumeTrash, files_folder, home_trash, information_folder,
-    is_volume_trash_name, one_at_a_time, percent_decoded, read_deletion, read_information,
-    remove_information,
+    is_volume_trash_name, one_at_a_time, percent_decoded, read_deletion, remove_information,
 };
 #[cfg(target_os = "linux")]
 pub use user_dirs::guarded_personal_folders;

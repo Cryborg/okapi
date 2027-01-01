@@ -47,7 +47,7 @@ pub use selections::Selections;
 pub use settings::{Replaced, Settings, Theme};
 pub use storage_history::{
     Change, ChangedPart, Changes, KEPT_SHARE, LastReading, Period, READING_INTERVAL_DAYS,
-    READING_LEVELS, Reading, RecordEnd, Recorded, SHOWN_SHARE, StorageHistory,
+    READING_LEVELS, Reading, RecordEnd, Recorded, StorageHistory,
 };
 
 /// A file Okapi keeps could not be used.

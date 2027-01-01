@@ -768,7 +768,7 @@ pub fn read_deletion(
 /// # Errors
 ///
 /// Why it cannot be told ([`InformationRefusal`]).
-pub fn read_information(
+fn read_information(
     information: &Directory,
     trashed: &OsStr,
 ) -> Result<Information, InformationRefusal> {

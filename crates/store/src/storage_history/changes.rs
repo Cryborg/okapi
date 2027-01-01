@@ -11,7 +11,7 @@ use super::{MOST_BYTES, SEPARATOR, StorageHistory, Totals};
 /// A change is shown from one part in this many of the volume: twice what a
 /// folder must weigh to be kept, as one left out may weigh anything below
 /// that. What is shown is thus wrong by half of it at most.
-pub const SHOWN_SHARE: u64 = 500;
+const SHOWN_SHARE: u64 = 500;
 /// Where what is shown of the home folder itself is held, as no folder is
 /// named so.
 const HOME: &str = "";

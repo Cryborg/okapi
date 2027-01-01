@@ -22,7 +22,7 @@ use super::{App, AppSize, Launcher, Reading, Rest, Source, SourceReading, names_
 pub const SYSTEM_INSTALLATION: &str = "/var/lib/flatpak";
 /// The user's, under the data folder (`$XDG_DATA_HOME`), unless
 /// `FLATPAK_USER_DIR` says another.
-pub const USER_INSTALLATION: &str = "flatpak";
+pub(crate) const USER_INSTALLATION: &str = "flatpak";
 /// What flatpak reads to place its installations, as it does.
 const SYSTEM_DIR_VARIABLE: &str = "FLATPAK_SYSTEM_DIR";
 const USER_DIR_VARIABLE: &str = "FLATPAK_USER_DIR";

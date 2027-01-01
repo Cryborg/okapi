@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{StoreError, file};
 
-pub use changes::{Change, ChangedPart, Changes, Period, SHOWN_SHARE};
+pub use changes::{Change, ChangedPart, Changes, Period};
 
 const STORAGE_HISTORY_FILE: &str = "storage-history.json";
 /// The format this Okapi reads.

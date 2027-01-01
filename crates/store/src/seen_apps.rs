@@ -14,9 +14,9 @@ const SEEN_FILE: &str = "seen-apps.json";
 /// The format this Okapi reads.
 const SEEN_VERSION: u32 = 1;
 /// The longest name kept, in bytes: a longer one names no folder.
-pub const MOST_NAME_BYTES: usize = 128;
+const MOST_NAME_BYTES: usize = 128;
 /// The most names kept for one application.
-pub const MOST_NAMES: usize = 8;
+const MOST_NAMES: usize = 8;
 /// What the file's envelope (its version) takes beside the cards.
 const ENVELOPE_ROOM: usize = 1024;
 

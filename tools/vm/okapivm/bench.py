@@ -28,6 +28,8 @@ ROOT = "root"
 PROFILE_VARIABLE = "LLVM_PROFILE_FILE"
 OKAPI_APPLICATION = "okapi"
 SHELL_APPLICATION = "gnome-shell"
+SHELL_BUS = "org.gnome.Shell"
+SHELL_OBJECT = "/org/gnome/Shell"
 # The title of the interface's main window; a modal of its own is an untitled frame inside it.
 MAIN_WINDOW = "Okapi"
 APP_EXIT_TIMEOUT_SECONDS = 60
@@ -484,6 +486,9 @@ class Bench:
             result = self.machine.ssh(self.accounts.admin.name, probe, check=False, timeout=DEFAULT_UI_TIMEOUT_SECONDS)
             if result.returncode == 0 and "gnome-shell" in result.stdout:
                 self.log("GNOME is up, its accessibility bus answers")
+                # Debian's GNOME opens a session on its overview, where a window is a thumbnail no click reaches.
+                self.user(shlex.join(["busctl", "--user", "set-property", SHELL_BUS, SHELL_OBJECT, SHELL_BUS,
+                                      "OverviewActive", "b", "false"]))
                 return
             time.sleep(DESKTOP_POLL_SECONDS)
         raise MachineError(f"GNOME not up after {DESKTOP_READY_TIMEOUT_SECONDS} s")

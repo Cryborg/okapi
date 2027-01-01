@@ -21,7 +21,7 @@ POLL_SECONDS = 0.5
 def prepare(bench: Bench, *installed: common.Package) -> None:
     """Ubuntu's repositories out of the way, `installed` built and installed,
     and the updates asked of PackageKit and snapd granted without a password."""
-    common.set_ubuntu_sources_aside(bench)
+    common.set_distribution_sources_aside(bench)
     # Without a source, `apt-get update` leaves the image's date on the lists:
     # past a week, Okapi no longer says that all is up to date.
     bench.root(f"apt-get update && touch {APT_STAMP}")

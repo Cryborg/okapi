@@ -25,6 +25,7 @@ PROVISION_TIMEOUT_SECONDS = 90 * 60
 PROGRESS_SECONDS = 30
 HASH_CHUNK = 1 << 20
 GUEST_PROVISION_SCRIPT = "/usr/local/sbin/okapi-vm-provision"
+LOCALE = "fr_FR.UTF-8"
 
 DCONF_PROFILE = """user-db:user
 system-db:local
@@ -64,19 +65,19 @@ def fetch(home: config.Home) -> None:
     partial = home.image.with_name(home.image.name + ".partial")
     subprocess.run(
         ["curl", "--fail", "--location", "--output", str(home.image_sums),
-         f"{home.image_url}/{config.IMAGE_SUMS_NAME}"],
+         f"{home.system.image_url}/{home.system.sums_name}"],
         check=True,
     )
     subprocess.run(
         ["curl", "--fail", "--location", "--continue-at", "-", "--output", str(partial),
-         f"{home.image_url}/{home.image.name}"],
+         f"{home.system.image_url}/{home.image.name}"],
         check=True,
     )
     expected = expected_digest(home)
-    actual = digest(partial)
+    actual = digest(partial, home.system.digest)
     if actual != expected:
         partial.unlink()
-        raise MachineError(f"{home.image.name}: SHA-256 {actual}, {home.image_sums} says {expected}")
+        raise MachineError(f"{home.image.name}: {home.system.digest} {actual}, {home.image_sums} says {expected}")
     partial.rename(home.image)
     print(f"{home.image} downloaded and checked.")
 
@@ -89,8 +90,8 @@ def expected_digest(home: config.Home) -> str:
     raise MachineError(f"{home.image_sums} has no line for {home.image.name}")
 
 
-def digest(path: Path) -> str:
-    hashed = hashlib.sha256()
+def digest(path: Path, algorithm: str) -> str:
+    hashed = hashlib.new(algorithm)
     with path.open("rb") as file:
         while chunk := file.read(HASH_CHUNK):
             hashed.update(chunk)
@@ -115,7 +116,7 @@ def user_data(accounts: config.Accounts, key: str) -> str:
 
     configuration = {
         "hostname": "okapi-vm",
-        "locale": "fr_FR.UTF-8",
+        "locale": LOCALE,
         "timezone": "Europe/Paris",
         "keyboard": {"layout": "fr"},
         "disable_root": False,
@@ -139,7 +140,7 @@ def user_data(accounts: config.Accounts, key: str) -> str:
                 "content": config.PROVISION_SOURCE.read_text(encoding="utf-8"),
             },
         ],
-        "runcmd": [[GUEST_PROVISION_SCRIPT, accounts.admin.name, accounts.other.name, config.PROVISIONED_MARKER]],
+        "runcmd": [[GUEST_PROVISION_SCRIPT, accounts.admin.name, accounts.other.name, config.PROVISIONED_MARKER, LOCALE]],
         "power_state": {"mode": "poweroff", "condition": True},
     }
     return "#cloud-config\n" + json.dumps(configuration, indent=2) + "\n"
@@ -149,17 +150,17 @@ def prepare(home: config.Home, *, force: bool) -> None:
     """Provisions the base image from the cloud image; every run then starts from it."""
     check_kvm()
     if not home.image.exists():
-        raise MachineError(f"{home.image} is missing: run `okapi-vm fetch --ubuntu {home.ubuntu}` first")
+        raise MachineError(f"{home.image} is missing: run `okapi-vm fetch --system {home.system.name}` first")
     if home.base.exists() and not force:
-        print(f"{home.base} is already there; `prepare --force --ubuntu {home.ubuntu}` builds it again.")
+        print(f"{home.base} is already there; `prepare --force --system {home.system.name}` builds it again.")
         return
     partial = home.base.with_name(home.base.name + ".partial")
     partial.unlink(missing_ok=True)
     subprocess.run(["qemu-img", "convert", "-O", "qcow2", str(home.image), str(partial)], check=True)
     subprocess.run(["qemu-img", "resize", "-q", str(partial), config.BASE_DISK_SIZE], check=True)
-    serial_log = home.root / f"prepare-{home.ubuntu}-serial.log"
+    serial_log = home.root / f"prepare-{home.system.name}-serial.log"
     # Thrown away whatever happens: its user-data holds the test passwords.
-    work = home.root / f"prepare-{home.ubuntu}"
+    work = home.root / f"prepare-{home.system.name}"
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir()
     try:

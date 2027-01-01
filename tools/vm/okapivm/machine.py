@@ -181,7 +181,7 @@ class Machine:
 
     @property
     def prepare_command(self) -> str:
-        return f"okapi-vm prepare --ubuntu {self.home.ubuntu}"
+        return f"okapi-vm prepare --system {self.home.system.name}"
 
     def boot_command(self) -> list[str]:
         """QEMU's command line, for the files it leaves in the machine's directory."""

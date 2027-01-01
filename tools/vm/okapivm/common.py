@@ -20,7 +20,7 @@ __all__ = ["FLATPAK_SCOPE", "GNOME_SCOPE", "OWN_SCOPE", "ROOT", "WAITING_PROGRAM
            "install_deb", "install_runtime", "install_snap", "install_snap_base", "journal", "journal_text", "last_deletions",
            "last_receipt", "launcher", "mount_disk", "mount_fat", "mount_image", "open_fake_browser", "open_in_scope",
            "open_screen", "pack_snap", "plant", "present", "publish_apt_repository", "read_store", "scope_running", "scope_unit",
-           "set_ubuntu_sources_aside", "shell_path", "snap_installed", "snapd_get", "stall_apt_downloads", "store_path",
+           "set_distribution_sources_aside", "shell_path", "snap_installed", "snapd_get", "stall_apt_downloads", "store_path",
            "traced", "trashed", "unmount", "watch_bus", "write_files", "write_settings", "write_store",
            "write_user_dirs"]
 
@@ -69,8 +69,7 @@ APT_SUITE = "okapi-vm"
 APT_SECURITY_SUITE = f"{APT_SUITE}-security"
 APT_SOURCES = "/etc/apt/sources.list.d"
 APT_LISTS = "/var/lib/apt/lists"
-UBUNTU_SOURCES = f"{APT_SOURCES}/ubuntu.sources"
-UBUNTU_SOURCES_ASIDE = "/var/tmp/okapi-vm-ubuntu.sources"
+DISTRIBUTION_SOURCES_ASIDE = "/var/tmp/okapi-vm-distribution.sources"
 STALLING_SERVER = "/var/tmp/okapi-vm-stall.py"
 STALLING_UNIT = "okapi-vm-stall"
 STALLING_PORT = 8099
@@ -699,11 +698,12 @@ def apt_source(suite: str) -> str:
     return f"{APT_SOURCES}/okapi-vm-{suite}.list"
 
 
-def set_ubuntu_sources_aside(bench: Bench) -> None:
-    """Ubuntu's own repositories out of APT's sources (lists dropped at the
-    next `apt-get update`): only the bench's suites offer updates."""
-    bench.root(shlex.join(["mv", UBUNTU_SOURCES, UBUNTU_SOURCES_ASIDE]))
-    bench.log("Ubuntu's repositories set aside")
+def set_distribution_sources_aside(bench: Bench) -> None:
+    """The distribution's own repositories out of APT's sources (lists dropped
+    at the next `apt-get update`): only the bench's suites offer updates."""
+    sources = f"{APT_SOURCES}/{bench.machine.home.system.apt_sources}"
+    bench.root(shlex.join(["mv", sources, DISTRIBUTION_SOURCES_ASIDE]))
+    bench.log("the distribution's repositories set aside")
 
 
 def stall_apt_downloads(bench: Bench) -> None:

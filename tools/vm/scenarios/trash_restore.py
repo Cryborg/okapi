@@ -22,7 +22,7 @@ import shlex
 import time
 from dataclasses import dataclass
 
-from okapivm import common, config
+from okapivm import common
 from okapivm.bench import Bench, Ui
 from scenarios import _user_files as files
 
@@ -223,7 +223,7 @@ def ask_folder(bench: Bench, name: str) -> Ui:
     """« Restaurer dans… » pressed for the entry `name`: the chooser, open."""
     bench.click_at(*bench.ui.center(bench.ui.reveal(pattern=line(name), role="check-box", within=LIST)))
     bench.ui.click(RESTORE_INTO, role="button")
-    chooser = Ui(bench, FILES_CHOOSER if bench.machine.home.ubuntu == config.HOST_UBUNTU else PORTAL_CHOOSER)
+    chooser = Ui(bench, PORTAL_CHOOSER if bench.machine.home.system.portal_draws_chooser else FILES_CHOOSER)
     chooser.wait(pattern=CHOOSE, role="button", timeout=CHOOSER_TIMEOUT_SECONDS)
     return chooser
 

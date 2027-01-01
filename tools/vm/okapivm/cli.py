@@ -85,8 +85,8 @@ def wind_up(bench: Bench, *, passed: bool, keep: bool) -> None:
 def package(home: config.Home, arguments: argparse.Namespace) -> Path | None:
     """The package `--deb` names, or None: this checkout is then built on the host."""
     if arguments.deb is None:
-        if home.ubuntu != config.HOST_UBUNTU:
-            raise MachineError(f"the host's build does not run on Ubuntu {home.ubuntu}: pass --deb")
+        if not home.system.runs_host_build:
+            raise MachineError(f"the host's build does not run on {home.system.name}: pass --deb")
         return None
     if not arguments.deb.is_file():
         raise MachineError(f"{arguments.deb} is missing: run packaging/linux/build-deb.sh")
@@ -97,7 +97,7 @@ def run(home: config.Home, arguments: argparse.Namespace) -> int:
     deb = package(home, arguments)
     if deb and arguments.coverage:
         raise MachineError("--coverage measures the host's build, not a package: leave --deb out")
-    scenarios = catalog.select(arguments.scenarios, arguments.tag, packaged=deb is not None)
+    scenarios = catalog.select(arguments.scenarios, arguments.tag, home.system, packaged=deb is not None)
     with slots.claimed(home, slots.chosen_slot(arguments.slot)) as machine:
         # Once for all: an edit during the series must not test two builds.
         measured = None
@@ -163,24 +163,24 @@ def parser() -> argparse.ArgumentParser:
     slot = argparse.ArgumentParser(add_help=False)
     slot.add_argument("--slot", help=f"{config.SLOTS.start} to {config.SLOTS.stop - 1}; default "
                                      f"${config.SLOT_VARIABLE}, else a free one (or the only one running)")
-    ubuntu = argparse.ArgumentParser(add_help=False)
-    ubuntu.add_argument("--ubuntu", choices=list(config.IMAGE_RELEASE_URLS), default=config.HOST_UBUNTU,
-                        help=f"the machine's release; default {config.HOST_UBUNTU}")
+    system = argparse.ArgumentParser(add_help=False)
+    system.add_argument("--system", choices=list(config.SYSTEMS), default=config.HOST_SYSTEM.name,
+                        help=f"the machine's system; default {config.HOST_SYSTEM.name}")
     deb = argparse.ArgumentParser(add_help=False)
     deb.add_argument("--deb", type=Path, help="install this package of Okapi instead of building the checkout")
     root = argparse.ArgumentParser(prog="okapi-vm", description=__doc__)
     commands = root.add_subparsers(dest="command", required=True)
-    commands.add_parser("fetch", parents=[ubuntu], help="download the Ubuntu cloud image and check it")
-    prepare_command = commands.add_parser("prepare", parents=[ubuntu], help="provision the base image, once")
+    commands.add_parser("fetch", parents=[system], help="download the system's cloud image and check it")
+    prepare_command = commands.add_parser("prepare", parents=[system], help="provision the base image, once")
     prepare_command.add_argument("--force", action="store_true", help="build it again")
-    run_command = commands.add_parser("run", parents=[slot, ubuntu, deb], help="run scenarios, each on a fresh machine")
+    run_command = commands.add_parser("run", parents=[slot, system, deb], help="run scenarios, each on a fresh machine")
     run_command.add_argument("scenarios", nargs="*", help="names or shell patterns (quoted: 'cleaner_*'); default: all")
     run_command.add_argument("--tag", action="append", default=[], help="only those with this tag (repeatable)")
     run_command.add_argument("--keep", action="store_true", help="leave the last machine running")
     run_command.add_argument("--coverage", action="store_true", help="instrumented build, profiles gathered")
     run_command.add_argument("--repeat", type=int, default=1, metavar="N", help="run the series N times")
     commands.add_parser("list", help="the scenarios, their tags and what they try")
-    commands.add_parser("start", parents=[slot, ubuntu, deb], help="start a fresh machine with Okapi, to explore it")
+    commands.add_parser("start", parents=[slot, system, deb], help="start a fresh machine with Okapi, to explore it")
     commands.add_parser("stop", parents=[slot], help="stop a machine and drop everything it wrote")
     ssh = commands.add_parser("ssh", parents=[slot], help="run a command in a running machine")
     ssh.add_argument("--root", action="store_true")
@@ -211,7 +211,7 @@ def windows_parser(root: argparse.ArgumentParser) -> None:
 
 def main() -> int:
     arguments = parser().parse_args()
-    home = config.Home(config.bench_home(), getattr(arguments, "ubuntu", config.HOST_UBUNTU))
+    home = config.Home(config.bench_home(), config.SYSTEMS[getattr(arguments, "system", config.HOST_SYSTEM.name)])
     try:
         return dispatch(arguments, home)
     except (MachineError, OSError, subprocess.SubprocessError) as error:

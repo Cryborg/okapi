@@ -1,26 +1,47 @@
 #!/usr/bin/env bash
 # Run once by cloud-init, as root, on the first boot of the base image: turns
-# the server cloud image into the GNOME desktop Okapi is tested on. The
-# accounts already exist (cloud-init made them). Arguments: the account logged
-# in automatically, the other human account, the line that says it all went.
+# the cloud image of Ubuntu or Debian into the GNOME desktop Okapi is tested
+# on. The accounts already exist (cloud-init made them). Arguments: the account
+# logged in automatically, the other human account, the line that says it all
+# went, the sessions' locale.
 set -euxo pipefail
 
 readonly admin=$1
 readonly other=$2
 readonly marker=$3
+readonly locale=$4
 export DEBIAN_FRONTEND=noninteractive
+
+# shellcheck source=/dev/null
+. /etc/os-release
+case "$ID" in
+    ubuntu)
+        desktop=(ubuntu-desktop-minimal language-pack-fr language-pack-gnome-fr)
+        gdm_configuration=/etc/gdm3/custom.conf
+        ;;
+    debian)
+        desktop=(gnome-core locales)
+        gdm_configuration=/etc/gdm3/daemon.conf
+        ;;
+    *)
+        echo "no desktop known for $ID" >&2
+        exit 1
+        ;;
+esac
 
 # Runs would otherwise race these against the tests (a locked dpkg, an APT
 # cache filled or emptied behind the Cleaner's back).
-systemctl disable --now apt-daily.timer apt-daily-upgrade.timer unattended-upgrades.service
+systemctl disable --now apt-daily.timer apt-daily-upgrade.timer
+if systemctl cat unattended-upgrades.service > /dev/null 2>&1; then
+    systemctl disable --now unattended-upgrades.service
+fi
 
 apt-get update
 # Without recommends: a GNOME session and what the tests drive, not the
-# whole Ubuntu desktop (office suite, Firefox snap...).
+# whole desktop (office suite, Firefox snap...).
 apt-get install --yes --no-install-recommends \
-    ubuntu-desktop-minimal \
+    "${desktop[@]}" \
     gnome-terminal \
-    language-pack-fr language-pack-gnome-fr \
     at-spi2-core python3-gi gir1.2-atspi-2.0 \
     orca \
     packagekit \
@@ -53,25 +74,37 @@ flatpak install --system --noninteractive flathub "$orphan"
 
 # Only once gdm3 is installed: written before, it is a changed conffile and
 # dpkg stops on its question.
-cat > /etc/gdm3/custom.conf <<EOF
+cat > "$gdm_configuration" <<EOF
 [daemon]
 AutomaticLoginEnable=true
 AutomaticLogin=$admin
 EOF
 
-# ubuntu-settings gives the network to NetworkManager, which nothing installs
-# here: Ubuntu 24.04 then starts without any.
-cat > /etc/netplan/90-okapi-vm.yaml <<EOF
+if [ "$ID" = ubuntu ]; then
+    # ubuntu-settings gives the network to NetworkManager, which nothing installs
+    # here: Ubuntu 24.04 then starts without any.
+    cat > /etc/netplan/90-okapi-vm.yaml <<EOF
 network:
   version: 2
   renderer: networkd
 EOF
-chmod 0600 /etc/netplan/90-okapi-vm.yaml
+    chmod 0600 /etc/netplan/90-okapi-vm.yaml
 
-# Ubuntu 24.04 opens its updates and its next release over the application a
-# scenario drives, and takes the keyboard from it.
-rm -f /etc/xdg/autostart/update-notifier.desktop
-systemctl --global mask update-notifier-release.path
+    # Ubuntu 24.04 opens its updates and its next release over the application a
+    # scenario drives, and takes the keyboard from it.
+    rm -f /etc/xdg/autostart/update-notifier.desktop
+    systemctl --global mask update-notifier-release.path
+else
+    # Debian's cloud image has no locale but C, and cloud-init cannot make one
+    # without the package.
+    sed --in-place "s/^# *\($locale UTF-8\)\$/\1/" /etc/locale.gen
+    locale-gen
+    update-locale "LANG=$locale"
+
+    # Software refreshes APT's lists through PackageKit as the session opens,
+    # and holds their lock against the scenarios.
+    rm -f /etc/xdg/autostart/org.gnome.Software.desktop
+fi
 
 dconf update
 systemctl set-default graphical.target

@@ -50,10 +50,10 @@ def every() -> list[Scenario]:
     return [_load(path.stem) for path in sorted(config.SCENARIOS.glob("*.py")) if not path.stem.startswith("_")]
 
 
-def select(patterns: list[str], tags: list[str], *, packaged: bool) -> list[Scenario]:
+def select(patterns: list[str], tags: list[str], system: config.System, *, packaged: bool) -> list[Scenario]:
     """The scenarios one of `patterns` names (a name or a shell pattern, `cleaner_*`;
     all without one) that carry every tag of `tags`. A pattern naming none is an error. Those tagged
-    `PACKAGE_TAG` are left out, and named, unless Okapi is `packaged`."""
+    `PACKAGE_TAG` are left out, and named, unless Okapi is `packaged`; so are those `system` lacks a tag of."""
     scenarios = every()
     for pattern in patterns:
         if not any(fnmatch.fnmatchcase(scenario.name, pattern) for scenario in scenarios):
@@ -70,6 +70,12 @@ def select(patterns: list[str], tags: list[str], *, packaged: bool) -> list[Scen
         chosen = [scenario for scenario in chosen if scenario not in left_out]
         if not chosen:
             raise MachineError("nothing else to run: pass --deb")
+    lacking = [scenario for scenario in chosen if system.lacks & set(scenario.tags)]
+    if lacking:
+        print(f"left out on {system.name}: {', '.join(scenario.name for scenario in lacking)}")
+        chosen = [scenario for scenario in chosen if scenario not in lacking]
+        if not chosen:
+            raise MachineError(f"nothing else to run on {system.name}")
     if not chosen:
         raise MachineError(f"no scenario carries the tags {', '.join(tags)} among those named")
     return chosen

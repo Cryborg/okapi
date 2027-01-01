@@ -81,7 +81,7 @@ def packages(bench: Bench) -> None:
     common.install_deb(bench, first)
     installed = common.deb_version(bench, first.name)
     bench.check(installed == first.version, f"{first.name} {first.version} is installed")
-    common.set_ubuntu_sources_aside(bench)
+    common.set_distribution_sources_aside(bench)
     second = common.Package(first.name, version="2.0")
     common.build_deb(bench, second)
     common.publish_apt_repository(bench, second)
@@ -157,6 +157,7 @@ def run(bench: Bench) -> None:
     refused_elevation(bench)
     mounts(bench)
     packages(bench)
-    snaps(bench)
+    if config.SNAP_TAG not in bench.machine.home.system.lacks:
+        snaps(bench)
     browser(bench)
     private_temporary(bench)

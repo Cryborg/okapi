@@ -20,14 +20,66 @@ POLICY_SOURCE = WORKSPACE / "packaging" / "linux" / "io.github.cryborg.okapi.pol
 DESKTOP_ENTRY_SOURCE = WORKSPACE / "packaging" / "linux" / "io.github.cryborg.Okapi.desktop"
 ICON_SOURCE = WORKSPACE / "crates" / "app" / "assets" / "okapi-icon.svg"
 
-IMAGE_SUMS_NAME = "SHA256SUMS"
-# The Ubuntu releases the package installs on, each with its dated cloud image.
-IMAGE_RELEASE_URLS = {
-    "26.04": "https://cloud-images.ubuntu.com/releases/resolute/release-20261108",
-    "24.04": "https://cloud-images.ubuntu.com/releases/noble/release-20261213",
+# What a scenario's tag asks of the system: snapd, which Debian leaves out.
+SNAP_TAG = "snap"
+
+
+@dataclass(frozen=True)
+class System:
+    """A system the bench makes machines of, from its dated cloud image."""
+
+    name: str
+    # The directory that publishes the image and its checksums.
+    image_url: str
+    image_name: str
+    sums_name: str
+    # hashlib's name of the checksums' algorithm.
+    digest: str
+    # The file of APT's sources that names the distribution's own repositories.
+    apt_sources: str
+    # The host's build of Okapi runs there: the host's glibc or a newer one.
+    runs_host_build: bool = False
+    # The portal draws the folder chooser itself; elsewhere Files draws it.
+    portal_draws_chooser: bool = False
+    # Tags of the scenarios it cannot play.
+    lacks: frozenset[str] = frozenset()
+
+
+SYSTEMS = {
+    system.name: system
+    for system in (
+        System(
+            name="ubuntu-26.04",
+            image_url="https://cloud-images.ubuntu.com/releases/resolute/release-20261108",
+            image_name="ubuntu-26.04-server-cloudimg-amd64.img",
+            sums_name="SHA256SUMS",
+            digest="sha256",
+            apt_sources="ubuntu.sources",
+            runs_host_build=True,
+        ),
+        System(
+            name="ubuntu-24.04",
+            image_url="https://cloud-images.ubuntu.com/releases/noble/release-20261213",
+            image_name="ubuntu-24.04-server-cloudimg-amd64.img",
+            sums_name="SHA256SUMS",
+            digest="sha256",
+            apt_sources="ubuntu.sources",
+            portal_draws_chooser=True,
+        ),
+        # `generic`, not `genericcloud`: the kernel of a desktop, `linux-image-amd64`.
+        System(
+            name="debian-13",
+            image_url="https://cloud.debian.org/images/cloud/trixie/20261217-2695",
+            image_name="debian-13-generic-amd64-20261217-2695.qcow2",
+            sums_name="SHA512SUMS",
+            digest="sha512",
+            apt_sources="debian.sources",
+            lacks=frozenset({SNAP_TAG}),
+        ),
+    )
 }
-# The host's own: the only one its build of Okapi runs on (glibc).
-HOST_UBUNTU = "26.04"
+# The host's own.
+HOST_SYSTEM = SYSTEMS["ubuntu-26.04"]
 
 FIRMWARE_CODE = Path("/usr/share/OVMF/OVMF_CODE_4M.fd")
 FIRMWARE_VARIABLES = Path("/usr/share/OVMF/OVMF_VARS_4M.fd")
@@ -92,27 +144,23 @@ def bench_home() -> Path:
 @dataclass(frozen=True)
 class Home:
     """The bench's directory outside the repository: image and base of each
-    Ubuntu release, here `ubuntu`'s, and key, shared by every slot, each slot's
+    system, here `system`'s, and key, shared by every slot, each slot's
     machine, the runs, the coverage gathered."""
 
     root: Path
-    ubuntu: str = HOST_UBUNTU
-
-    @property
-    def image_url(self) -> str:
-        return IMAGE_RELEASE_URLS[self.ubuntu]
+    system: System = HOST_SYSTEM
 
     @property
     def image(self) -> Path:
-        return self.root / f"ubuntu-{self.ubuntu}-server-cloudimg-amd64.img"
+        return self.root / self.system.image_name
 
     @property
     def image_sums(self) -> Path:
-        return self.root / f"{IMAGE_SUMS_NAME}-{self.ubuntu}"
+        return self.root / f"{self.system.sums_name}-{self.system.name}"
 
     @property
     def base(self) -> Path:
-        return self.root / f"base-{self.ubuntu}.qcow2"
+        return self.root / f"base-{self.system.name}.qcow2"
 
     @property
     def windows_base(self) -> Path:

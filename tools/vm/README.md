@@ -1,6 +1,6 @@
 # Banc d'essai en machine virtuelle
 
-Des VM Ubuntu 26.04 ou 24.04 jetables (QEMU + KVM, sans sudo sur l'hôte) où Okapi tourne comme chez un utilisateur : session GNOME, pkexec et polkit, PackageKit, snapd, flatpak, Docker, Orca, deux comptes humains. Claude les pilote seul : commandes par SSH, interface par le bus d'accessibilité (AT-SPI, qu'AccessKit remplit pour Slint), écrans par la QMP de QEMU. Jusqu'à trois tournent en même temps, une par emplacement.
+Des VM jetables (QEMU + KVM, sans sudo sur l'hôte) où Okapi tourne comme chez un utilisateur : session GNOME, pkexec et polkit, PackageKit, snapd, flatpak, Docker, Orca, deux comptes humains. Trois systèmes, nommés par `--system` : `ubuntu-26.04` (par défaut), `ubuntu-24.04` et `debian-13` (sans snapd). Claude les pilote seul : commandes par SSH, interface par le bus d'accessibilité (AT-SPI, qu'AccessKit remplit pour Slint), écrans par la QMP de QEMU. Jusqu'à trois tournent en même temps, une par emplacement.
 
 ## Mise en route (une fois)
 
@@ -12,7 +12,7 @@ tools/vm/okapi-vm fetch
 tools/vm/okapi-vm prepare
 ```
 
-`fetch` télécharge l'image cloud (moins de 1 Go) et vérifie sa somme. Les deux commandes prennent `--ubuntu 24.04` pour l'autre version (26.04 par défaut), qui a sa propre image de base. `prepare` en fait l'image de base par cloud-init (quelques minutes, environ 2 Go tirés par la VM) : GNOME minimal en connexion automatique de `tester`, accessibilité active, ni veille, ni verrouillage, ni bannière de notification, timers d'apt coupés. Elle porte aussi ce dont les scénarios ont besoin sans réseau : wl-clipboard, auditd, bindfs, dosfstools, exfatprogs, dpkg-dev et apt-utils, gnupg, le serveur NFS, libpam-tmpdir (installé mais coupé), et côté Flathub l'appli `io.mpv.Mpv` avec son runtime plus un second `org.freedesktop.Platform` que rien n'utilise. `prepare --force` la refait (refusé tant qu'un emplacement sert) ; ce qu'on y ajoute va dans `guest/provision.sh`. Les comptes et leurs mots de passe de test sont dans `test-accounts.env` : `tester` (administrateur, celui de la session) et `autre` (sans droits). Tout ce qui est lourd vit dans `~/.cache/okapi-vm/` (`OKAPI_VM_HOME` pour ailleurs), jamais dans le dépôt.
+`fetch` télécharge l'image cloud (moins de 1 Go) et vérifie sa somme. Les deux commandes prennent `--system <nom>` pour un autre système, qui a sa propre image de base ; un système de plus s'ajoute à `SYSTEMS` (`okapivm/config.py`), avec ce qui lui manque (`lacks` : les scénarios qui portent un de ces tags n'y sont pas joués, et `run` les nomme). `prepare` en fait l'image de base par cloud-init (quelques minutes, environ 2 Go tirés par la VM) : GNOME minimal en connexion automatique de `tester`, accessibilité active, ni veille, ni verrouillage, ni bannière de notification, timers d'apt coupés. Elle porte aussi ce dont les scénarios ont besoin sans réseau : wl-clipboard, auditd, bindfs, dosfstools, exfatprogs, dpkg-dev et apt-utils, gnupg, le serveur NFS, libpam-tmpdir (installé mais coupé), et côté Flathub l'appli `io.mpv.Mpv` avec son runtime plus un second `org.freedesktop.Platform` que rien n'utilise. `prepare --force` la refait (refusé tant qu'un emplacement sert) ; ce qu'on y ajoute va dans `guest/provision.sh`. Les comptes et leurs mots de passe de test sont dans `test-accounts.env` : `tester` (administrateur, celui de la session) et `autre` (sans droits). Tout ce qui est lourd vit dans `~/.cache/okapi-vm/` (`OKAPI_VM_HOME` pour ailleurs), jamais dans le dépôt.
 
 Pour la couverture, une fois aussi (sans sudo : `llvm-tools` de rustup et `rustfilt`) :
 
@@ -34,10 +34,10 @@ tools/vm/okapi-vm run 'cleaner_*' --tag admin
 
 Chaque scénario démarre sur une surcouche neuve de l'image de base, avec l'Okapi de cette copie (compilé sur l'hôte en debug une fois pour la série, copié à part pour qu'un autre build n'y touche pas, installé dans la VM aux chemins du paquet), puis la surcouche est jetée : rien ne passe d'un essai à l'autre. `--keep` laisse la dernière VM allumée.
 
-`run` et `start` prennent aussi `--deb <paquet>` : la VM installe ce paquet par apt au lieu du build de l'hôte, et les scénarios s'y jouent tels quels (sur 24.04, seuls `package_install`, qui rejoue `cleaner_admin`, et `package_automatic` ont été essayés). Ubuntu 24.04 l'exige, parce que le build de l'hôte demande une glibc plus récente. Les scénarios du tag `package` ne se jouent qu'avec lui :
+`run` et `start` prennent aussi `--deb <paquet>` : la VM installe ce paquet par apt au lieu du build de l'hôte, et les scénarios s'y jouent tels quels (sur 24.04, seuls `package_install`, qui rejoue `cleaner_admin`, et `package_automatic` ont été essayés). Ubuntu 24.04 et Debian 13 l'exigent, parce que le build de l'hôte demande une glibc plus récente. Les scénarios du tag `package` ne se jouent qu'avec lui :
 
 ```bash
-tools/vm/okapi-vm run --ubuntu 24.04 --deb target/deb/okapi_0.1.0_amd64.deb package_install
+tools/vm/okapi-vm run --system ubuntu-24.04 --deb target/deb/okapi_0.1.0_amd64.deb package_install
 ```
 
 Ce qui reste sur l'hôte, dans `~/.cache/okapi-vm/runs/<date>-<emplacement>-<scénario>/` :
@@ -188,4 +188,8 @@ Un échec est une `ScenarioFailure` (ce que lèvent `check` et les attentes du p
 - Un `SLINT_BACKEND` inconnu ne fait pas échouer l'interface (Slint prend son défaut) ; sans affichage (`WAYLAND_DISPLAY` et `DISPLAY` qui ne mènent nulle part), elle sort en 1.
 - `flatpak remote-ls` ne montre que la branche courante de chaque runtime, et préfixe chaque ref de son genre (`runtime/...`) : les anciennes branches demandent `--all`.
 - Okapi ne propose l'ancienne révision que d'un snap du store : celles d'un fichier (`x1`, `x2`) ne le sont jamais. Un scénario prend donc `hello` ou `test-snapd-tools` sur un canal plus ancien, puis les rafraîchit (réseau). `SNAPD_DEBUG=1` fait dire à snapd, dans son journal, chaque requête et l'uid qui l'a faite.
+- Le GNOME de Debian ouvre la session sur sa vue d'ensemble, où une fenêtre n'est qu'une vignette qu'aucun clic n'atteint (celui d'Ubuntu ne le fait pas, par son dock) : `wait_for_desktop` la ferme par le bus de GNOME Shell (`OverviewActive`).
+- L'image cloud de Debian n'a que la locale `C` et pas le paquet `locales` : cloud-init ne peut pas poser celle qu'on lui demande, `provision.sh` la fabrique. Sans elle, Okapi s'affiche en anglais et aucun scénario ne trouve ses boutons.
+- Sur Debian, Logiciels (`gnome-software`, que `gnome-core` installe) rafraîchit les listes d'APT par PackageKit à l'ouverture de la session et tient leur verrou : `provision.sh` retire son démarrage automatique.
+- Un scénario joué avec `--deb` se joue contre ce paquet-là : un paquet plus vieux que la copie échoue sur tout ce qui a changé depuis (notices de `package_install`, boutons ajoutés). Comparer deux systèmes demande le même paquet, bâti de la copie.
 - pkexec lancé par SSH n'a pas d'agent d'authentification : seul un refus ou un « sans mot de passe » de polkit y répond. La fenêtre de mot de passe ne s'ouvre que pour l'interface, lancée dans la session graphique.

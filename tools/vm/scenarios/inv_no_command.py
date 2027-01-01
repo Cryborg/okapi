@@ -32,7 +32,8 @@ PKEXEC = "/usr/bin/pkexec"
 PKEXEC_ARGUMENTS = [PKEXEC, "--disable-internal-agent", config.helper_paths().helper]
 OKAPI_PROGRAMS = {f"{config.GUEST_BINARIES}/okapi-app", f"{config.GUEST_BINARIES}/okapi"}
 NEVER_RUN = {"journalctl", "uv", "pnpm", "ufw", "nft"}
-BY_HAND = {"uv cache prune", "pnpm store prune"}
+# The command of each group done by hand.
+BY_HAND = {"Paquets uv inutilisés": "uv cache prune", "Paquets pnpm inutilisés": "pnpm store prune"}
 SERVICE = "okapi-vm-service"
 SERVICE_TITLE = "Serveur"
 GROUPS = [cleaner.CRASH_REPORTS, cleaner.JOURNAL_LOGS]
@@ -136,11 +137,12 @@ def run(bench: Bench) -> None:
 
     cleaner.scan(bench)
     bench.ui.click("Replier Système", role="button")
-    copied = set()
-    for index in range(len(BY_HAND)):
-        bench.ui.click("Copier", role="button", index=index)
-        copied.add(startup.clipboard(bench))
+    copied = {}
+    for group in BY_HAND:
+        cleaner.press_for(bench, cleaner.COPY, group)
+        copied[group] = startup.clipboard(bench)
     bench.check(copied == BY_HAND, f"INV-403: « Copier » puts the commands to run by hand in the clipboard ({copied})")
+    cleaner.to_top(bench)
     bench.ui.click("Déplier Système", role="button")
     cleaner.obtain_rights(bench)
     cleaner.check_groups(bench, *GROUPS)

@@ -24,7 +24,7 @@ Le banc de `bdae0b3` ne sait que cliquer, attendre, lancer des commandes et avan
 | BIB-04 | Lancer l'appli avec un environnement (`LANG`, `LANGUAGE`, `TMPDIR`) et lire son code de sortie | LNG, INV-6, NAV-010 | `systemd-run --user --setenv=` |
 | BIB-05 | Code de sortie, stdout et stderr séparés d'une commande ssh | CLI, ADM-02x | `bench.user(..., check=False)` rend aujourd'hui la seule sortie |
 | BIB-06 | Lire et écrire les fichiers du store (`settings.json`, `history.jsonl`, `selections.json`, `interface.json`, `dashboard.json`, `last-analysis.json`) | presque tous | fonctions qui lisent le JSON par ssh |
-| BIB-07 | Polkit refusé, polkit qui demande le mot de passe, fenêtre de mot de passe de GNOME fermée (pkexec 126) | ADM | règle polkit `NO`, et clic « Annuler » dans gnome-shell par AT-SPI |
+| BIB-07 | Polkit refusé, polkit qui demande le mot de passe, fenêtre de mot de passe du bureau fermée (pkexec 126) | ADM | règle polkit `NO`, et clic « Annuler » dans cette fenêtre par AT-SPI |
 | BIB-08 | Commandes en `autre` (second compte) | INV-1, INV-7, DBL | `sudo -u autre` en root |
 | BIB-09 | Rouvrir la session graphique de `tester` (groupe docker, `pam_tmpdir`) | DCK, INV-6 | `loginctl terminate-user` puis connexion automatique de gdm |
 | BIB-10 | Fabriques : `.deb` local avec lanceur, snap local (`snap pack`, `--dangerous`), dépôt apt local signé | APP, RST, OLD, MAJ | `dpkg-deb`, `dpkg-scanpackages`, `gpg` dans la VM |
@@ -128,7 +128,7 @@ Le banc de `bdae0b3` ne sait que cliquer, attendre, lancer des commandes et avan
 | ADM-001 | Parcours complet : « Obtenir les droits », « Droits obtenus », groupes admin offerts décochés, nettoyage, reçu | modèle existant | `cleaner_admin` (existe) | oui |
 | ADM-002 | Bandeau « Groupes qui demandent les droits administrateur : {}. » liste les bons groupes | planter dans `/var/crash`, `/var/log/apt` → noms | `admin_rights` | oui |
 | ADM-003 | Étapes « Préparation… », « Saisissez le mot de passe dans la fenêtre du système… », « Analyse avec les droits administrateur… » et « Annuler » visible | polkit avec mot de passe (BIB-07) → texte pendant la fenêtre | `admin_rights` | oui |
-| ADM-004 | Fenêtre de mot de passe fermée : « L'authentification a été annulée. », groupes toujours demandés | BIB-07 clic « Annuler » de gnome-shell → texte ; rien dans `/var/crash` touché | `admin_rights` | oui (BIB-07) |
+| ADM-004 | Fenêtre de mot de passe fermée : « L'authentification a été annulée. », groupes toujours demandés | BIB-07 clic « Annuler » de la fenêtre du bureau → texte ; rien dans `/var/crash` touché | `admin_rights` | oui (BIB-07) |
 | ADM-005 | Polkit refuse après l'analyse : « Les droits administrateur ont été refusés… » | règle polkit `NO` posée entre l'analyse et la demande → texte | `admin_rights` | oui |
 | ADM-006 | « Annuler » avant la fenêtre et pendant : « Annulation de la demande des droits… » / « Fermez la fenêtre du système pour terminer l'annulation. » | annuler pendant la fenêtre, puis la fermer → aucun scan root dans le journal du helper | `admin_rights` | oui |
 | ADM-007 | Helper absent : « L'assistant administrateur n'est pas installé… », pkexec pas lancé | ssh root : retirer `/usr/libexec/okapi/okapi-helper` → texte ; `journal.txt` sans pkexec | `admin_helper_install` | oui |
@@ -350,7 +350,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | DBL-008 | « Sélection rapide » : la plus ancienne, la plus récente, le chemin le plus court, celles d'un dossier ; « Tout désélectionner » | chaque choix → cases | `duplicates_choose` | oui |
 | DBL-009 | Raisons de garde : « a d'autres noms », « pas de corbeille sur ce disque », « Seule copie gardée du groupe » | lien dur, boucle sans corbeille | `duplicates_choose` | oui |
 | DBL-010 | Confirmation « Mettre à la corbeille ? », « Vers la corbeille : {}. Gardées : {}. », reçu, fichiers dans `~/.local/share/Trash` | confirmer → `gio trash --list` | `duplicates_trash` | oui |
-| DBL-011 | « Montrer dans le dossier » ouvre Fichiers par le portail ; échec dit | nautilus présent → fenêtre ; portail arrêté → « Le gestionnaire de fichiers n'a pas pu montrer ce fichier » | `duplicates_trash` | oui |
+| DBL-011 | « Montrer dans le dossier » ouvre le gestionnaire de fichiers par le portail ; échec dit | nautilus (nemo sous Cinnamon) lancé → fenêtre ; portail arrêté → « Le gestionnaire de fichiers n'a pas pu montrer ce fichier » | `duplicates_trash` | oui |
 | DBL-012 | Corbeille impossible à ouvrir : « La corbeille n'a pas pu être ouverte… », rien déplacé | `~/.local/share/Trash` fichier ordinaire | `duplicates_trash` | oui |
 | DBL-013 | « Aucun dossier Documents, Images… connu » quand `user-dirs.dirs` n'en dit aucun | vider `~/.config/user-dirs.dirs` | `duplicates_search` | oui |
 | DBL-014 | « Dossiers à toujours garder » : un dossier sur FAT empêche la recherche et sa ligne dit pourquoi ; le retirer l'ôte des réglages | clé FAT montée → « Okapi ne peut pas vérifier les copies sur ce disque. » | `duplicates_references` | oui |
@@ -404,7 +404,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | CRB-006 | Un élément posé à la main dans `files/`, sans `.trashinfo` : listé, impossible à cocher | `echo > ~/.local/share/Trash/files/x` | `trash_restore` | oui |
 | CRB-007 | Clé FAT ou exFAT arrachée juste après une restauration : une fois rebranchée, chaque fichier est entier et à un seul endroit | clé USB de QEMU arrachée (`pull_key`), écriture différée du noyau suspendue ; un fichier déplacé à la main au même moment, lui, revient à son ancienne place | `trash_restore` | oui |
 | CRB-008 | Clé arrachée pendant la restauration, entre deux écritures | — | — | non : une fenêtre de quelques millisecondes, que le banc ne vise pas |
-| CRB-009 | « Restaurer dans… » : un élément sans `.trashinfo` revient dans le dossier choisi ; le sélecteur fermé ne dit rien | sélecteur du portail (Fichiers) : chemin tapé après Ctrl+L, puis Échap pour l'annulation | `trash_restore` | oui |
+| CRB-009 | « Restaurer dans… » : un élément sans `.trashinfo` revient dans le dossier choisi ; le sélecteur fermé ne dit rien | sélecteur du portail (dessiné par Fichiers, ou par le portail lui-même sur Ubuntu 24.04 et Mint) : chemin tapé après Ctrl+L, puis Échap pour l'annulation | `trash_restore` | oui |
 | CRB-010 | Un dossier choisi sur un autre disque, ou qui contient déjà ce nom : l'élément reste, sa raison dite, rien d'écrasé ni de copié | disque ext4 en boucle, puis un fichier du même nom | `trash_restore` | oui |
 
 ### DSK : espace disque
@@ -508,7 +508,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | OLD-010 | Le noyau en cours et un de secours restent, le plus ancien seul est proposé ; la machine redémarre après son retrait | deux vrais noyaux plus anciens tirés de l'archive → l'ancien parti (paquets, `/boot`), redémarrage sur un noyau gardé | `old_kernels` | partiel : demande le réseau ; pas de module Nvidia ni DKMS dans la VM |
 | OLD-011 | `/boot` plein, noyau neuf à moitié configuré : le retrait d'un ancien termine son installation | `/boot` rempli pour l'image sans l'`initrd`, `apt-get install linux-virtual` → `half-configured` ; après le retrait → `installed`, `initrd` là | `boot_full_configured` | oui (réseau) |
 | OLD-012 | `/boot` plein, noyau neuf non déballé : « Une installation est restée inachevée. », rien demandé ; la commande montrée répare | `/boot` rempli pour moins que l'image → refus ; la commande lue à l'écran, lancée en root, finit à 0 | `boot_full_unpacked` | oui (réseau) |
-| OLD-013 | Un paquet qui en dépend installé avant la demande, pendant le mot de passe, ou encore en cours d'installation quand il est donné : rien ne part | `apt-get install` en root, la fenêtre d'Okapi puis celle de GNOME ouverte (polkit `AUTH_SELF`) ; un `postinst` de 7 s → « Rien n'a été retiré », « cancel asked of PackageKit » dans les traces | `unneeded_changed` | oui |
+| OLD-013 | Un paquet qui en dépend installé avant la demande, pendant le mot de passe, ou encore en cours d'installation quand il est donné : rien ne part | `apt-get install` en root, la fenêtre d'Okapi puis celle du mot de passe ouverte (polkit `AUTH_SELF`) ; un `postinst` de 7 s → « Rien n'a été retiré », « cancel asked of PackageKit » dans les traces | `unneeded_changed` | oui |
 | OLD-014 | Un script de fin en échec : « Le retrait s'est interrompu », jamais dit retiré | `postrm` qui rend 1 → `half-installed`, aucune ligne d'historique | `unneeded_packages` | oui |
 | OLD-015 | Un apt au travail, même sans rien écrire : rien demandé | verrou `fcntl` tenu en root sur `/var/cache/apt/archives/lock` → « Une autre installation est en cours. », aucun appel à PackageKit | `unneeded_packages` | oui |
 
@@ -538,7 +538,7 @@ Chaque attaque se monte entre l'analyse et le nettoyage (le moment que le code r
 | DEM-001 | Un programme du système lancé avec la session est listé, allumé, avec la description de son fichier ; « Composants du système » replié | programme et fichier posés dans `/etc/xdg/autostart` | `startup_programs` | oui |
 | DEM-002 | Coupé : `Hidden=true` dans la copie de l'utilisateur, le fichier du système intact ; il ne tourne plus à la session suivante et reste dit coupé | chaque programme d'essai écrit une ligne en démarrant ; `restart_session` → pas de ligne | `startup_programs` | oui |
 | DEM-003 | Remis : la copie redevient le fichier du système ; il tourne à la session suivante | `restart_session` → ligne | `startup_programs` | oui |
-| DEM-004 | Exécutable déplacé après la coupure : GNOME passe la copie et lance celui du système ; la page le dit allumé, et le recouper tient | `mv` du programme et fichier du système réécrit → ligne, puis plus de ligne | `startup_programs` | oui |
+| DEM-004 | Exécutable déplacé après la coupure : la session passe la copie et lance celui du système ; la page le dit allumé, et le recouper tient | `mv` du programme et fichier du système réécrit → ligne, puis plus de ligne | `startup_programs` | oui |
 | DEM-005 | Couper un composant demande une confirmation : Échap ne coupe rien, « Couper » coupe | fichier `NoDisplay=true` | `startup_programs` | oui |
 | DEM-006 | Un programme inscrit par un lien : « Inscrit par un lien : Okapi ne le modifie pas », un clic ne change rien | lien dans `~/.config/autostart` | `startup_programs` | oui |
 | DEM-007 | Écriture refusée : bandeau, interrupteur laissé allumé | `chmod a-w ~/.config/autostart` | `startup_programs` | oui |
@@ -622,10 +622,10 @@ Avec `run --deb`, sur Ubuntu 24.04 et 26.04.
 
 | Id | Vérifie | Montage en VM | Scénario | VM |
 |---|---|---|---|---|
-| PKG-001 | Fichiers du paquet intacts, helper, dossier et politique à root, lanceur accepté par GNOME | installé par apt → `dpkg --verify`, `stat`, `Gio.DesktopAppInfo` | `package_install` | oui |
+| PKG-001 | Fichiers du paquet intacts, helper, dossier et politique à root, lanceur accepté par GLib | installé par apt → `dpkg --verify`, `stat`, `Gio.DesktopAppInfo` | `package_install` | oui |
 | PKG-002 | Okapi du paquet s'ouvre et nettoie par son helper | `cleaner_admin` rejoué en entier | `package_install` | oui |
 | PKG-003 | `apt remove` ne laisse aucun fichier du paquet | retrait → aucun chemin ne reste | `package_install` | oui |
-| PKG-004 | Okapi se désinstalle depuis son écran Applications, sans se fermer | lancé dans un scope comme par GNOME → paquet retiré, scope vivant, ligne d'historique | `package_install` | oui |
+| PKG-004 | Okapi se désinstalle depuis son écran Applications, sans se fermer | lancé dans un scope comme par le bureau → paquet retiré, scope vivant, ligne d'historique | `package_install` | oui |
 | PKG-005 | Le minuteur du nettoyage automatique attend dès la session suivante, sans rien activer ; sans accord, son service réussit et n'écrit rien | systemd de `tester` relancé avec sa session → `systemctl --user list-timers`, service démarré à la main | `package_automatic` | oui |
 | PKG-006 | Un passage arrêté en cours de route : l'unité n'est pas en échec, l'historique dit exactement ce qui est parti | 40 000 fichiers vieillis, `systemctl --user stop` dès le premier parti → `Result=success`, code 130, journal des suppressions égal aux fichiers manquants | `package_automatic` | oui |
 | PKG-007 | Une semaine manquée est rattrapée par le minuteur | date du dernier passage reculée de 8 jours, délai mis à 0, minuteur relancé → le reste part, une ligne d'historique avec `automatic` | `package_automatic` | oui |

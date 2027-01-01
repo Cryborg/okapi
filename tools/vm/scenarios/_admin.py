@@ -14,7 +14,7 @@ AGING_SECONDS = 2 * 60 * 60
 RIGHTS_TIMEOUT_SECONDS = 120
 
 CANCEL = "Annuler"
-# Of GNOME's own dialog.
+# Of GNOME's own dialog, and of Cinnamon's: St's password entry in both.
 PASSWORD_FIELD = "password-text"
 ADMINISTRATOR = "Administrateur"
 # The banner of the rights (`results.slint`), a label: where the request
@@ -43,7 +43,7 @@ def waiting(said: str) -> int:
 
 
 def type_password(bench: Bench) -> None:
-    """The administrator's password given to GNOME's dialog, waited for."""
+    """The administrator's password given to the desktop's dialog, waited for."""
     bench.shell.wait(role=PASSWORD_FIELD, timeout=RIGHTS_TIMEOUT_SECONDS)
     bench.type_text(bench.accounts.admin.password)
     bench.key("Enter")

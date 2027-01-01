@@ -29,6 +29,10 @@ SNAP_TAG = "snap"
 BOOT_PARTITION_TAG = "boot-partition"
 # A disk's SMART given to udisks2 from a file: 2.10 reads the real disk all the same.
 SMART_SIMULATION_TAG = "smart-simulation"
+# The stamps of `/var/lib/apt/periodic`: of each download of APT's lists
+# (update-notifier-common), or of its daily run alone.
+DOWNLOAD_STAMP = "update-success-stamp"
+DAILY_STAMP = "update-stamp"
 
 
 @dataclass(frozen=True)
@@ -57,10 +61,11 @@ class System:
     bench_packages: frozenset[str] = frozenset()
     # The host's build of Okapi runs there: the host's glibc or a newer one.
     runs_host_build: bool = False
-    # The portal draws the folder chooser itself; elsewhere Files draws it.
-    portal_draws_chooser: bool = False
-    # APT stamps each download of its lists (update-notifier-common), not its daily run alone.
-    stamps_each_download: bool = True
+    # The portal that draws the folder chooser itself, by its name on the
+    # accessibility bus; without one, the desktop's file manager draws it.
+    portal_chooser: str | None = None
+    # The stamp that dates APT's lists; without one, the lists date themselves.
+    apt_stamp: str | None = DOWNLOAD_STAMP
     # Its PackageKit gives the updates APT holds back.
     gives_held_updates: bool = False
     # Tags of the scenarios it cannot play.
@@ -98,7 +103,7 @@ SYSTEMS = {
             sums_name="SHA256SUMS",
             digest="sha256",
             apt_sources="ubuntu.sources",
-            portal_draws_chooser=True,
+            portal_chooser="xdg-desktop-portal-gnome",
             lacks=frozenset({SMART_SIMULATION_TAG}),
         ),
         # `generic`, not `genericcloud`: the kernel of a desktop, `linux-image-amd64`.
@@ -114,7 +119,7 @@ SYSTEMS = {
             database_package="mariadb-server",
             database_units=("mariadb.service", "mariadb.socket"),
             bench_packages=frozenset({"cloud-init", "nfs-common", "unattended-upgrades"}),
-            stamps_each_download=False,
+            apt_stamp=DAILY_STAMP,
             lacks=frozenset({SNAP_TAG, BOOT_PARTITION_TAG, SMART_SIMULATION_TAG}),
         ),
         System(
@@ -126,8 +131,13 @@ SYSTEMS = {
             apt_sources="official-package-repositories.sources",
             desktop=CINNAMON,
             is_live=True,
+            kernel_metapackage="linux-generic",
             runs_host_build=True,
-            lacks=frozenset({SNAP_TAG}),
+            portal_chooser="xdg-desktop-portal-gtk",
+            apt_stamp=None,
+            # Ubuntu 26.04's own PackageKit, rebuilt.
+            gives_held_updates=True,
+            lacks=frozenset({SNAP_TAG, BOOT_PARTITION_TAG}),
         ),
     )
 }

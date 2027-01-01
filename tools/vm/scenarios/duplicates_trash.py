@@ -1,9 +1,9 @@
-"""Duplicates: moving to the trash, confirmed, its receipt; a trash that cannot open; showing a copy in Files.
+"""Duplicates: moving to the trash, confirmed, its receipt; a trash that cannot open; showing a copy in its folder.
 
 A trash that is a plain file first: nothing moves, the screen says so. Then
 the real move: the confirmation counts the files, the receipt says what left,
 `gio trash` holds each copy whole and the keepers stay. Last, « Montrer dans
-le dossier » opens Files on a copy, and says so when that copy is gone.
+le dossier » opens the file manager on a copy, and says so when that copy is gone.
 """
 
 from __future__ import annotations
@@ -26,7 +26,6 @@ TRASH_UNOPENED = "La corbeille n'a pas pu être ouverte : rien n'a bougé. Le d�
 NOT_SHOWN = "Le gestionnaire de fichiers n'a pas pu montrer ce fichier : il a peut-être changé depuis la recherche."
 SHOW = "Montrer dans le dossier"
 KEPT_IN_EACH_GROUP = "Dans chaque groupe, au moins une copie reste à sa place."
-FILE_MANAGER = "nautilus"
 SHOWN_IN_FILES = "shown in the file manager"
 FILE_MANAGER_TIMEOUT_SECONDS = 30
 
@@ -100,17 +99,18 @@ def show_in_folder(bench: Bench) -> None:
     files.focus_copy(bench, SHOWN, f"{DOCUMENTS}/{SHOWN}")
     mark = len(common.journal(bench))
     bench.ui.click(SHOW, role="button")
-    # The portal answers once Files shows the copy, a while after the click.
+    # The portal answers once the file manager shows the copy, a while after the click.
     answered = bench.execute(bench.accounts.admin.name,
                              f"for attempt in $(seq {FILE_MANAGER_TIMEOUT_SECONDS}); do "
                              f"if grep -q ':\"{SHOWN_IN_FILES}\"' {common.shell_path(f'{common.STATE_DIRECTORY}/{common.APP_JOURNAL}')}; "
                              f"then exit 0; fi; sleep 1; done; exit 1").code == 0
     bench.screenshot("fichiers")
     said = [event["fields"]["message"] for event in common.journal(bench)[mark:]]
-    running = bench.execute(bench.accounts.admin.name, f"pgrep -u \"$USER\" -x {FILE_MANAGER}").code == 0
+    manager = bench.desktop.file_manager
+    running = bench.execute(bench.accounts.admin.name, f"pgrep -u \"$USER\" -x {manager}").code == 0
     bench.check(answered and SHOWN_IN_FILES in said and running,
-                f"DBL-011: Files was asked, opened, and showed the copy ({said})")
-    bench.user(f"pkill -u \"$USER\" -x {FILE_MANAGER}; true")
+                f"DBL-011: {manager} was asked, opened, and showed the copy ({said})")
+    bench.user(f"pkill -u \"$USER\" -x {manager}; true")
 
     bench.user(f"rm -- {DOCUMENTS}/{SHOWN}")
     mark = len(common.journal(bench))

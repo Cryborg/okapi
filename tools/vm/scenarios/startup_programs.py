@@ -1,8 +1,8 @@
-"""Startup: a program of the system turned off no longer starts with GNOME's session, and does once back on.
+"""Startup: a program of the system turned off no longer starts with the session, and does once back on.
 
 Turned off by a copy in the user's folder, the system's file untouched
 (DEM-002), back on by the same copy (DEM-003). Its executable moved while it
-is off, GNOME takes the system's file again: the page says it on, and turns
+is off, the session takes the system's file again: the page says it on, and turns
 it off for good (DEM-004). A component asks first (DEM-005); a program
 registered by a link stays as it is (DEM-006); a folder that cannot be
 written is said (DEM-007).
@@ -45,7 +45,7 @@ def run(bench: Bench) -> None:
 
     startup.new_session(bench)
     bench.check(startup.marked(bench, PROGRAM) and startup.marked(bench, COMPONENT),
-                "GNOME starts the system's program and the component")
+                "the session starts the system's program and the component")
 
     startup.open_page(bench)
     bench.screenshot("liste")
@@ -58,14 +58,14 @@ def run(bench: Bench) -> None:
     bench.check("Hidden=true" in copy and startup.system_file(bench, PROGRAM) == given,
                 f"DEM-002: turned off in the user's copy, the system's file untouched ({copy!r})")
     startup.new_session(bench)
-    bench.check(not startup.marked(bench, PROGRAM), "DEM-002: turned off, GNOME no longer starts it")
+    bench.check(not startup.marked(bench, PROGRAM), "DEM-002: turned off, the session no longer starts it")
 
     startup.open_page(bench)
     bench.check(not startup.is_on(bench, TITLE), "DEM-002: it is said off after a new launch")
     startup.turn(bench, TITLE, on=True)
     bench.check(startup.read(bench, COPY) == given, "DEM-003: back on, the copy is the system's file again")
     startup.new_session(bench)
-    bench.check(startup.marked(bench, PROGRAM), "DEM-003: back on, GNOME starts it")
+    bench.check(startup.marked(bench, PROGRAM), "DEM-003: back on, the session starts it")
 
     startup.open_page(bench)
     startup.turn(bench, TITLE, on=False)
@@ -73,9 +73,9 @@ def run(bench: Bench) -> None:
     bench.root(common.write_files({f"{startup.SYSTEM_FOLDER}/{PROGRAM}.desktop":
                                    startup.entry(TITLE, MOVED, comment=COMMENT)}))
     startup.new_session(bench)
-    bench.check(startup.marked(bench, PROGRAM), "DEM-004: its program moved, GNOME passes over the copy that is off")
+    bench.check(startup.marked(bench, PROGRAM), "DEM-004: its program moved, the session passes over the copy that is off")
     startup.open_page(bench)
-    bench.check(startup.is_on(bench, TITLE), "DEM-004: the page says it on, as GNOME sees it")
+    bench.check(startup.is_on(bench, TITLE), "DEM-004: the page says it on, as the session sees it")
     startup.turn(bench, TITLE, on=False)
     bench.check(MOVED in startup.read(bench, COPY), "DEM-004: turned off again, the copy follows the system's file")
 

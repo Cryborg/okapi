@@ -1,7 +1,7 @@
 """Package: installed by apt, opened, cleaning by its helper, removed by apt then from Okapi.
 
 Needs `run --deb`. What dpkg says of the files and of their owner, the
-launcher GNOME accepts, the whole of `cleaner_admin` with the package's own
+launcher GLib accepts, the whole of `cleaner_admin` with the package's own
 helper and policy, then the two ways out: neither leaves a file (PKG-001 to
 PKG-004).
 """
@@ -21,7 +21,8 @@ NAME = "okapi"
 SHOWN_NAME = "Okapi"
 COPYRIGHT = "/usr/share/doc/okapi/copyright"
 NOTICES = ("LICENSE", "THIRD_PARTY_NOTICES", "crates/app/THIRD_PARTY_NOTICES", "crates/cli/CRATES_NOTICES", "crates/app/CRATES_NOTICES")
-# GNOME gives no application for an entry whose program it cannot find.
+# GNOME and Cinnamon read launchers with GLib, which gives no application
+# for an entry whose program it cannot find.
 FIND_LAUNCHER = ("import sys; from gi.repository import Gio; "
                  "print(Gio.DesktopAppInfo.new(sys.argv[1]).get_executable())")
 
@@ -48,7 +49,7 @@ def as_installed(bench: Bench, installed: list[str]) -> None:
     bench.check(owners == ["root:root 755", "root:root 644", "root:root 755"],
                 f"PKG-001: the helper, its directory and the policy are root's alone ({owners})")
     program = bench.user(shlex.join(["python3", "-c", FIND_LAUNCHER, config.DESKTOP_ENTRY_SOURCE.name])).strip()
-    bench.check(program == "okapi-app", f"PKG-001: GNOME finds the launcher's program ({program!r})")
+    bench.check(program == "okapi-app", f"PKG-001: GLib finds the launcher's program ({program!r})")
 
 
 def check_removed(bench: Bench, installed: list[str], label: str) -> None:
@@ -57,9 +58,9 @@ def check_removed(bench: Bench, installed: list[str], label: str) -> None:
 
 
 def removed_by_okapi(bench: Bench, installed: list[str]) -> None:
-    """From its own Applications page, started in a scope as GNOME starts it."""
+    """From its own Applications page, started in a scope as the desktop starts it."""
     bench.set_elevation(common.Elevation.WITHOUT_PASSWORD, config.UNINSTALL_ACTIONS)
-    scope = common.scope_unit(config.DESKTOP_ENTRY_SOURCE.stem)
+    scope = bench.desktop.scope_unit(config.DESKTOP_ENTRY_SOURCE.stem)
     common.open_in_scope(bench, scope, [f"{config.GUEST_BINARIES}/okapi-app"], bench.desktop.display)
     bench.ui.wait(role="frame", timeout=60)
     apps.open_page(bench)

@@ -12,6 +12,11 @@ if TYPE_CHECKING:
     from .bench import Bench, Ui
 
 
+def escaped(launcher_id: str) -> str:
+    """A launcher's identifier as systemd's convention writes it in a unit's name."""
+    return launcher_id.replace("-", "\\x2d")
+
+
 class Desktop(ABC):
     """A desktop, as the bench starts it, waits for it and reads its dialogs."""
 
@@ -27,6 +32,10 @@ class Desktop(ABC):
     display: ClassVar[dict[str, str]]
     # The command that prints the clipboard.
     paste: ClassVar[tuple[str, ...]]
+    # Its file manager: the name of its process, and its own on the accessibility bus.
+    file_manager: ClassVar[str]
+    # What the names of its GSettings schemas start with (`<it>.media-handling`).
+    settings: ClassVar[str]
 
     def opened(self, bench: Bench) -> None:
         """What a session just opened still needs for a scenario to click in it."""
@@ -37,10 +46,22 @@ class Desktop(ABC):
         `ui`'s window starts: AT-SPI places a node in its window, whose own
         place Wayland keeps to itself."""
 
+    @abstractmethod
+    def scope_unit(self, launcher_id: str, number: int = 1) -> str:
+        """The name of the scope it puts an application in, `number` its process."""
+
 
 class WaylandDesktop(Desktop):
+    """Plasma has GNOME's file manager, settings and scopes here, not its own
+    (Dolphin, KConfig, services): no scenario that uses them was played there."""
+
     display: ClassVar[dict[str, str]] = {"WAYLAND_DISPLAY": "wayland-0"}
     paste = ("wl-paste", "--no-newline")
+    file_manager = "nautilus"
+    settings = "org.gnome.desktop"
+
+    def scope_unit(self, launcher_id: str, number: int = 1) -> str:
+        return f"app-gnome-{escaped(launcher_id)}-{number}.scope"
 
 
 class Gnome(WaylandDesktop):
@@ -101,6 +122,12 @@ class Cinnamon(Desktop):
     password_dialog = "cinnamon"
     display: ClassVar[dict[str, str]] = {"DISPLAY": ":0"}
     paste = ("xclip", "-selection", "clipboard", "-out")
+    file_manager = "nemo"
+    settings = "org.cinnamon.desktop"
+
+    def scope_unit(self, launcher_id: str, number: int = 1) -> str:
+        """cinnamon-desktop (`gnome_start_systemd_scope`) leaves the identifier's dashes as they are."""
+        return f"app-cinnamon-{launcher_id}-{number}.scope"
 
     def origin(self, ui: Ui, screen: tuple[int, int]) -> tuple[int, int]:
         """Cinnamon's own nodes are placed on the screen; X11 tells an

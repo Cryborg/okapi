@@ -2,9 +2,9 @@
 
 Fake packages, no network. A package asked for by the user and that depends
 on the orphan is installed while Okapi's own dialog is open, then while
-GNOME's asks for the password, then is still being installed when the
+the desktop's asks for the password, then is still being installed when the
 password is given: nothing goes, and the screen says so (OLD-013). Apt's
-backend of PackageKit heeds `allow_deps` on Ubuntu 26.04 alone: elsewhere
+backend of PackageKit heeds `allow_deps` on Ubuntu 26.04 and Linux Mint 27: elsewhere
 Okapi cancels the removal.
 """
 

@@ -33,9 +33,6 @@ LIST = "Corbeille"
 RESTORE = "Restaurer"
 REFRESH = "Actualiser"
 RESTORE_INTO = "Restaurer dans…"
-# The desktop's folder chooser: Files draws it for the portal, which draws its own on Ubuntu 24.04.
-FILES_CHOOSER = "nautilus"
-PORTAL_CHOOSER = "xdg-desktop-portal-gnome"
 CHOOSE = r"^(Sélectionner|Ouvrir|Choisir)$"
 BACK = "En arrière"
 CHOOSER_TIMEOUT_SECONDS = 30
@@ -220,10 +217,11 @@ def stays(bench: Bench) -> None:
 
 
 def ask_folder(bench: Bench, name: str) -> Ui:
-    """« Restaurer dans… » pressed for the entry `name`: the chooser, open."""
+    """« Restaurer dans… » pressed for the entry `name`: the chooser, open,
+    drawn by the portal itself or by the desktop's file manager."""
     bench.click_at(*bench.ui.center(bench.ui.reveal(pattern=line(name), role="check-box", within=LIST)))
     bench.ui.click(RESTORE_INTO, role="button")
-    chooser = Ui(bench, PORTAL_CHOOSER if bench.machine.home.system.portal_draws_chooser else FILES_CHOOSER)
+    chooser = Ui(bench, bench.machine.home.system.portal_chooser or bench.desktop.file_manager)
     chooser.wait(pattern=CHOOSE, role="button", timeout=CHOOSER_TIMEOUT_SECONDS)
     return chooser
 
@@ -242,12 +240,13 @@ def restore_into(bench: Bench, name: str, folder: str, said: str) -> None:
     bench.key("Ctrl+l")
     bench.key("Ctrl+a")
     bench.type_text(common.expand_home(bench, folder))
-    if chooser.application == PORTAL_CHOOSER:
+    by_portal = chooser.application == bench.machine.home.system.portal_chooser
+    if by_portal:
         # It completes the path by itself with the only file of the folder.
         bench.key("Delete")
     bench.key("Enter")
     # The portal's own chooser takes the folder typed at once.
-    if chooser.application == FILES_CHOOSER:
+    if not by_portal:
         # Until it gets there, the chooser would give the folder it opened on.
         chooser.wait(BACK, role="button", state="sensitive", timeout=CHOOSER_TIMEOUT_SECONDS)
         bench.screenshot("selecteur")
@@ -345,7 +344,7 @@ def pulled_out(bench: Bench, name: str, filesystem: str) -> None:
 
 def run(bench: Bench) -> None:
     # The desktop would mount the keys by itself, elsewhere.
-    bench.user("gsettings set org.gnome.desktop.media-handling automount false")
+    bench.user(f"gsettings set {bench.desktop.settings}.media-handling automount false")
     goes_back(bench)
     stays(bench)
     goes_elsewhere(bench)

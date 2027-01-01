@@ -57,7 +57,7 @@ def cancelled_password(bench: Bench) -> None:
     bench.click_at(*bench.shell.center(bench.shell.node("Annuler", role="button")))
     bench.shell.wait("Annuler", role="button", gone=True)
     bench.ui.wait("Obtenir les droits", role="button", state="enabled")
-    bench.check(not bench.ui.find("Droits obtenus"), "cancelled, GNOME's dialog gives no rights")
+    bench.check(not bench.ui.find("Droits obtenus"), "cancelled, the desktop's dialog gives no rights")
 
 
 def closed_by_key(bench: Bench) -> None:

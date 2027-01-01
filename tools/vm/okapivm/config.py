@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from .desktop import GNOME, PLASMA, Desktop
+
 WORKSPACE = Path(__file__).resolve().parents[3]
 BENCH = WORKSPACE / "tools" / "vm"
 SCENARIOS = BENCH / "scenarios"
@@ -37,6 +39,7 @@ class System:
     digest: str
     # The file of APT's sources that names the distribution's own repositories.
     apt_sources: str
+    desktop: Desktop = GNOME
     # The host's build of Okapi runs there: the host's glibc or a newer one.
     runs_host_build: bool = False
     # The portal draws the folder chooser itself; elsewhere Files draws it.
@@ -55,6 +58,16 @@ SYSTEMS = {
             sums_name="SHA256SUMS",
             digest="sha256",
             apt_sources="ubuntu.sources",
+            runs_host_build=True,
+        ),
+        System(
+            name="kubuntu-26.04",
+            image_url="https://cloud-images.ubuntu.com/releases/resolute/release-20261108",
+            image_name="ubuntu-26.04-server-cloudimg-amd64.img",
+            sums_name="SHA256SUMS",
+            digest="sha256",
+            apt_sources="ubuntu.sources",
+            desktop=PLASMA,
             runs_host_build=True,
         ),
         System(

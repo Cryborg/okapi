@@ -45,7 +45,6 @@ def run(bench: Bench) -> None:
     bench.log(f"APT: {policy}")
     bench.check(policy.index(UPDATES_SUITE) < policy.index(common.APT_SECURITY_SUITE),
                 f"APT lists {UPDATES_SUITE} before {common.APT_SECURITY_SUITE}")
-    bench.log(f"PackageKit: {bench.root('pkgcli --json list-updates')}")
 
     bench.launch_app()
     common.open_screen(bench, updates.PAGE)

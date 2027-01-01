@@ -213,7 +213,7 @@ mod linux {
         /// The system's refusal (the process is not the user's).
         #[expect(
             clippy::disallowed_methods,
-            reason = "the one signal Okapi sends, when the user asks to close a browser; the helper never may"
+            reason = "invariant 4: the one signal Okapi sends itself, when the user asks to close a browser; the helper never may"
         )]
         pub fn terminate(&self) -> io::Result<()> {
             match pidfd_send_signal(&self.process, Signal::TERM) {

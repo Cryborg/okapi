@@ -78,7 +78,8 @@ impl KeepReason {
 /// What became of a copy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrashResult {
-    /// In the trash; its size is freed once the trash is emptied.
+    /// In the trash; what it takes on disk is freed once the trash is
+    /// emptied.
     Trashed {
         bytes: u64,
     },
@@ -244,7 +245,9 @@ fn in_a_trash(path: &Path) -> bool {
 fn result_of(copy: &FileCopy, answer: Result<OsString, TrashError>) -> TrashResult {
     let kept = TrashResult::Kept;
     match moved(answer) {
-        Moved::Trashed => TrashResult::Trashed { bytes: copy.size() },
+        Moved::Trashed => TrashResult::Trashed {
+            bytes: copy.on_disk(),
+        },
         Moved::OtherDevice => kept(KeepReason::OtherDevice),
         Moved::Changed => kept(KeepReason::Changed),
         Moved::Unchecked(_) => TrashResult::Unchecked,

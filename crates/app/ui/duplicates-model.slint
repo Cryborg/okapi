@@ -23,7 +23,10 @@ export struct DuplicateRow {
     folder: string,
     path: string,
     full-path: string,
+    // What a copy takes on disk; of a header, what each of its copies does,
+    // unless they differ.
     size: Size,
+    differs: bool,
     // A header: its copies, what it frees at most, unfolded, how many of
     // its copies are checked.
     copies: int,

@@ -1021,6 +1021,7 @@ impl DuplicatesScreen {
                 .iter()
                 .zip(&state.groups)
                 .flat_map(|(group, held)| held.checked(group))
+                .map(FileCopy::id)
                 .collect();
             if ids.is_empty() {
                 tracing::debug!("nothing checked: no confirmation asked");
@@ -1071,7 +1072,7 @@ impl DuplicatesScreen {
         let bytes = ids
             .iter()
             .filter_map(|id| report.find(*id))
-            .map(|(group, _)| group.size())
+            .map(|(_, copy)| copy.on_disk())
             .fold(0, u64::saturating_add);
         tracing::info!(copies = ids.len(), bytes, "move to the trash confirmed");
         let trash = Arc::clone(&self.0.borrow().seams.search.trash);

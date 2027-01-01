@@ -96,7 +96,8 @@ fn threads_for(rotational: Option<bool>, processors: usize) -> NonZeroUsize {
 /// What a search honours.
 #[derive(Debug, Clone)]
 pub struct SearchOptions {
-    /// Smaller files are not compared ([`MIN_SIZE`] on the screen).
+    /// Files of a smaller length are not compared, nor copies that, those of
+    /// reference aside, all take less on disk ([`MIN_SIZE`] on the screen).
     pub min_size: u64,
     pub threads: NonZeroUsize,
     /// What the user never wants touched.
@@ -304,7 +305,7 @@ fn search(
         before_read,
     };
     let groups = found
-        .and_then(|found| compare(counts, found, &comparing, &mut stats))
+        .and_then(|found| compare(counts, found, &comparing, options.min_size, &mut stats))
         .ok()?;
     let report = DuplicateReport::new(groups, roots, options.references, stats);
     tracing::info!(
@@ -322,30 +323,32 @@ fn search(
 }
 
 /// Groups `found` by size, then by the key of their ends, then of their
-/// whole content. A class whose every file is of reference is dropped before
-/// each pass: nothing could go, so nothing more of it is read.
+/// whole content. A class is dropped before each pass when none of its files
+/// out of a reference takes `min_size` on disk (all of reference, or sparse):
+/// it frees next to nothing, so nothing more of it is read.
 fn compare(
     counts: &Counts,
     found: Vec<Found>,
     comparing: &Comparing<'_>,
+    min_size: u64,
     stats: &mut SearchStats,
 ) -> Result<Vec<Vec<Found>>, Cancelled> {
     let mut by_size: BTreeMap<u64, Vec<Found>> = BTreeMap::new();
     for file in found {
         by_size.entry(file.status.size).or_default().push(file);
     }
-    let mut only_reference = 0;
-    let mut with_ordinary = |mut classes: Vec<Vec<Found>>| {
+    let mut nothing_to_free = 0;
+    let mut worth_reading = |mut classes: Vec<Vec<Found>>| {
         let before = classes.len();
         classes.retain(|files| {
-            files
-                .iter()
-                .any(|file| !of_reference(comparing.roots, file.root))
+            files.iter().any(|file| {
+                !of_reference(comparing.roots, file.root) && file.status.on_disk >= min_size.max(1)
+            })
         });
-        only_reference += before - classes.len();
+        nothing_to_free += before - classes.len();
         classes
     };
-    let same_size = with_ordinary(
+    let same_size = worth_reading(
         by_size
             .into_values()
             .filter(|files| files.len() > 1)
@@ -355,7 +358,7 @@ fn compare(
     counts.enter(Step::Ends {
         to_read: candidates as u64,
     });
-    let same_ends = with_ordinary(compare::split(
+    let same_ends = worth_reading(compare::split(
         same_size,
         Pass::Ends,
         comparing,
@@ -370,7 +373,7 @@ fn compare(
         bytes_to_read: to_read,
     });
     let after_ends = count(&same_ends);
-    let groups = with_ordinary(compare::split(
+    let groups = worth_reading(compare::split(
         same_ends,
         Pass::Content,
         comparing,
@@ -380,8 +383,8 @@ fn compare(
         candidates,
         after_ends,
         after_content = count(&groups),
-        only_reference,
-        "files left after each pass, classes all of reference dropped"
+        nothing_to_free,
+        "files left after each pass, classes with nothing to free dropped"
     );
     Ok(groups)
 }

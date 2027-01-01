@@ -2763,6 +2763,10 @@ msgid "Vers la corbeille"
 msgstr "To the trash"
 
 msgctxt "DuplicateWords"
+msgid "{} copies"
+msgstr "{} copies"
+
+msgctxt "DuplicateWords"
 msgid "{} copies de {}"
 msgstr "{} copies of {}"
 

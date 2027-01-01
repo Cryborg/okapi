@@ -38,6 +38,28 @@ fn write(path: &Path, content: &[u8]) -> PathBuf {
     path.to_path_buf()
 }
 
+/// A file of `length` bytes, `blocks` blocks of data then zeros, which take
+/// no room on disk when `sparse`.
+fn zero_ended(path: &Path, seed: u32, blocks: usize, length: u64, sparse: bool) {
+    let mut content = data(seed, blocks);
+    if !sparse {
+        content.resize(usize::try_from(length).unwrap(), 0);
+    }
+    write(path, &content);
+    fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_len(length)
+        .unwrap();
+}
+
+/// What the file at `path` takes on disk.
+fn on_disk(path: &Path) -> u64 {
+    use std::os::unix::fs::MetadataExt as _;
+    fs::metadata(path).unwrap().blocks() * 512
+}
+
 /// The table of mounts of a machine without any below the roots, nor one
 /// that tells their filesystem: no copy found keeps another.
 fn no_mounts(_root: &Path) -> (BTreeSet<PathBuf>, Option<String>) {
@@ -596,7 +618,7 @@ fn a_copy_of_several_names_frees_nothing_in_the_gain() {
     }
     let search = searched(&root);
     let report = search.report().unwrap();
-    // Only `c` frees its size: two copies go at most, but only one frees.
+    // Only `c` frees anything: two copies go at most, but only one frees.
     assert_eq!(report.groups()[0].gain(), 3 * BLOCK as u64);
     let paths: Vec<&Path> = report.groups()[0]
         .copies()
@@ -609,9 +631,78 @@ fn a_copy_of_several_names_frees_nothing_in_the_gain() {
 }
 
 #[test]
+fn copies_alike_count_what_each_takes_on_disk() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    let length = 16 * BLOCK as u64;
+    zero_ended(&root.join("image/full"), 51, 1, length, false);
+    // Under the smallest size on disk: it stays with the full one.
+    zero_ended(&root.join("image/holed"), 51, 1, length, true);
+    for name in ["plain/a", "plain/b"] {
+        write(&root.join(name), &data(52, 5));
+    }
+    let (full, holed) = (
+        on_disk(&root.join("image/full")),
+        on_disk(&root.join("image/holed")),
+    );
+    assert!(holed < full, "{holed} {full}");
+    let search = searched(root);
+    let report = search.report().unwrap();
+    let [image, plain] = report.groups() else {
+        panic!("two groups: {:?}", report.groups());
+    };
+    assert_eq!(image.size(), length, "compared by its length");
+    let sizes: Vec<u64> = image.copies().iter().map(FileCopy::on_disk).collect();
+    assert_eq!(sizes, [full, holed]);
+    assert_eq!(image.gain(), full, "the holed one may be the one kept");
+    assert_eq!(plain.gain(), on_disk(&root.join("plain/a")));
+    assert_eq!(report.gain(), image.gain() + plain.gain());
+}
+
+#[test]
+fn the_groups_come_by_what_they_free_on_disk_not_by_length() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    for name in ["long/a", "long/b"] {
+        zero_ended(&root.join(name), 53, 3, 64 * BLOCK as u64, true);
+    }
+    for name in ["short/a", "short/b"] {
+        write(&root.join(name), &data(54, 5));
+    }
+    let search = searched(root);
+    let lengths: Vec<u64> = search
+        .report()
+        .unwrap()
+        .groups()
+        .iter()
+        .map(Group::size)
+        .collect();
+    assert_eq!(lengths, [5 * BLOCK as u64, 64 * BLOCK as u64]);
+}
+
+#[test]
+fn copies_that_take_nothing_on_disk_make_no_group() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path();
+    for name in ["a", "b"] {
+        zero_ended(&root.join(name), 55, 0, 64 * MIN, true);
+    }
+    let search = searched(root);
+    assert_eq!(search.report().unwrap().groups(), []);
+    assert_eq!(
+        search.progress(),
+        Progress::Contents {
+            bytes_read: 0,
+            bytes_to_read: 0
+        },
+        "nor is their content read"
+    );
+}
+
+#[test]
 fn the_smallest_file_compared_is_measured_by_its_length() {
-    // Contents are compared: a file's length, not what it takes on disk (a
-    // block at least), says whether it is large enough.
+    // Contents are compared: each file is listed by its length, not
+    // what it takes on disk (a block at least).
     let temporary = tempfile::tempdir().unwrap();
     let root = temporary.path();
     let content = &data(50, 1)[..BLOCK - 1];
@@ -831,6 +922,22 @@ mod moving {
             "{info}"
         );
         assert!(info.contains(&format!("DeletionDate={DATE}\n")), "{info}");
+    }
+
+    #[test]
+    fn what_goes_to_the_trash_is_counted_on_disk() {
+        let sandbox = sandbox();
+        let length = 16 * BLOCK as u64;
+        for (name, sparse) in [("full", false), ("holed", true), ("kept", true)] {
+            zero_ended(&sandbox.root.join(name), 56, 3, length, sparse);
+        }
+        let sizes = ["full", "holed"].map(|name| on_disk(&sandbox.root.join(name)));
+        assert!(sizes[1] < sizes[0], "{sizes:?}");
+        let search = sandbox.search();
+        assert_eq!(
+            moved(&search, &sandbox, &["full", "holed"]),
+            sizes.map(|bytes| TrashResult::Trashed { bytes })
+        );
     }
 
     #[test]

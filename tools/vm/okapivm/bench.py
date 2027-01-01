@@ -458,7 +458,9 @@ class Bench:
         before = self.root(shlex.join(["loginctl", "show-user", account, "--property=Display", "--value"])).strip()
         if manager:
             self._end_user_manager(account)
-        self.root(shlex.join(["systemctl", "restart", self.desktop.display_manager]))
+        else:
+            self._end_desktop(account)
+        self.root(shlex.join(["systemctl", "start", self.desktop.display_manager]))
         deadline = time.monotonic() + SESSION_READY_TIMEOUT_SECONDS
         while True:
             now = self.root(shlex.join(["loginctl", "show-user", account, "--property=Display", "--value"]),
@@ -471,6 +473,16 @@ class Bench:
             time.sleep(DESKTOP_POLL_SECONDS)
         self.log(f"{account}'s session restarted ({before} → {now})")
         self.wait_for_desktop()
+
+    def _end_desktop(self, account: str) -> None:
+        """Stops the display manager until the account's systemd, which stays, has stopped the units of its session:
+        GNOME does not start, or starts badly, over those still stopping."""
+        self.root(shlex.join(["systemctl", "stop", self.desktop.display_manager]))
+        deadline = time.monotonic() + SESSION_READY_TIMEOUT_SECONDS
+        while "stop" in (jobs := self.run_as(account, "systemctl --user list-jobs --no-legend")):
+            if time.monotonic() > deadline:
+                raise MachineError(f"{account}'s session still stops after {SESSION_READY_TIMEOUT_SECONDS} s: {jobs}")
+            time.sleep(DESKTOP_POLL_SECONDS)
 
     def _end_user_manager(self, account: str) -> None:
         unit = f"user@{self.root(shlex.join(['id', '--user', account])).strip()}.service"

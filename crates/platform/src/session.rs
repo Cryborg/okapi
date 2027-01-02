@@ -342,6 +342,18 @@ mod tests {
         assert!(open_existing_journal(directory.path()).is_err());
     }
 
+    /// Whether `try_lock` ends up taking a lock whose holder was just closed:
+    /// a program another test starts meanwhile has a copy of that holder from
+    /// its `fork` to its `exec`, and the lock with it.
+    fn taken_once_released(try_lock: impl Fn() -> io::Result<bool>) -> bool {
+        (0..500).any(|_| {
+            try_lock().unwrap() || {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                false
+            }
+        })
+    }
+
     #[test]
     fn a_journal_locked_by_writers_is_never_locked_whole_and_the_reverse() {
         let directory = tempfile::tempdir().unwrap();
@@ -355,11 +367,11 @@ mod tests {
         drop(one);
         assert!(!try_lock_journal_exclusive(&rotator).unwrap(), "one left");
         drop(two);
-        assert!(try_lock_journal_exclusive(&rotator).unwrap());
+        assert!(taken_once_released(|| try_lock_journal_exclusive(&rotator)));
         let late = open_journal(&path).unwrap();
         assert!(!try_lock_journal_shared(&late).unwrap(), "held whole");
         drop(rotator);
-        assert!(try_lock_journal_shared(&late).unwrap());
+        assert!(taken_once_released(|| try_lock_journal_shared(&late)));
     }
 
     #[test]

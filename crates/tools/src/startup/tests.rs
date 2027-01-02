@@ -12,6 +12,8 @@ struct Session {
 }
 
 const GNOME: [&str; 2] = ["ubuntu", "GNOME"];
+const CINNAMON: [&str; 1] = ["X-Cinnamon"];
+const KDE: [&str; 1] = ["KDE"];
 
 impl Session {
     fn on(desktops: &[&str]) -> Self {
@@ -217,30 +219,32 @@ fn the_user_s_file_wins_over_the_system_s_of_its_name() {
 }
 
 #[test]
-fn gnome_passes_over_a_file_it_cannot_load_other_sessions_stop_there() {
-    for (user, passed_over) in [
-        ("[Desktop Entry]\nHidden=true\n".to_owned(), true),
-        (file("User", "Exec=gone\nHidden=true\n"), true),
-        (file("User", "Exec=run\nTryExec=gone\nHidden=true\n"), true),
-        (file("User", "Exec=run \"a\nHidden=true\n"), true),
+fn gnome_and_cinnamon_pass_over_a_file_they_cannot_load_other_sessions_stop_there() {
+    let both: &[&[&str]] = &[&GNOME, &CINNAMON];
+    for (user, passed_over_by) in [
+        ("[Desktop Entry]\nHidden=true\n".to_owned(), both),
+        (file("User", "Exec=gone\nHidden=true\n"), both),
+        (file("User", "Exec=run\nTryExec=gone\nHidden=true\n"), both),
+        (file("User", "Exec=run \"a\nHidden=true\n"), both),
         (
             file(
                 "User",
                 "Exec=run\nHidden=true\nX-GNOME-Autostart-Phase=Panel\n",
             ),
-            true,
+            // Cinnamon loads every phase.
+            &[&GNOME],
         ),
-        // Loaded by GNOME, though the list has nothing to show of it.
+        // Loaded by both, though the list has nothing to show of it.
         (
             "[Desktop Entry]\nType=Application\nHidden=true\n".to_owned(),
-            false,
+            &[],
         ),
     ] {
-        for (desktops, passes) in [(&GNOME[..], true), (&["KDE"][..], false)] {
+        for desktops in [&GNOME[..], &CINNAMON, &KDE] {
             let session = Session::on(desktops);
             session.write("user/a.desktop", &user);
             session.write("system/a.desktop", &app("System"));
-            let expected: &[&str] = if passes && passed_over {
+            let expected: &[&str] = if passed_over_by.contains(&desktops) {
                 &["System"]
             } else {
                 &[]
@@ -258,7 +262,7 @@ fn gnome_passes_over_a_file_it_cannot_load_other_sessions_stop_there() {
 
 #[test]
 fn what_is_not_a_file_leaves_the_place_to_the_next_one() {
-    for desktops in [&GNOME[..], &["KDE"]] {
+    for desktops in [&GNOME[..], &CINNAMON, &KDE] {
         let session = Session::on(desktops);
         session.write("system/a.desktop", &app("Behind a link"));
         symlink("nowhere", session.path("user/a.desktop")).unwrap();
@@ -273,8 +277,12 @@ fn what_is_not_a_file_leaves_the_place_to_the_next_one() {
 }
 
 #[test]
-fn a_file_the_user_may_not_read_is_kept_and_hides_the_next_one_but_from_gnome() {
-    for (desktops, titles) in [(&GNOME[..], &["System"][..]), (&["KDE"], &[])] {
+fn a_file_the_user_may_not_read_is_kept_and_hides_the_next_one_but_from_gnome_and_cinnamon() {
+    for (desktops, titles) in [
+        (&GNOME[..], &["System"][..]),
+        (&CINNAMON, &["System"]),
+        (&KDE, &[]),
+    ] {
         let session = Session::on(desktops);
         session.write("system/a.desktop", &app("System"));
         session.write("user/a.desktop", &app("User"));
@@ -295,7 +303,7 @@ fn a_file_the_user_may_not_read_is_kept_and_hides_the_next_one_but_from_gnome() 
 
 #[test]
 fn a_phase_of_gnome_s_is_left_out_on_every_desktop() {
-    for desktops in [&GNOME[..], &["KDE"]] {
+    for desktops in [&GNOME[..], &CINNAMON, &KDE] {
         let session = Session::on(desktops);
         let phase = |name| file(name, &format!("Exec=run\nX-GNOME-Autostart-Phase={name}\n"));
         session.write("system/a.desktop", &phase("Panel"));
@@ -407,17 +415,19 @@ fn the_system_s_file_is_copied_whole_and_never_written() {
 
 #[test]
 fn a_program_the_administrator_turned_off_is_turned_on_by_a_copy() {
-    let session = Session::on(&GNOME);
-    session.write(
-        "system/a.desktop",
-        &file(
-            "A",
-            "Exec=run\nHidden=true\nX-GNOME-Autostart-enabled=false\n",
-        ),
-    );
-    session.set("A", true).unwrap();
-    assert_eq!(session.titles(), ["A"]);
-    assert_eq!(session.read("user/a.desktop"), app("A"));
+    for desktops in [&GNOME[..], &CINNAMON] {
+        let session = Session::on(desktops);
+        session.write(
+            "system/a.desktop",
+            &file(
+                "A",
+                "Exec=run\nHidden=true\nX-GNOME-Autostart-enabled=false\n",
+            ),
+        );
+        session.set("A", true).unwrap();
+        assert_eq!(session.titles(), ["A"], "{desktops:?}");
+        assert_eq!(session.read("user/a.desktop"), app("A"), "{desktops:?}");
+    }
 }
 
 #[test]
@@ -429,24 +439,29 @@ fn an_entry_already_as_asked_is_not_written() {
 }
 
 #[test]
-fn a_file_gnome_passes_over_is_replaced_only_when_it_is_off() {
-    let session = Session::on(&GNOME);
-    session.write("system/a.desktop", &app("A"));
-    // Turned off once, then its program moved by an update.
-    for off in ["Hidden=true", "X-GNOME-Autostart-enabled=false"] {
-        session.write(
-            "user/a.desktop",
-            &file("Old", &format!("Exec=gone\n{off}\n")),
-        );
-        assert_eq!(session.titles(), ["A"], "{off}");
-        session.set("A", false).unwrap();
-        assert_eq!(session.titles(), ["-A"], "{off}");
+fn a_file_passed_over_is_replaced_only_when_it_is_off() {
+    for desktops in [&GNOME[..], &CINNAMON] {
+        let session = Session::on(desktops);
+        session.write("system/a.desktop", &app("A"));
+        // Turned off once, then its program moved by an update.
+        for off in ["Hidden=true", "X-GNOME-Autostart-enabled=false"] {
+            session.write(
+                "user/a.desktop",
+                &file("Old", &format!("Exec=gone\n{off}\n")),
+            );
+            assert_eq!(session.titles(), ["A"], "{desktops:?} {off}");
+            session.set("A", false).unwrap();
+            assert_eq!(session.titles(), ["-A"], "{desktops:?} {off}");
+            session.set("A", true).unwrap();
+            assert_eq!(session.titles(), ["A"], "{desktops:?} {off}");
+            assert_eq!(session.read("user/a.desktop"), app("A"));
+        }
+        // One the user may have written is theirs.
+        let theirs = file("Theirs", "Exec=gone\n");
+        session.write("user/a.desktop", &theirs);
+        assert!(matches!(session.set("A", false), Err(SetError::Overridden)));
+        assert_eq!(session.read("user/a.desktop"), theirs);
     }
-    // One the user may have written is theirs.
-    let theirs = file("Theirs", "Exec=gone\n");
-    session.write("user/a.desktop", &theirs);
-    assert!(matches!(session.set("A", false), Err(SetError::Overridden)));
-    assert_eq!(session.read("user/a.desktop"), theirs);
 }
 
 #[test]

@@ -77,7 +77,7 @@ pub(super) fn set(places: &Places, file: &str, enabled: bool) -> Result<Done, Se
         }
     };
     let gnome_off = desktop_entry_of(&text, places.language).autostart.gnome_off;
-    let edited = with_state(&text, enabled, places.reads_gnome_key() && gnome_off);
+    let edited = with_state(&text, enabled, places.on_gnome_session() && gnome_off);
     let entry = desktop_entry_of(&edited, places.language);
     if !places.takes(&entry) || places.refusal(&entry).is_some() || places.starts(&entry) != enabled
     {
@@ -101,13 +101,13 @@ impl Places {
     /// Whether the session stops at a file that says `entry`, rather than
     /// taking the next one of that name.
     fn takes(&self, entry: &DesktopEntry) -> bool {
-        !self.on_gnome() || self.gnome_loads(entry)
+        !self.on_gnome_session() || self.gnome_session_loads(entry)
     }
 
     /// Whether the session starts `entry`, which it takes and does not
     /// refuse.
     fn starts(&self, entry: &DesktopEntry) -> bool {
-        !(entry.hidden || entry.autostart.gnome_off && self.reads_gnome_key())
+        !(entry.hidden || entry.autostart.gnome_off && self.on_gnome_session())
     }
 }
 
@@ -125,9 +125,9 @@ struct Decided {
 }
 
 /// The file of the name `file` the session takes: the first one, or under
-/// GNOME the first it loads. What is not a file is passed over, and by GNOME
-/// what the user may not read; any other content that cannot be read stops
-/// the search: whether the session takes it cannot be told.
+/// GNOME and Cinnamon the first it loads. What is not a file is passed over,
+/// and by those two what the user may not read; any other content that cannot
+/// be read stops the search: whether the session takes it cannot be told.
 fn decide(places: &Places, file: &str) -> Result<Decided, Refusal> {
     let mut passed = None;
     for (rank, folder) in folders(places).enumerate() {
@@ -139,7 +139,7 @@ fn decide(places: &Places, file: &str) -> Result<Decided, Refusal> {
             Ok(text) => text,
             Err(error) => {
                 tracing::warn!(path = %path.display(), %error, code = error.raw_os_error(), "autostart file unreadable");
-                if places.on_gnome() && error.kind() == io::ErrorKind::PermissionDenied {
+                if places.on_gnome_session() && error.kind() == io::ErrorKind::PermissionDenied {
                     passed.get_or_insert(Refusal::Unreadable);
                     continue;
                 }
@@ -149,7 +149,7 @@ fn decide(places: &Places, file: &str) -> Result<Decided, Refusal> {
         let entry = desktop_entry_of(&text, places.language);
         let refusal = places.refusal(&entry);
         if !places.takes(&entry) {
-            tracing::debug!(path = %path.display(), reason = ?refusal, "passed over by GNOME");
+            tracing::debug!(path = %path.display(), reason = ?refusal, "passed over by the session");
             passed = passed.or(refusal);
             continue;
         }

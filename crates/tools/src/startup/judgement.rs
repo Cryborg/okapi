@@ -1,5 +1,5 @@
-//! Whether the session starts a file, as GNOME Session, systemd's generator
-//! and snapd judge it.
+//! Whether the session starts a file, as GNOME Session, Cinnamon's, systemd's
+//! generator and snapd judge it.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -9,12 +9,12 @@ use okapi_platform::DesktopEntry;
 
 use super::Places;
 
-/// The desktop that starts the files itself, and passes over one it cannot
-/// load.
 const GNOME: &str = "GNOME";
-/// Those that read `X-GNOME-Autostart-enabled`.
-const GNOME_KEY_READERS: [&str; 3] = [GNOME, "Cinnamon", "X-Cinnamon"];
-/// The only phase GNOME Session still starts.
+/// Those whose session starts the files itself: GNOME Session, and
+/// Cinnamon's, drawn from it.
+const GNOME_SESSIONS: [&str; 3] = [GNOME, "Cinnamon", "X-Cinnamon"];
+/// The only phase GNOME Session still starts, and the one of programs under
+/// Cinnamon.
 const APPLICATION_PHASE: &str = "Application";
 /// The bits of a mode that let someone execute the file.
 const EXECUTABLE: u32 = 0o111;
@@ -36,26 +36,29 @@ pub(super) enum Refusal {
 }
 
 impl Places {
+    /// GNOME itself, not Cinnamon ([`Self::on_gnome_session`]).
     pub(super) fn on_gnome(&self) -> bool {
         self.on(GNOME)
     }
 
-    /// Whether this desktop reads `X-GNOME-Autostart-enabled`.
-    pub(super) fn reads_gnome_key(&self) -> bool {
-        GNOME_KEY_READERS.iter().any(|desktop| self.on(desktop))
+    /// Whether the session is GNOME's or drawn from it: it reads
+    /// `X-GNOME-Autostart-enabled`, and passes over a file it cannot load.
+    pub(super) fn on_gnome_session(&self) -> bool {
+        GNOME_SESSIONS.iter().any(|desktop| self.on(desktop))
     }
 
     fn on(&self, desktop: &str) -> bool {
         self.desktops.iter().any(|name| name == desktop)
     }
 
-    /// Whether GNOME loads the file: it takes the next one of that name
-    /// otherwise, whatever this one says (`gsm_app_new`, and `GLib`'s
-    /// `g_desktop_app_info_new_from_filename`, which asks for no `Name`). A
-    /// file `GLib` refuses for its form (a line without `=`) is taken for one
-    /// it loads.
-    pub(super) fn gnome_loads(&self, entry: &DesktopEntry) -> bool {
-        entry.application && !other_phase(entry) && self.program_found(entry)
+    /// Whether a session of [`Self::on_gnome_session`] loads the file: it
+    /// takes the next one of that name otherwise, whatever this one says
+    /// (`gsm_app_new`, `csm_autostart_app_new`, and `GLib`'s
+    /// `g_desktop_app_info_new_from_filename`, which asks for no `Name`).
+    /// Cinnamon's loads every phase. A file `GLib` refuses for its form (a
+    /// line without `=`) is taken for one it loads.
+    pub(super) fn gnome_session_loads(&self, entry: &DesktopEntry) -> bool {
+        entry.application && self.program_found(entry) && !(self.on_gnome() && other_phase(entry))
     }
 
     /// Why the session would not start `entry` even turned on, or why it is

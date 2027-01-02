@@ -193,6 +193,9 @@ export global UpdatesWords {
         if Updates.result-end == InstallEnd.cancelled {
             return @tr("Mise à jour annulée");
         }
+        if Updates.result-end == InstallEnd.unverified {
+            return @tr("Okapi n'a pas pu vérifier si les mises à jour sont installées");
+        }
         if Updates.result-why == InstallWhy.unanswered {
             return @tr("La mise à jour n'a pas abouti");
         }
@@ -202,7 +205,6 @@ export global UpdatesWords {
         let installed = Updates.result-installed;
         if !Updates.result-counted {
             return Updates.result-end == InstallEnd.done ? @tr("Mises à jour installées")
-                : Updates.result-target == InstallTarget.snaps ? @tr("La mise à jour n'a pas abouti")
                 : @tr("Aucune mise à jour installée");
         }
         if installed == 0 {
@@ -722,7 +724,9 @@ component Outcome inherits Card {
         if Updates.result-end == InstallEnd.cancelled: Detail {
             text: @tr("Rien n'a été installé.");
         }
-        if Updates.result-why != InstallWhy.none: Detail {
+        // « n'a pas abouti » would deny a title that does not know it.
+        if Updates.result-why != InstallWhy.none
+            && !(Updates.result-end == InstallEnd.unverified && Updates.result-why == InstallWhy.broken): Detail {
             text: UpdatesWords.install-why(Updates.result-why);
             color: Theme.text;
         }

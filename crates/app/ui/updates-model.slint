@@ -37,9 +37,9 @@ export enum InstallTarget { system, snaps }
 export enum InstallPhase { preparing, waiting, authorizing, downloading, installing, cancelling }
 
 // How the last installation ended: done (some may wait still), cancelled,
-// failed (the system: nothing installed; snaps: some wait still), or
-// stopped while dpkg installed.
-export enum InstallEnd { done, cancelled, failed, stopped }
+// failed (the system: nothing installed; snaps: some wait still), stopped
+// while dpkg installed, or unverified (the list could not be read again).
+export enum InstallEnd { done, cancelled, failed, stopped, unverified }
 
 // Why the updates were not installed (`okapi_tools::updates::install::Why`).
 // `none` when it did not fail.

@@ -1355,6 +1355,63 @@ fn an_update_said_done_yet_not_installed_is_never_counted() {
 }
 
 #[test]
+fn trying_again_is_not_offered_when_apt_holds_back_all_that_waits() {
+    // Catches « Réessayer » shown, yet asking nothing once pressed.
+    let fake = Arc::new(Fake {
+        system: || Ok(vec![package(5, "bash", "2.0")]),
+        system_after: || Ok(vec![package(info::BLOCKED, "bash", "3.0")]),
+        in_use: || vec![package(info::INSTALLED, "bash", "1.0")],
+        ..Fake::default()
+    });
+    let window = on_updates(&fake);
+    read(&window);
+    updates(&window).invoke_update_system();
+    installed(&window);
+    assert_eq!(updates(&window).get_result_left_names(), "bash");
+    assert!(shows(&window, "Fermer"), "the outcome is shown");
+    assert!(!shows(&window, "Réessayer"));
+}
+
+/// The title of an outcome Okapi could not verify.
+const UNVERIFIED: &str = "Okapi n'a pas pu vérifier si les mises à jour sont installées";
+
+/// The window once two snaps, followed to their end as `followed`, were not
+/// read again.
+fn snaps_not_read_again(followed: fn() -> Followed) -> ui::AppWindow {
+    let window = on_updates(&Arc::new(Fake {
+        snaps: two_snaps,
+        snaps_after: snaps_refused,
+        followed,
+        ..Fake::default()
+    }));
+    read(&window);
+    updates(&window).invoke_update_snaps();
+    installed(&window);
+    window
+}
+
+#[test]
+fn snaps_that_failed_and_are_not_read_again_are_never_said_to_have_failed() {
+    // Catches « n'a pas abouti » said of snaps some of which may have gone.
+    let window = snaps_not_read_again(snaps_failed);
+    assert!(shows(&window, UNVERIFIED));
+    assert!(!shows(
+        &window,
+        "La mise à jour n'a pas abouti. Le détail est dans le journal."
+    ));
+}
+
+#[test]
+fn snaps_left_unanswered_and_not_read_again_are_unverified_with_their_cause() {
+    let window = snaps_not_read_again(|| Followed::Unanswered);
+    assert!(shows(&window, UNVERIFIED));
+    assert!(shows(
+        &window,
+        "Le gestionnaire de mises à jour ne répond plus. La mise à jour se termine peut-être sans Okapi."
+    ));
+}
+
+#[test]
 fn an_update_said_done_whose_list_is_not_read_again_is_unknown() {
     let fake = Arc::new(Fake {
         system: eight,
@@ -1367,8 +1424,10 @@ fn an_update_said_done_whose_list_is_not_read_again_is_unknown() {
     installed(&window);
     let shown = updates(&window);
     assert!(!shown.get_result_counted());
-    assert_eq!(shown.get_result_end(), ui::InstallEnd::Failed);
-    assert_eq!(shown.get_result_why(), ui::InstallWhy::Unanswered);
+    assert_eq!(shown.get_result_end(), ui::InstallEnd::Unverified);
+    assert_eq!(shown.get_result_why(), ui::InstallWhy::None);
+    assert!(shows(&window, UNVERIFIED));
+    assert!(!shows(&window, "La mise à jour n'a pas abouti"));
     let line = one_line(&window, &fake);
     assert!(!line.done);
     assert_eq!(line.reason.as_deref(), Some("unknown"));
@@ -2205,7 +2264,7 @@ fn each_case_of_the_outcome_is_told_by_its_end_and_the_list_read_again() {
     let unread = outcome(&asked, &ending(End::Done, true), None, None);
     assert_eq!(
         (unread.end, unread.why, unread.counts),
-        (ui::InstallEnd::Failed, Some(Why::Unanswered), None)
+        (ui::InstallEnd::Unverified, None, None)
     );
     for (end, reached, shown) in [
         (End::Cancelled, false, ui::InstallEnd::Cancelled),
@@ -2259,7 +2318,10 @@ fn each_case_of_the_outcome_is_told_by_its_end_and_the_list_read_again() {
     assert_eq!(one_failed.end, ui::InstallEnd::Failed);
     assert_eq!(one_failed.counts.unwrap().installed, 1);
     let unread = outcome(&asked, &ending(End::Failed(Why::Busy), false), None, None);
-    assert_eq!((unread.end, unread.counts), (ui::InstallEnd::Failed, None));
+    assert_eq!(
+        (unread.end, unread.why, unread.counts),
+        (ui::InstallEnd::Unverified, Some(Why::Busy), None)
+    );
 }
 
 #[test]

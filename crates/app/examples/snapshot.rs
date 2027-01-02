@@ -1904,15 +1904,18 @@ fn updates_state(screen: &str) -> Option<&str> {
     match screen {
         "updates" => Some("pending"),
         "updates-open" | "updates-open-small" => Some("pending-open"),
-        "updates-searching" | "updates-uptodate" | "updates-locked" | "updates-reboot-unknown" => {
-            screen.strip_prefix("updates-")
-        }
+        "updates-searching"
+        | "updates-uptodate"
+        | "updates-locked"
+        | "updates-reboot-unknown"
+        | "updates-unverified" => screen.strip_prefix("updates-"),
         _ => None,
     }
 }
 
 /// The updates screen: `pending` (folded or not), `searching`, `uptodate`,
-/// `locked` or `reboot-unknown`.
+/// `locked`, `reboot-unknown` or `unverified` (installed, the list not read
+/// again).
 fn updates(window: &ui::AppWindow, state: &str, language: Language) {
     use ui::UpdateKind::{Other, Security};
 
@@ -1937,12 +1940,14 @@ fn updates(window: &ui::AppWindow, state: &str, language: Language) {
     });
     // Searching again: the list of before stays until the new one comes.
     updates.set_previous_shown(state == "searching");
-    updates.set_system_state(if state == "locked" {
+    updates.set_system_state(if matches!(state, "locked" | "unverified") {
         ui::SourceState::Failed
     } else {
         ui::SourceState::Read
     });
     updates.set_system_failure(ui::SourceFailure::Busy);
+    updates.set_result_end(ui::InstallEnd::Unverified);
+    updates.set_result_shown(state == "unverified");
     let up_to_date = state == "uptodate";
     if !up_to_date {
         updates.set_system_count(47);
@@ -3791,7 +3796,7 @@ fn reading_scene(app: &ui::AppWindow, screen: &str, language: Language) {
             app.global::<ui::OldVersions>().set_finding(true);
         }
         other => panic!(
-            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, sidebar-menu, sidebar-menu-small, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-folders, home-folders-tall, home-folders-none, home-memory, home-customize, home-move, disk-start, disk-start-many, disk-start-many-small, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-many, apps-old-versions-waiting, apps-old-versions-confirm, apps-old-versions-mixed, apps-old-versions-checking, apps-old-versions-refused, apps-old-versions-unfinished, apps-old-versions-interrupted, apps-old-versions-failed (each also -small), apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, disk-health, disk-health-states, disk-health-reading, disk-health-unreadable, disk-health-absent, disk-health-none, home-alert, home-alert-two, home-alert-small, protection, protection-advice, protection-advice-small, protection-unknown, protection-reading, monitor, monitor-unfolded, monitor-first, monitor-nodisks, monitor-nolist, monitor-lost, monitor-keys (each also -small), history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick, duplicates-start-kept, duplicates-start-kept-refused, duplicates-kept, duplicates-quick-kept, duplicates-kept-absent, downloads-list, downloads-long, downloads-ages, downloads-nothing, downloads-empty, downloads-reading, downloads-stopped, downloads-refused, downloads-no-folder, downloads-excluded, downloads-other-disk, downloads-unreadable, downloads-confirm, downloads-trashing, downloads-receipt, downloads-receipt-none, trash-bin, trash-bin-search, trash-bin-keyboard, trash-bin-reading, trash-bin-restoring, trash-bin-restored, trash-bin-kept, trash-bin-elsewhere, trash-bin-long, trash-bin-empty, trash-bin-no-result, trash-bin-unreadable (each also -small)"
+            "no screen {other} (any one in English with -en, dark with -dark, both with -en-dark): results, results-small, results-sorted, folded, results-docker, results-by-hand, results-kinds, results-app-outdated, browser, confirm, confirm-risks, receipt, choosing, scanning, cleaning, ended, about, about-low, home, home-small, home-social, home-folded, sidebar-menu, sidebar-menu-small, groups-closed, groups-closed-small, home-disks, home-updates, home-updates-uptodate, home-folders, home-folders-tall, home-folders-none, home-memory, home-customize, home-move, disk-start, disk-start-many, disk-start-many-small, disk-start-reading, disk-scanning, disk-result, disk-result-small, disk-result-keys, disk-result-freed, disk-stopped, updates, updates-open, updates-open-small, updates-searching, updates-uptodate, updates-locked, updates-reboot-unknown, updates-unverified, apps, apps-small, apps-reading, apps-uninstall, apps-uninstall-flatpak, apps-leftovers, apps-leftovers-empty, apps-leftovers-confirm, apps-leftovers-reading, apps-old-versions, apps-old-versions-many, apps-old-versions-waiting, apps-old-versions-confirm, apps-old-versions-mixed, apps-old-versions-checking, apps-old-versions-refused, apps-old-versions-unfinished, apps-old-versions-interrupted, apps-old-versions-failed (each also -small), apps-old-versions-reading, settings, settings-small, settings-wide, settings-trash, settings-trash-small, settings-browser, settings-browser-small, disk-health, disk-health-states, disk-health-reading, disk-health-unreadable, disk-health-absent, disk-health-none, home-alert, home-alert-two, home-alert-small, protection, protection-advice, protection-advice-small, protection-unknown, protection-reading, monitor, monitor-unfolded, monitor-first, monitor-nodisks, monitor-nolist, monitor-lost, monitor-keys (each also -small), history, history-small, history-update, history-empty, history-reading, large-start, large-start-reading, large-searching, large-stopped, large-result, large-smallest, large-blocked, large-outside, large-filtered, large-nomatch, large-empty, large-confirm, large-confirm-filtered, large-receipt, duplicates-start, duplicates-start-reading, duplicates-start-home, duplicates-result, duplicates-empty, duplicates-confirm, duplicates-quick, duplicates-start-kept, duplicates-start-kept-refused, duplicates-kept, duplicates-quick-kept, duplicates-kept-absent, downloads-list, downloads-long, downloads-ages, downloads-nothing, downloads-empty, downloads-reading, downloads-stopped, downloads-refused, downloads-no-folder, downloads-excluded, downloads-other-disk, downloads-unreadable, downloads-confirm, downloads-trashing, downloads-receipt, downloads-receipt-none, trash-bin, trash-bin-search, trash-bin-keyboard, trash-bin-reading, trash-bin-restoring, trash-bin-restored, trash-bin-kept, trash-bin-elsewhere, trash-bin-long, trash-bin-empty, trash-bin-no-result, trash-bin-unreadable (each also -small)"
         ),
     }
 }

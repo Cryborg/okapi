@@ -109,7 +109,8 @@ const fn reason_place(reason: Reason) -> usize {
 /// `Some(true)`: it went; `Some(false)`: it did not; `None`: not known. The
 /// system's one by one by its list once PackageKit is done, else all
 /// together, as it installs them all or none until dpkg runs; once dpkg ran
-/// and stopped, or the daemon fell silent, what went is not known. Snaps
+/// and stopped, the daemon fell silent, or the list was not read again, what
+/// went is not known. Snaps
 /// one by one by the list read again, as the outcome counts them, one still
 /// listed after snapd fell silent not known (it may finish it yet); not read
 /// again, they are known only done.
@@ -122,7 +123,7 @@ fn went(
     let silent = told.why == Some(Why::Unanswered);
     let all = match told.end {
         ui::InstallEnd::Done => Some(true),
-        ui::InstallEnd::Stopped => None,
+        ui::InstallEnd::Stopped | ui::InstallEnd::Unverified => None,
         ui::InstallEnd::Cancelled | ui::InstallEnd::Failed if silent => None,
         ui::InstallEnd::Cancelled | ui::InstallEnd::Failed => Some(false),
     };

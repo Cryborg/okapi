@@ -41,7 +41,7 @@ MOUNT_SOURCE = "/var/tmp/okapi-vm-mounted"
 WITHHELD = "not proposed for safety"
 UNPROPOSED = ("3 dossiers ne sont pas proposés par sécurité : un montage ou des fichiers d'un autre utilisateur, ou une "
               "lecture impossible. Le détail est dans le journal.")
-RESIDUAL = "Réglages système laissés par un paquet Ubuntu désinstallé"
+RESIDUAL = "Réglages système laissés par un paquet {} désinstallé"
 RESIDUAL_KEPT = "Okapi n'y touche pas."
 SETTINGS_UNREAD = ("Les réglages d'Okapi n'ont pas pu être lus : aucun reste n'est proposé. Le détail est dans le "
                    "journal.")
@@ -124,7 +124,7 @@ def found(bench: Bench) -> None:
                 f"RST-003: a folder of {HUGE_ENTRIES + 1} entries is shown, without a box ({huge['name']!r})")
 
     texts = apps.labels(bench)
-    bench.check(RESIDUAL in texts and RESIDUAL_KEPT in texts,
+    bench.check(RESIDUAL.format(apps.debs(bench)) in texts and RESIDUAL_KEPT in texts,
                 f"RST-004: the settings of the package removed are said, kept ({[text for text in texts if text]})")
 
 

@@ -59,7 +59,8 @@ LAST_ANALYSIS = "last-analysis.json"
 
 
 def prepare(bench: Bench) -> None:
-    files = common.Files(bench.accounts.admin.name, ACCOUNT_FILES, size=FILE_SIZE)
+    # GNOME's session fills the excluded cache by itself, Cinnamon's does not.
+    files = common.Files(bench.accounts.admin.name, [*ACCOUNT_FILES, f"{EXCLUDED}/okapi-vm.bin"], size=FILE_SIZE)
     common.plant(bench, files)
     unreadable = common.shell_path(UNREADABLE)
     bench.user(f"mkdir -p -- {unreadable} && chmod 000 -- {unreadable}")

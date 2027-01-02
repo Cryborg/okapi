@@ -42,7 +42,7 @@ NO_WAY_BACK = ("Vous ne pourrez plus revenir à ces versions. Les données de ce
                "comptes.")
 OTHER_ACCOUNTS = "D'autres comptes de cet ordinateur peuvent en avoir besoin."
 AT_ONCE = "Libéré tout de suite : "
-BY_SNAPD = "Rendu par snapd dans les 30 jours, ou par la ligne « Cache de Snap » du Nettoyeur : "
+BY_SNAPD = "Libéré dans les 30 jours : "
 ABOUT = "Environnements flatpak : environ "
 FLATPAKS_UNREAD = "Les environnements flatpak n'ont pas pu être vérifiés. Le détail est dans le journal."
 HISTORY_PAGE = "Activité"

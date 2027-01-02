@@ -75,7 +75,7 @@ def size(text: str) -> float:
 
 def listed(bench: Bench) -> None:
     with_snapd = common.has_snapd(bench)
-    for name, source in ((MINE.name, apps.UBUNTU), *([(SNAP.name, apps.SNAP)] if with_snapd else []),
+    for name, source in ((MINE.name, apps.debs(bench)), *([(SNAP.name, apps.SNAP)] if with_snapd else []),
                          (FLATPAK_NAME, apps.FLATPAK), ("Okapi Vm Mine", apps.FLATPAK)):
         apps.show_only(bench, name.split()[0] if source == apps.FLATPAK else name)
         bench.check(any(re.match(apps.row_pattern(name, source), row) for row in apps.rows(bench)),
@@ -99,7 +99,7 @@ def components_counted(bench: Bench) -> None:
 
 def filtered_and_searched(bench: Bench) -> None:
     apps.search(bench, "")
-    for source in (apps.UBUNTU, *([apps.SNAP] if common.has_snapd(bench) else []), apps.FLATPAK):
+    for source in (apps.debs(bench), *([apps.SNAP] if common.has_snapd(bench) else []), apps.FLATPAK):
         apps.choose_source(bench, source)
         shown = apps.rows(bench)
         bench.check(bool(shown) and all(row.split(", ")[1] == source for row in shown),
@@ -116,7 +116,7 @@ def filtered_and_searched(bench: Bench) -> None:
 
 
 def sorted_rows(bench: Bench) -> None:
-    apps.choose_source(bench, apps.UBUNTU)
+    apps.choose_source(bench, apps.debs(bench))
     bench.check(bool(bench.ui.find(f"Place prise{apps.SORTED_DOWN}", role=apps.BUTTON)),
                 "APP-003: sorted by « Place prise » at first, the largest first")
     bench.ui.click("Nom", role=apps.BUTTON)
@@ -142,7 +142,7 @@ def details(bench: Bench) -> None:
                             (REQUIRED, "Installée avec le système")):
         apps.open_detail(bench, package.name)
         texts = apps.labels(bench)
-        bench.check(f"Ubuntu, version {package.version}" in texts and origin in texts and "Paquet" in texts,
+        bench.check(f"{apps.debs(bench)}, version {package.version}" in texts and origin in texts and "Paquet" in texts,
                     f"APP-004: {package.name}: « {origin} » (apt-mark showauto: {package.name in auto})")
         bench.ui.click(apps.CLOSE_DETAIL, role=apps.BUTTON)
         bench.ui.wait(apps.CLOSE_DETAIL, role=apps.BUTTON, gone=True)
@@ -194,7 +194,7 @@ def source_traced(bench: Bench, message: str) -> bool:
 
 def states(bench: Bench) -> None:
     bench.root(f"touch {common.DPKG_PENDING}")
-    shown = banner(bench, "Les paquets Ubuntu ne sont pas lisibles pour l'instant : une installation est en cours.")
+    shown = banner(bench, f"Les paquets {apps.debs(bench)} ne sont pas lisibles pour l'instant : une installation est en cours.")
     bench.check(shown and source_traced(bench, "dpkg is writing: packages read later"),
                 f"APP-005: dpkg midway through a write ({common.DPKG_PENDING}): the debs are read later")
     bench.root(f"rm -- {common.DPKG_PENDING}")

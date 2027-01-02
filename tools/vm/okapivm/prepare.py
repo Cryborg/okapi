@@ -36,8 +36,9 @@ system-db:local
 """
 
 # Accessibility on, so that AccessKit exposes Okapi's tree on AT-SPI; no
-# blank screen, lock, notification banner (« updates available ») nor window
-# of the update manager, which would hide Okapi's from the captures.
+# blank screen, lock, notification banner (« updates available »), window of
+# the update manager nor of Nemo on each disk mounted, which would hide
+# Okapi's from the captures and take its clicks.
 DCONF_DEFAULTS = """[org/gnome/desktop/interface]
 toolkit-accessibility=true
 
@@ -55,6 +56,9 @@ lock-enabled=false
 
 [org/cinnamon/desktop/interface]
 toolkit-accessibility=true
+
+[org/cinnamon/desktop/media-handling]
+automount-open=false
 
 [org/cinnamon/desktop/notifications]
 display-notifications=false

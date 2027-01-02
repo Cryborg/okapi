@@ -269,7 +269,12 @@ class Ui:
                within: str, within_role: str = "list-box", steps: int = REVEAL_STEPS) -> dict:
         """One node of a scrolled list, `within`, that draws only its rows in
         view: the list is scrolled down from its top until the node shows."""
-        place = self.center(self.node(within, role=within_role))
+        x, y, width, height = self.node(within, role=within_role)["extents"]
+        window_height = self.window()["extents"][3]
+        if y < 0 or y + height > window_height:
+            # The middle of a list cut by the window may be outside what scrolls, where the wheel turns nothing.
+            y, height = 0, window_height
+        place = self.center({"extents": [x, y, width, height]})
         self.bench.scroll_at(*place, -REVEAL_TOP_STEPS)
         for _ in range(REVEAL_ATTEMPTS):
             # The rows scrolled into view are drawn first: read too early at the top, the first ones are skipped.

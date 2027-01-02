@@ -235,20 +235,27 @@ class Machine:
         """Presses the keys together, then releases them: a keyboard's keys, whatever the guest's layout."""
         self._execute("send-key", keys=[{"type": "qcode", "data": qcode} for qcode in qcodes])
 
+    def _point_at(self, x: int, y: int) -> None:
+        """Moves the pointer to a pixel, from the one beside it: GNOME does not
+        tell a window it has just maximized under a still pointer where that
+        pointer now is, and a click would land where it was before."""
+        beside = x - 1 if x else x + 1
+        for column in (beside, x):
+            self._execute("input-send-event", events=[_absolute("x", column, config.SCREEN_WIDTH),
+                                                      _absolute("y", y, config.SCREEN_HEIGHT)])
+
     def click_at(self, x: int, y: int) -> None:
         """A left click at a pixel of the screen, through the absolute pointer."""
         def button(down: bool) -> dict[str, object]:
             return {"type": "btn", "data": {"down": down, "button": "left"}}
 
-        self._execute("input-send-event", events=[_absolute("x", x, config.SCREEN_WIDTH),
-                                                  _absolute("y", y, config.SCREEN_HEIGHT)])
+        self._point_at(x, y)
         self._execute("input-send-event", events=[button(True)])
         self._execute("input-send-event", events=[button(False)])
 
     def scroll_at(self, x: int, y: int, steps: int) -> None:
         """Turns the wheel at a pixel of the screen: `steps` notches down, or up when negative."""
-        self._execute("input-send-event", events=[_absolute("x", x, config.SCREEN_WIDTH),
-                                                  _absolute("y", y, config.SCREEN_HEIGHT)])
+        self._point_at(x, y)
         wheel = "wheel-down" if steps > 0 else "wheel-up"
         for _ in range(abs(steps)):
             for down in (True, False):

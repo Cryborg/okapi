@@ -3139,6 +3139,10 @@ msgid "Mise à jour annulée"
 msgstr "Update cancelled"
 
 msgctxt "UpdatesWords"
+msgid "Okapi n'a pas pu vérifier si les mises à jour sont installées"
+msgstr "Okapi could not check whether the updates are installed"
+
+msgctxt "UpdatesWords"
 msgid "L'installation s'est arrêtée en cours de route"
 msgstr "The installation stopped halfway"
 

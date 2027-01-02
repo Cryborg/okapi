@@ -194,9 +194,9 @@ pub(super) fn waits(snap: &SnapUpdate, read: &[SnapUpdate]) -> bool {
 /// cancellation says no count: what it unpacked is no longer listed, yet
 /// not configured. Before it, nothing was installed. Once PackageKit is
 /// done, the list read again decides, as it may say done of an update it did
-/// not install; not read, the outcome is unknown. Snaps are counted by the
+/// not install; not read, the outcome is unverified. Snaps are counted by the
 /// list read again, which decides too: snapd undoes a snap that failed,
-/// which waits still.
+/// which waits still; not read, what went before the failure is unverified.
 pub(super) fn outcome(
     target: &Target,
     ended: &Ended,
@@ -221,11 +221,7 @@ pub(super) fn outcome(
         (Target::System(asked), End::Done) => {
             let Some(read) = system else {
                 tracing::warn!("PackageKit said done, the list not read again: outcome unknown");
-                return Outcome {
-                    end: ui::InstallEnd::Failed,
-                    why: Some(Why::Unanswered),
-                    counts: None,
-                };
+                return told(ui::InstallEnd::Unverified, None);
             };
             let read = install::system_read_again(asked, read);
             let named = |keep: fn(ReadAgain) -> bool| -> Vec<String> {
@@ -274,7 +270,10 @@ pub(super) fn outcome(
                 }
             }
             None if end == End::Done => told(ui::InstallEnd::Done, None),
-            None => told(ui::InstallEnd::Failed, None),
+            None => {
+                tracing::warn!("the snaps failed, their list not read again: outcome unknown");
+                told(ui::InstallEnd::Unverified, None)
+            }
         },
     }
 }
@@ -873,8 +872,8 @@ fn trace_entry(entry: &UpdateEntry) {
 }
 
 /// Whether trying again has a purpose: something of `target` still waits in
-/// the last reading, and its failure is not one that only the user can
-/// mend (dpkg cut short, an unsigned package).
+/// the last reading, not held back by apt, and its failure is not one that
+/// only the user can mend (dpkg cut short, an unsigned package).
 pub(super) fn retriable(
     target: &Target,
     told: &Outcome,
@@ -886,15 +885,15 @@ pub(super) fn retriable(
     {
         return false;
     }
-    // Done: only what was asked and still waits is worth trying again.
-    if told.end == ui::InstallEnd::Done {
-        return told
-            .counts
-            .as_ref()
-            .is_some_and(|counts| !counts.left.is_empty());
-    }
     match target {
-        Target::System(_) => system.iter().any(|update| update.kind != Kind::Blocked),
+        // Once done, only what was asked and still waits is worth trying again.
+        Target::System(_) => system.iter().any(|update| {
+            update.kind != Kind::Blocked
+                && told
+                    .counts
+                    .as_ref()
+                    .is_none_or(|counts| counts.left.contains(&update.name))
+        }),
         Target::Snaps(asked) => {
             snaps.is_some_and(|read| asked.iter().any(|tried| waits(tried, read)))
         }

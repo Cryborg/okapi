@@ -744,6 +744,10 @@ export component ProtectionPage inherits Rectangle {
                     }
                 }
             }
+            // Else the header's maximum becomes the window's, which shrinks.
+            Rectangle {
+                horizontal-stretch: 0;
+            }
         }
         list := ScrolledList {
             function bring(top: length, height: length) {

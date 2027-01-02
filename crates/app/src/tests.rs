@@ -374,6 +374,14 @@ fn a_closed_group_hides_its_screens_and_shows_the_page_it_holds() {
     }
 }
 
+/// Every page: those of the groups, then those the sidebar shows alone.
+fn every_page() -> impl Iterator<Item = Page> {
+    FAMILIES
+        .iter()
+        .flat_map(|(_, screens)| screens.iter().map(|(_, page)| *page))
+        .chain([Page::Home, Page::Protection, Page::Settings, Page::About])
+}
+
 #[test]
 fn only_the_closed_title_of_the_page_shown_says_it_holds_it() {
     let window = test_window();
@@ -384,13 +392,7 @@ fn only_the_closed_title_of_the_page_shown_says_it_holds_it() {
         .iter()
         .flat_map(|(title, screens)| screens.iter().map(|(_, page)| (*title, *page)))
         .collect();
-    let alone = [Page::Home, Page::Protection, Page::Settings, Page::About];
-    for page in grouped
-        .iter()
-        .map(|(_, page)| *page)
-        .chain(alone)
-        .collect::<Vec<_>>()
-    {
+    for page in every_page() {
         window.set_page(page);
         // `changed` handlers run on the next turn of the event loop.
         slint::platform::update_timers_and_animations();
@@ -1240,6 +1242,38 @@ fn bare_on(page: Page) -> AppWindow {
 fn reads(window: &AppWindow, text: &str) -> bool {
     slint::platform::update_timers_and_animations();
     shows(window, text)
+}
+
+/// The largest width and height `window` lets the desktop give it.
+fn largest(window: &AppWindow) -> (f32, f32) {
+    use slint::private_unstable_api::re_exports::{ItemTreeRc, Orientation, WindowInner};
+    let inner = WindowInner::from_pub(window.window());
+    // Without it, the page just set is not built yet: nothing measured.
+    inner.ensure_tree_instantiated();
+    let tree = inner.component();
+    let along = |orientation| {
+        ItemTreeRc::borrow_pin(&tree)
+            .as_ref()
+            .layout_info(orientation)
+            .max
+    };
+    (along(Orientation::Horizontal), along(Orientation::Vertical))
+}
+
+#[test]
+fn no_screen_bounds_the_window() {
+    // Catches a bounded block with nothing stretching beside it: opening its
+    // screen shrinks the window, which stays so.
+    let largest_screen = 16_384.0;
+    let window = test_window();
+    let bounded: Vec<_> = every_page()
+        .map(|page| {
+            window.set_page(page);
+            (page, largest(&window))
+        })
+        .filter(|(_, (width, height))| width.min(*height) < largest_screen)
+        .collect();
+    assert!(bounded.is_empty(), "{bounded:?}");
 }
 
 #[test]

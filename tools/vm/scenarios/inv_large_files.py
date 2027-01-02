@@ -124,8 +124,10 @@ def one_move_at_a_time(bench: Bench) -> None:
         f"mkdir -p -- {DESKTOP}/many",
         f"truncate --size={files.MEBIBYTE} -- {DOCUMENTS}/many.raw",
         f"seq {MANY_COPIES} | sed 's|$|.raw|; s|^|{DESKTOP}/many/|' | xargs truncate --size={files.MEBIBYTE} --",
+        # Okapi reads no group whose copies all take less than the minimum size on disk.
+        f"fallocate --length={files.MEBIBYTE} -- {DESKTOP}/many/1.raw",
     ]))
-    bench.log(f"{MANY_COPIES} copies of a hole of 1 MiB on the Desktop, one in Documents")
+    bench.log(f"{MANY_COPIES} copies of 1 MiB on the Desktop, holes but one, and one in Documents")
     race_digest = files.checksum(bench, f"{DOWNLOADS}/{RACE}")
     files.search_again(bench, done=files.LARGE_FILES_FOUND)
     bench.ui.click(pattern=files.file_row(f"{DOWNLOADS}/{RACE}"), role="check-box")

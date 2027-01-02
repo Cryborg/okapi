@@ -161,8 +161,10 @@ def nothing_found(bench: Bench) -> None:
 def stopped(bench: Bench) -> None:
     """DBL-002."""
     bench.user(f"mkdir -p -- {PICTURES}/many && for i in $(seq {MANY}); do "
-               f"truncate --size={MANY_SIZE} -- {PICTURES}/many/$i.raw; done")
-    bench.log(f"{MANY} holes of {MANY_SIZE} bytes in Images")
+               f"truncate --size={MANY_SIZE} -- {PICTURES}/many/$i.raw; done && "
+               # Okapi reads no group whose copies all take less than the minimum size on disk.
+               f"fallocate --length={files.MEBIBYTE} -- {PICTURES}/many/1.raw")
+    bench.log(f"{MANY} files of {MANY_SIZE} bytes in Images, holes but for the start of one")
     listed = bench.user(f"find {PICTURES} -type f | wc -l").strip()
     files.choose_folders(bench, "Images")
     mark = len(common.journal(bench))

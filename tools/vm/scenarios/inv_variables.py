@@ -123,6 +123,8 @@ def pam_tmpdir(bench: Bench, base: str, uid: str) -> None:
     environment = bench.user("systemctl --user show-environment").splitlines()
     session_temporary = f"/tmp/user/{uid}"
     bench.check(f"TMPDIR={session_temporary}" in environment, "INV-601: pam_tmpdir gives the session its TMPDIR")
+    # What the session itself left there would be old too once the clock moves, and rightly cleaned.
+    bench.user(f"find {session_temporary} -type f -delete")
     # A session of the other account makes its own folder, as pam_tmpdir does at each login.
     bench.root(shlex.join(["su", "--login", other, "--command", "true"]))
     other_uid = bench.other("id -u").strip()

@@ -312,6 +312,29 @@ mod tests {
     }
 
     #[test]
+    fn a_cinnamon_scope_is_never_a_neighbour_s_of_a_like_name() {
+        let alive = units(&[
+            "app-cinnamon-google-chrome-30780.scope",
+            "app-cinnamon-google-chrome-beta-2.scope",
+            "app-cinnamon-chrome-3.scope",
+            "app-cinnamon-google-4.scope",
+        ]);
+        for (launcher, scope) in [
+            ("google-chrome", &alive[0]),
+            ("google-chrome-beta", &alive[1]),
+            ("chrome", &alive[2]),
+            ("google", &alive[3]),
+        ] {
+            assert_eq!(
+                open(&[launcher], &deb(), &alive),
+                std::slice::from_ref(scope),
+                "{launcher}"
+            );
+        }
+        assert_eq!(open(&["beta"], &deb(), &alive), Vec::<String>::new());
+    }
+
+    #[test]
     fn a_flatpak_s_scope_is_its_by_its_whole_id() {
         let alive = units(&[
             "app-flatpak-org.gimp.GIMP-12.scope",

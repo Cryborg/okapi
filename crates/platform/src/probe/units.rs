@@ -2,6 +2,8 @@
 const SNAP_SUFFIX: usize = 37;
 /// What the name of a scope ends with.
 pub const SCOPE_SUFFIX: &str = ".scope";
+/// How Cinnamon starts the name of its scopes, after `app-`.
+const CINNAMON_LAUNCHER: &str = "cinnamon-";
 
 /// The application (its `.desktop` identifier) a process runs in, from the
 /// path of its cgroup: the nearest unit, from the end, that a desktop
@@ -9,7 +11,8 @@ pub const SCOPE_SUFFIX: &str = ".scope";
 ///
 /// Desktops name these units `app[-<launcher>]-<id>-<random>.scope`,
 /// `app[-<launcher>]-<id>[@<random>].service` or `app[-<launcher>]-<id>.slice`,
-/// the `-` of the identifier escaped (`\x2d`); a snap's
+/// the `-` of the identifier escaped (`\x2d`), except in Cinnamon's scopes
+/// (`app-cinnamon-<id>-<pid>.scope`), where they are raw; a snap's
 /// `snap.<snap>.<app>-<uuid>.scope` is the `.desktop` `<snap>_<app>`.
 #[must_use]
 pub fn desktop_id(cgroup_path: &str) -> Option<String> {
@@ -22,13 +25,17 @@ fn unit_desktop_id(unit: &str) -> Option<String> {
     }
     let named = unit.strip_prefix("app-")?;
     let body = if let Some(scope) = named.strip_suffix(SCOPE_SUFFIX) {
-        scope.rsplit_once('-')?.0
+        let (body, _) = scope.rsplit_once('-')?;
+        if let Some(identifier) = body.strip_prefix(CINNAMON_LAUNCHER) {
+            return usable(identifier.to_owned());
+        }
+        body
     } else if let Some(service) = named.strip_suffix(".service") {
         service.split_once('@').map_or(service, |(body, _)| body)
     } else {
         named.strip_suffix(".slice")?
     };
-    // Raw `-` separate the launcher from the identifier; the identifier's
+    // Here raw `-` only separate the launcher from the identifier, whose
     // own are escaped.
     let identifier = super::decode_hex_escapes(body.rsplit('-').next()?);
     usable(identifier)
@@ -102,6 +109,41 @@ mod tests {
             id(r"app-gnome-org.gnome.Evolution\x2dalarm\x2dnotify-2345.scope").as_deref(),
             Some("org.gnome.Evolution-alarm-notify")
         );
+    }
+
+    #[test]
+    fn a_cinnamon_scope_gives_its_whole_identifier_its_dashes_raw() {
+        for (unit, expected) in [
+            ("app-cinnamon-google-chrome-30780.scope", "google-chrome"),
+            (
+                "app-cinnamon-org.gnome.Calculator-3245.scope",
+                "org.gnome.Calculator",
+            ),
+            ("app-cinnamon-foo-2-123.scope", "foo-2"),
+            (
+                "app-cinnamon-cinnamon-settings-9.scope",
+                "cinnamon-settings",
+            ),
+            // Started without an identifier, by its path: never another's.
+            ("app-cinnamon-usr-bin-steam-7.scope", "usr-bin-steam"),
+            // An application called cinnamon, without a launcher.
+            ("app-cinnamon-123.scope", "cinnamon"),
+        ] {
+            assert_eq!(id(unit).as_deref(), Some(expected), "{unit}");
+        }
+        assert_eq!(id("app-cinnamon--1.scope"), None);
+        assert_eq!(id("app-cinnamon-..-1.scope"), None);
+    }
+
+    #[test]
+    fn a_raw_dash_separates_in_any_other_name() {
+        for unit in [
+            "app-other-foo-bar-1.scope",
+            "app-cinnamon-foo-bar.service",
+            "app-cinnamon-foo-bar.slice",
+        ] {
+            assert_eq!(id(unit).as_deref(), Some("bar"), "{unit}");
+        }
     }
 
     #[test]
